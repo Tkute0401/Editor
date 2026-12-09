@@ -189,7 +189,7 @@
       "id": "pexels",
       "name": "Pexels Videos API",
       "mode": "api",
-      "enabled": false,
+      "enabled": true,
       "cost": "free_key_optional",
       "license_summary": "Pexels free license via official API only when PEXELS_API_KEY is configured; currently skipped when key absent.",
       "license_url": "https://www.pexels.com/license/",

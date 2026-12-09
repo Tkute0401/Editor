@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import shutil
 import sys
 from pathlib import Path
 
@@ -61,7 +62,16 @@ def cmd_preflight(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
+def _assert_phase_a_format(fmt: str) -> None:
+    if fmt in {"format_3_podcast", "format_4_faceless"}:
+        raise ValueError(
+            f"PHASE_B_UNIMPLEMENTED: '{fmt}' is reserved for Phase B and is not yet supported. "
+            "Use format_1_shorts or format_2_longform."
+        )
+
+
 def cmd_ingest(args: argparse.Namespace) -> int:
+    _assert_phase_a_format(args.format)
     cfg = load_config()
     project_dir = cfg.projects_root / args.project
     project_dir.mkdir(parents=True, exist_ok=True)
@@ -89,6 +99,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
 
 
 def cmd_analyze(args: argparse.Namespace) -> int:
+    _assert_phase_a_format(args.format)
     cfg = load_config()
     project_dir = cfg.projects_root / args.project
     manifest = _load_or_init_manifest(project_dir, args.project, args.format)
@@ -96,32 +107,90 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     brief_text = Path(args.brief_file).read_text(encoding="utf-8") if args.brief_file else (args.brief or "")
     ck_path = project_dir / "02_index" / "cache_key.json"
     new_key = CacheKey.compute(brief_text, manifest.target_format, manifest.items)
+    skip_raw = False
     if not args.force and ck_path.exists():
         old_key = CacheKey.model_validate(json.loads(ck_path.read_text(encoding="utf-8")))
         if old_key == new_key and (project_dir / "02_index" / "transcript.json").exists():
             print("[Stage 1/4] Cache key unchanged; reusing existing contact sheets & transcript.")
-            return 0
+            skip_raw = True
 
-    print("[Stage 1/4] Probing media & building contact-sheet keyframes...")
-    analysis = analyze_manifest(manifest, project_dir, cfg)
-    _save_manifest(project_dir, manifest)
-    atomic_write_text(project_dir / "02_index" / "analysis.json", json.dumps(analysis, indent=2))
+    segments: list[Any] = []
+    if not skip_raw:
+        print("[Stage 1/4] Probing media & building contact-sheet keyframes...")
+        analysis = analyze_manifest(manifest, project_dir, cfg)
+        _save_manifest(project_dir, manifest)
+        atomic_write_text(project_dir / "02_index" / "analysis.json", json.dumps(analysis, indent=2))
 
-    if args.srt:
-        from .transcribe import import_srt_to_transcript
+        if args.srt:
+            from .transcribe import import_srt_to_transcript
 
-        segments = import_srt_to_transcript(Path(args.srt), project_dir)
-    else:
-        print(f"[Stage 1/4] Transcribing speech on {'CUDA' if run_preflight(cfg).cuda_available else f'CPU ({cfg.whisper_model_cpu} {cfg.whisper_compute_cpu})'}...")
-        segments = transcribe_project_speech(
-            manifest,
-            project_dir,
-            cfg,
-            language=args.language or None,
-            cleanup_with_llm=bool(getattr(args, "cleanup_hinglish", False)),
-        )
-    atomic_write_text(ck_path, new_key.model_dump_json(indent=2))
-    print(f"Indexed {len(manifest.items)} assets and {len(segments)} transcript segments.")
+            segments = import_srt_to_transcript(Path(args.srt), project_dir)
+        else:
+            print(f"[Stage 1/4] Transcribing speech on {'CUDA' if run_preflight(cfg).cuda_available else f'CPU ({cfg.whisper_model_cpu} {cfg.whisper_compute_cpu})'}...")
+            segments = transcribe_project_speech(
+                manifest,
+                project_dir,
+                cfg,
+                language=args.language or None,
+                cleanup_with_llm=bool(getattr(args, "cleanup_hinglish", False)),
+            )
+        atomic_write_text(ck_path, new_key.model_dump_json(indent=2))
+        print(f"Indexed {len(manifest.items)} assets and {len(segments)} transcript segments.")
+
+    # Phase 1.5: Optional IG profile/reel editing style & post intent analysis
+    ig_target = str(getattr(args, "ig_target", "") or "").strip()
+    local_only = bool(getattr(args, "local_only", False))
+    ig_ref_root = project_dir / "01_input" / "reference" / "ig"
+    style_res: dict[str, Any] | None = None
+    if ig_target:
+        from .ig_style import aggregate_style_profile, analyze_instagram_target
+
+        print(f"[Stage 1.5/4] Analyzing Instagram style & post intent for '{ig_target}'...")
+        if Path(ig_target).exists():
+            style_res = aggregate_style_profile(Path(ig_target), cfg, local_only=local_only)
+        else:
+            style_res = analyze_instagram_target(
+                ig_target,
+                ig_ref_root,
+                cfg,
+                max_posts=int(getattr(args, "max_posts", 6) or 6),
+                local_only=local_only,
+            )
+    elif ig_ref_root.exists() and any(ig_ref_root.rglob("*.mp4")):
+        from .ig_style import aggregate_style_profile
+
+        print("[Stage 1.5/4] Aggregating local reference IG style & post intent...")
+        style_res = aggregate_style_profile(ig_ref_root, cfg, local_only=True)
+
+    if style_res and style_res.get("ok") is False:
+        raise RuntimeError(str(style_res.get("error") or "Instagram style analysis failed."))
+
+    if style_res and style_res.get("style_targets_json"):
+        idx_dir = project_dir / "02_index"
+        idx_dir.mkdir(parents=True, exist_ok=True)
+        for src_key, dst_name in (
+            ("style_targets_json", "style_targets.json"),
+            ("style_profile_json", "STYLE_PROFILE.json"),
+            ("style_profile_md", "STYLE_PROFILE.md"),
+        ):
+            src_p = Path(str(style_res.get(src_key, "")))
+            if src_p.is_file():
+                shutil.copy2(src_p, idx_dir / dst_name)
+
+    # Phase 2: Generate viral trends & hook bank report grounded in raw video + optional IG profile/reel
+    from .trend_research import generate_viral_trends_report
+
+    niche_val = str(getattr(args, "niche", "") or "creator & business growth")
+    ref_corpus = ig_ref_root if ig_ref_root.exists() else (cfg.repo_root / "01_input" / "reference" / "ig")
+    trends_res = generate_viral_trends_report(
+        ref_corpus,
+        project_dir / "05_research",
+        cfg,
+        niche=niche_val,
+        local_only=local_only,
+        project_dir=project_dir,
+    )
+    print(f"[Stage 2/4] Viral trends & hook bank saved: {trends_res['report_md']}")
     return 0
 
 
@@ -691,6 +760,52 @@ def cmd_ref_analyze(args: argparse.Namespace) -> int:
     return 0 if res.get("ok") else 1
 
 
+def cmd_style_analyze(args: argparse.Namespace) -> int:
+    from .ig_style import aggregate_style_profile, analyze_instagram_target
+
+    cfg = load_config()
+    target = str(args.target)
+    if Path(target).exists():
+        res = aggregate_style_profile(Path(target), cfg, local_only=bool(getattr(args, "local_only", False)))
+        res["ok"] = True
+    else:
+        out_root = Path(args.out_dir) if args.out_dir else (cfg.repo_root / "01_input" / "reference" / "ig")
+        res = analyze_instagram_target(
+            target,
+            out_root,
+            cfg,
+            max_posts=int(args.max_posts),
+            local_only=bool(getattr(args, "local_only", False)),
+        )
+        res.setdefault("ok", "style_profile_md" in res)
+    print(json.dumps(res, indent=2))
+    return 0 if res.get("ok") else 1
+
+
+def cmd_trends(args: argparse.Namespace) -> int:
+    from .trend_research import generate_viral_trends_report
+
+    cfg = load_config()
+    proj_dir = (cfg.projects_root / args.project) if getattr(args, "project", None) else None
+    ref_root = Path(args.ref_dir) if args.ref_dir else (
+        (proj_dir / "01_input" / "reference" / "ig") if (proj_dir and (proj_dir / "01_input" / "reference" / "ig").exists())
+        else (cfg.repo_root / "01_input" / "reference" / "ig")
+    )
+    out_dir = Path(args.out_dir) if args.out_dir else (
+        (proj_dir / "05_research") if proj_dir else (cfg.repo_root / "05_research")
+    )
+    res = generate_viral_trends_report(
+        ref_root,
+        out_dir,
+        cfg,
+        niche=str(args.niche),
+        local_only=bool(getattr(args, "local_only", False)),
+        project_dir=proj_dir,
+    )
+    print(json.dumps(res, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="video-editor", description="Digital Supremacy Local Video Editor CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -712,7 +827,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ing.add_argument("--ref-url", action="append")
     p_ing.set_defaults(func=cmd_ingest)
 
-    p_ana = sub.add_parser("analyze", help="Probe metadata, build contact sheets, and run Whisper transcription")
+    p_ana = sub.add_parser("analyze", help="Probe metadata, transcribe speech, optionally analyze IG style/intent, and generate viral trends & hook bank")
     p_ana.add_argument("--project", required=True)
     p_ana.add_argument("--format", default="format_1_shorts")
     p_ana.add_argument("--brief", default="")
@@ -720,6 +835,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_ana.add_argument("--language", default="", help="Optional Whisper language code (e.g. mr, hi, en)")
     p_ana.add_argument("--srt", default="", help="Import existing .srt file into 02_index/transcript.json")
     p_ana.add_argument("--cleanup-hinglish", action="store_true", help="Run optional text_heavy Roman-Hinglish spelling cleanup + word alignment")
+    p_ana.add_argument("--ig-target", default="", help="Optional Instagram profile URL/@handle, reel URL, or local reference folder")
+    p_ana.add_argument("--max-posts", type=int, default=6, help="Max posts to sample when --ig-target is a profile")
+    p_ana.add_argument("--niche", default="creator & business growth", help="Niche context for viral trends & hook bank")
+    p_ana.add_argument("--local-only", action="store_true", help="Skip remote IG fetch and LLM calls")
     p_ana.add_argument("--force", action="store_true")
     p_ana.set_defaults(func=cmd_analyze)
 
@@ -828,7 +947,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_gfx.add_argument("--supersample", type=float, default=1.5)
     p_gfx.set_defaults(func=cmd_graphic)
 
-    p_rev = sub.add_parser("review", help="Run 8 scripted QA checks + sequential vision reviewers -> 04_output/REVIEW.md")
+    p_rev = sub.add_parser("review", help="Run 14 scripted QA checks + sequential vision reviewers -> 04_output/REVIEW.md")
     p_rev.add_argument("--project", required=True)
     p_rev.add_argument("--mp4", default="", help="Optional path to rendered MP4 (defaults to 04_output/final_ready.mp4)")
     p_rev.add_argument("--local-only", action="store_true", help="Skip remote router vision calls (records NOT REVIEWED)")
@@ -906,6 +1025,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_ra.add_argument("--funnel-url", default=None)
     p_ra.add_argument("--local-only", action="store_true")
     p_ra.set_defaults(func=cmd_ref_analyze)
+
+    p_sa = sub.add_parser("style-analyze", help="Analyze editing style & audio from an Instagram profile URL, reel URL, or local folder")
+    p_sa.add_argument("--target", required=True, help="Instagram profile URL/@handle, reel URL, or local folder")
+    p_sa.add_argument("--out-dir", default=None, help="Output root for fetched reels (default: 01_input/reference/ig)")
+    p_sa.add_argument("--max-posts", type=int, default=6)
+    p_sa.add_argument("--local-only", action="store_true")
+    p_sa.set_defaults(func=cmd_style_analyze)
+
+    p_tr = sub.add_parser("trends", help="Research popular Instagram trends, viral hooks, and audio ideas from reference corpus")
+    p_tr.add_argument("--project", default=None, help="Optional project slug to include raw video transcript & IG style context")
+    p_tr.add_argument("--ref-dir", default=None, help="Reference corpus folder (default: 01_input/reference/ig)")
+    p_tr.add_argument("--out-dir", default=None, help="Output folder (default: 05_research)")
+    p_tr.add_argument("--niche", default="creator & business growth")
+    p_tr.add_argument("--local-only", action="store_true")
+    p_tr.set_defaults(func=cmd_trends)
 
     return parser
 

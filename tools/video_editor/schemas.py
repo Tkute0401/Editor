@@ -243,7 +243,7 @@ class EditCut(BaseModel):
     wipe_dir: Literal["left", "right"] = "left"
     is_topic_change: bool = False
     is_punchline: bool = False
-    cam_grade: Literal["none", "clean_creator", "moody_contrast", "warm_film"] = "none"
+    cam_grade: Literal["none", "clean_creator", "moody_contrast", "warm_film", "cool_editorial", "desaturated_film"] = "none"
     audio_lead_sec: float = Field(0.0, ge=-1.0, le=1.0)
     cut_on: Literal["silence", "emphasis", "motion", "beat"] = "silence"
     jump_zoom: Literal["auto", "none", "alt_112"] = "auto"
@@ -400,7 +400,7 @@ class EditBlueprint(BaseModel):
     use_light_leak: bool = False
     beat_snap: bool = True
     watermark_zones: list[str] = Field(default_factory=list)
-    unified_grade: Literal["none", "clean_creator", "moody_contrast", "warm_film"] = "clean_creator"
+    unified_grade: Literal["none", "clean_creator", "moody_contrast", "warm_film", "cool_editorial", "desaturated_film"] = "clean_creator"
     film_grain_pct: float = Field(4.0, ge=0.0, le=10.0)
     master_10bit: bool = False
     hook_variant: str = "A"

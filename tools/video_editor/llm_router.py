@@ -682,7 +682,7 @@ def _invoke_single_candidate(
     system_prompt: str = "",
     image_paths: list[Path] | None = None,
     audio_path: Path | None = None,
-    language: str = "hi",
+    language: str | None = "auto",
     max_tokens: int = 1024,
     temperature: float = 0.2,
     max_retries: int = MAX_RETRIES,
@@ -718,7 +718,7 @@ def _invoke_single_candidate(
 
     extra_hash = ""
     if audio_path and Path(audio_path).is_file():
-        extra_hash = f"audio:{hashlib.sha256(Path(audio_path).read_bytes()).hexdigest()}:lang={language}"
+        extra_hash = f"audio:{hashlib.sha256(Path(audio_path).read_bytes()).hexdigest()}:lang={language or 'auto'}"
 
     cache_key = compute_cache_key(
         f"{provider}:{model}:{role}",
@@ -826,10 +826,11 @@ def _invoke_single_candidate(
         files_payload = {"file": (Path(audio_path).name, audio_bytes, mime_a)}
         form_data: dict[str, Any] = {
             "model": model,
-            "language": language or "hi",
             "response_format": "verbose_json",
             "timestamp_granularities[]": ["word", "segment"],
         }
+        if language and language.strip().lower() not in {"", "auto"}:
+            form_data["language"] = language.strip()
         if prompt:
             form_data["prompt"] = prompt
         ok, status, data, reason = _post_with_retries(
@@ -1068,7 +1069,7 @@ def call_role(
     system_prompt: str = "",
     image_paths: list[Path] | None = None,
     audio_path: Path | None = None,
-    language: str = "hi",
+    language: str | None = "auto",
     max_tokens: int = 1024,
     temperature: float = 0.2,
     model_override: tuple[str, str] | None = None,

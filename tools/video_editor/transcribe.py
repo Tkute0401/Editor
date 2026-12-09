@@ -671,9 +671,10 @@ def _transcribe_local_faster_whisper(
         if not src.exists():
             continue
         audio_input = _decode_audio_16k_mono(src, scratch_dir, cfg)
+        fw_lang = None if (not language or str(language).strip().lower() in {"", "auto"}) else str(language).strip()
         segments_iter, info = model.transcribe(
             audio_input,
-            language=language,
+            language=fw_lang,
             initial_prompt=prompt,
             word_timestamps=True,
             vad_filter=True,
@@ -728,8 +729,8 @@ def transcribe_project_speech(
     if not targets:
         return []
 
-    lang = (language or "hi").strip() or "hi"
-    prompt = build_hinglish_prompt(project_dir)
+    lang = (language or "auto").strip() or "auto"
+    prompt = build_hinglish_prompt(project_dir) if lang.lower() in {"hi", "hinglish"} else ""
     scratch_flac = project_dir / "temp" / "whisper_flac"
 
     all_segments: list[TranscriptSegment] = []
