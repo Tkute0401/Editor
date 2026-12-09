@@ -1,0 +1,18 @@
+{
+  "source": "ig_style:DgkglznSK1M",
+  "avg_shot_len_sec": 3.25,
+  "max_visual_hold_sec": 4.5,
+  "card_cadence_sec": 10.0,
+  "min_speaker_ratio": 0.4,
+  "default_transition": "cut",
+  "recommended_grade": "golden_hour_warm",
+  "recommended_effects": [
+    "golden_hour_slider",
+    "moody_grade",
+    "punch_zoom",
+    "whip_pan_blur",
+    "word_slam",
+    "before_after_slider"
+  ],
+  "primary_intent": "lead_magnet_dm_cta"
+}

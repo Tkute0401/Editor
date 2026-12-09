@@ -1,7 +1,7 @@
 # Reference Analysis — `DgkglznSK1M`
 
-- **Generated**: `2026-12-08T22:00:38.142949+00:00`
-- **Source Clip**: [2026-12-05_14-38-53_UTC.mp4](file:///C:/Users/Kutet/Downloads/Projects/Digital Supremacy/01_input/reference/ig/DgkglznSK1M/2026-12-05_14-38-53_UTC.mp4)
+- **Generated**: `2026-12-09T20:40:47.320152+00:00`
+- **Source Clip**: [2026-12-05_14-38-53_UTC.mp4](file:///C:/Users/Lenovo/Documents/Digital Supremacy/01_input/reference/ig/DgkglznSK1M/2026-12-05_14-38-53_UTC.mp4)
 
 ## 1. Media Specs (`ffprobe`)
 - **Resolution**: `720x1280`
@@ -32,22 +32,22 @@
 | 18 | 68.533 | 68.682 | 0.149 |
 
 ## 3. Hook (First 3.0 s)
-- Speech 0–3s: i didn't edit a single second of this video called it this guy's selling this for 97 bucks i'm giving away for free text behind your head cl; Frames 0–3s (7 frames): @0.00s: * **Middle:** I DIDN'T | * **Middle:** I didn't edit a; @0.50s: * **Top-left:** "I DIDN'T" | * **Middle-left:** "EDIT" | * **Middle-left:** "I didn't edit a"; @1.00s: * **A SINGLE** – Middle | * **single second of the** – Middle; @1.50s: - **Middle**: OF THIS | - **Middle**: SECOND | - **Middle**: 00:00:01:15; @2.00s: * Top: "OF THIS VIDEO." | * Middle: "00:00:02:00" | * Middle: "video."; @2.50s: * "Claude did." - Middle (large text on inset image) | * "Claude did." - Middle (small caption on inset image); @3.00s: * **Middle:** "Claude did." (large text on inset graphic) | * **Middle:** "Claude did." (small caption text on inset graphic).
+- Speech 0–3s: I didn't edit a single second of this video. Claude did. This guy's selling this for $97. I'm giving it away for free. Text behind your head; Frames 0–3s (7 frames): @0.00s: * **Top (inset screen):** I DIDN'T | * **Middle (inset screen):** I didn't edit a; @0.50s: * **Top / Middle (left):** I DIDN'T EDIT | * **Middle (left):** I didn't edit a; @1.00s: * **Top (left card):** A SINGLE | * **Middle (left card):** single second of the; @1.50s: * **Middle:** OF THIS SECOND | * **Middle:** 00:00:01:15 | * **Middle:** single second of thi; @2.00s: * **Middle**: "OF THIS" | * **Middle**: "VIDEO." | * **Middle**: "00:00:02:00" | * **Middle**: "video."; @2.50s: * **Middle (left card, header):** Claude did. | * **Middle (left card, caption):** Claude did.; @3.00s: * Middle (left overlay): "Claude did." | * Middle (left overlay subtitle): "Claude did.".
 
-## 4. Audio Transcript (Router `stt`, `language=hi`)
-- **Transcript**: `i didn't edit a single second of this video called it this guy's selling this for 97 bucks i'm giving away for free text behind your head cloud cuts me out of the background with the segmentation model and hyperframes drops the words in behind me no cap cut no edits app captions whisper times every single word and hyperframes puts them on screen i prefer plain white text just looks better on a phone one sentence and the whole video is edited watch that prompt bar isn't a screen recording claude draws it in code the whole thing warms up the warm look is one ffm peg command the slider is hyper frames again exactly what you're seeing now this zoom is a little bit too much for me here's the prompt if you want it i'd rather do this make it moody and the colors go dark moody is ffm peg again highlights down blacks up saturation is down 15 and a soft vignette and lots of people are doing this right now that wall is my own reels pulled with youtube dlp a free tool that grabs videos from instagram tiktok youtube almost anywhere then one prompt builds a grid because before rendering it gives me a complete storyboard but this is the part that matters before क्लॉड एडिट्स एनीथिंग मेक राइट ए स्टोरी बॉर्ड सो यू बोफ अगर यान विडियो फर्स्ट ना एडिटिंग अप टू 20 रियल्स ए डे कामेंट ग्रो एंड आउ सेंड यू एवरी प्रांट फॉर इस वीडियो`
+## 4. Audio Transcript (Router `stt`, `language=English`)
+- **Transcript**: `I didn't edit a single second of this video. Claude did. This guy's selling this for $97. I'm giving it away for free. Text behind your head? Claude cuts me out of the background with this segmentation model. And HyperFrames? Drops the words in behind me. No CapCut. No edits app. Whisper times every single word. And HyperFrames puts them on screen. I prefer plain white text. Just looks better on a phone. One sentence and the whole video is edited. Watch. That prompt bar isn't a screen recording. Claude draws it in code. The whole thing warms up. The warm look is one FFmpeg command. The slider is hyperframes again. You get exactly what you're seeing now. This zoom is a little bit too much for me. Here's a prompt if you want it. I'd rather do this. Make it moody and the colors go dark. Moody is FFmpeg again. Highlights down, blacks up, saturation is down 15% and a soft vignette. And lots of people are doing this right now. That wall is my own reels. Pulled with YouTube DLP, a free tool that grabs videos from Instagram, TikTok, YouTube, almost anywhere. Then one prompt builds a grid. Because before rendering, it gives me a complete storyboard. But this is the part that matters. Before Claude edits anything, make it write a storyboard so you both agree on the video first. That's how I'm editing up to 20 reels a day. Comment GROW and I'll send you every prompt from this video.`
 
 ## 5. On-Screen Text per Frame (`2 fps` first 5s, `1 fps` after; Router `vision`)
 | Timestamp | Frame File | On-Screen Text (top/middle/bottom) |
 |---:|---|---|
-| `0.00s` | `frames/frame_00.00s.jpg` | * **Middle:** I DIDN'T | * **Middle:** I didn't edit a |
-| `0.50s` | `frames/frame_00.50s.jpg` | * **Top-left:** "I DIDN'T" | * **Middle-left:** "EDIT" | * **Middle-left:** "I didn't edit a" |
-| `1.00s` | `frames/frame_01.00s.jpg` | * **A SINGLE** – Middle | * **single second of the** – Middle |
-| `1.50s` | `frames/frame_01.50s.jpg` | - **Middle**: OF THIS | - **Middle**: SECOND | - **Middle**: 00:00:01:15 |
-| `2.00s` | `frames/frame_02.00s.jpg` | * Top: "OF THIS VIDEO." | * Middle: "00:00:02:00" | * Middle: "video." |
-| `2.50s` | `frames/frame_02.50s.jpg` | * "Claude did." - Middle (large text on inset image) | * "Claude did." - Middle (small caption on inset image) |
-| `3.00s` | `frames/frame_03.00s.jpg` | * **Middle:** "Claude did." (large text on inset graphic) | * **Middle:** "Claude did." (small caption text on inset graphic) |
-| `3.50s` | `frames/frame_03.50s.jpg` | * **Top (left inset):** "Claude did." | * **Middle (left inset):** "Claude did." | * **Middle:** "This guy's" |
+| `0.00s` | `frames/frame_00.00s.jpg` | * **Top (inset screen):** I DIDN'T | * **Middle (inset screen):** I didn't edit a |
+| `0.50s` | `frames/frame_00.50s.jpg` | * **Top / Middle (left):** I DIDN'T EDIT | * **Middle (left):** I didn't edit a |
+| `1.00s` | `frames/frame_01.00s.jpg` | * **Top (left card):** A SINGLE | * **Middle (left card):** single second of the |
+| `1.50s` | `frames/frame_01.50s.jpg` | * **Middle:** OF THIS SECOND | * **Middle:** 00:00:01:15 | * **Middle:** single second of thi |
+| `2.00s` | `frames/frame_02.00s.jpg` | * **Middle**: "OF THIS" | * **Middle**: "VIDEO." | * **Middle**: "00:00:02:00" | * **Middle**: "video." |
+| `2.50s` | `frames/frame_02.50s.jpg` | * **Middle (left card, header):** Claude did. | * **Middle (left card, caption):** Claude did. |
+| `3.00s` | `frames/frame_03.00s.jpg` | * Middle (left overlay): "Claude did." | * Middle (left overlay subtitle): "Claude did." |
+| `3.50s` | `frames/frame_03.50s.jpg` | * Middle (left): "Claude did." | * Middle (left): "Claude did." | * Middle (center): "This guy's" |
 | `4.00s` | `frames/frame_04.00s.jpg` | NOT AVAILABLE |
 | `4.50s` | `frames/frame_04.50s.jpg` | NOT AVAILABLE |
 | `5.00s` | `frames/frame_05.00s.jpg` | NOT AVAILABLE |
@@ -60,7 +60,7 @@
 | `12.00s` | `frames/frame_12.00s.jpg` | NOT AVAILABLE |
 | `13.00s` | `frames/frame_13.00s.jpg` | NOT AVAILABLE |
 | `14.00s` | `frames/frame_14.00s.jpg` | NOT AVAILABLE |
-| `15.00s` | `frames/frame_15.00s.jpg` | * **Top:** |   * openai / whisper |   * ☆ 112k |   * times 14.55s |   * every 14.75s |   * single 14.95s | * **Middle:** |   * times every single |
+| `15.00s` | `frames/frame_15.00s.jpg` | * **Top:** openai / whisper ☆ 112k | * **Top:** times 14.55s | * **Top:** every 14.75s | * **Top:** single 14.95s | * **Middle:** times every single |
 | `16.00s` | `frames/frame_16.00s.jpg` | NOT AVAILABLE |
 | `17.00s` | `frames/frame_17.00s.jpg` | NOT AVAILABLE |
 | `18.00s` | `frames/frame_18.00s.jpg` | NOT AVAILABLE |
@@ -73,7 +73,7 @@
 | `25.00s` | `frames/frame_25.00s.jpg` | NOT AVAILABLE |
 | `26.00s` | `frames/frame_26.00s.jpg` | NOT AVAILABLE |
 | `27.00s` | `frames/frame_27.00s.jpg` | NOT AVAILABLE |
-| `28.00s` | `frames/frame_28.00s.jpg` | * **Top:** "FFmpeg", "the look is one command" | * **Middle:** "FFmpeg" |
+| `28.00s` | `frames/frame_28.00s.jpg` | * **Top**: FFmpeg the look is one command | * **Middle**: FFmpeg |
 | `29.00s` | `frames/frame_29.00s.jpg` | NOT AVAILABLE |
 | `30.00s` | `frames/frame_30.00s.jpg` | NOT AVAILABLE |
 | `31.00s` | `frames/frame_31.00s.jpg` | NOT AVAILABLE |
@@ -86,7 +86,7 @@
 | `38.00s` | `frames/frame_38.00s.jpg` | NOT AVAILABLE |
 | `39.00s` | `frames/frame_39.00s.jpg` | NOT AVAILABLE |
 | `40.00s` | `frames/frame_40.00s.jpg` | NOT AVAILABLE |
-| `41.00s` | `frames/frame_41.00s.jpg` | - Top: TONE CURVE / FERMBERG · FOUR DIALS (Highlights: -32, Blacks: +15, Sat |
+| `41.00s` | `frames/frame_41.00s.jpg` | - **Top**: FERMPEG - FOUR DIALS | TONE CURVE | - **Top**: -32 | Highlights | - ** |
 | `42.00s` | `frames/frame_42.00s.jpg` | NOT AVAILABLE |
 | `43.00s` | `frames/frame_43.00s.jpg` | NOT AVAILABLE |
 | `44.00s` | `frames/frame_44.00s.jpg` | NOT AVAILABLE |
@@ -99,7 +99,7 @@
 | `51.00s` | `frames/frame_51.00s.jpg` | NOT AVAILABLE |
 | `52.00s` | `frames/frame_52.00s.jpg` | NOT AVAILABLE |
 | `53.00s` | `frames/frame_53.00s.jpg` | NOT AVAILABLE |
-| `54.00s` | `frames/frame_54.00s.jpg` | - **Top:** |   - FOR $3,000 A MONTH |   - Carribean Island $800/mo |
+| `54.00s` | `frames/frame_54.00s.jpg` | - **Top**: "FOR $3,000 A MONTH" | - **Top**: "Carribean Island $8 |
 | `55.00s` | `frames/frame_55.00s.jpg` | NOT AVAILABLE |
 | `56.00s` | `frames/frame_56.00s.jpg` | NOT AVAILABLE |
 | `57.00s` | `frames/frame_57.00s.jpg` | NOT AVAILABLE |

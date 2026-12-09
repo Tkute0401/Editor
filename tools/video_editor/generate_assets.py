@@ -7,11 +7,69 @@ import os
 import random
 import shutil
 import struct
+import urllib.request
 import wave
 from pathlib import Path
 
 ASSETS_DIR = Path(__file__).resolve().parent / "assets_default"
 SAMPLE_RATE = 44100
+
+OFL_FONTS: tuple[tuple[str, str, str], ...] = (
+    (
+        "Inter[opsz,wght].ttf",
+        "Inter",
+        "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf",
+    ),
+    (
+        "Montserrat[wght].ttf",
+        "Montserrat",
+        "https://raw.githubusercontent.com/google/fonts/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf",
+    ),
+    (
+        "Anton-Regular.ttf",
+        "Anton",
+        "https://raw.githubusercontent.com/google/fonts/main/ofl/anton/Anton-Regular.ttf",
+    ),
+    (
+        "NotoSansDevanagari[wdth,wght].ttf",
+        "Noto Sans Devanagari",
+        "https://raw.githubusercontent.com/google/fonts/main/ofl/notosansdevanagari/NotoSansDevanagari%5Bwdth%2Cwght%5D.ttf",
+    ),
+)
+
+
+def ensure_ofl_fonts(fonts_dir: Path | None = None) -> dict[str, Path]:
+    """Download official SIL OFL-1.1 fonts into `<storage_root>/fonts` and write `FONTS.md`."""
+    if fonts_dir is None:
+        from .config import load_config
+
+        fonts_dir = load_config().storage_root / "fonts"
+    fonts_dir.mkdir(parents=True, exist_ok=True)
+    out: dict[str, Path] = {}
+    lines = [
+        "# Official SIL Open Font License (OFL-1.1) Fonts",
+        "",
+        "| File | Family | License | Source |",
+        "|---|---|---|---|",
+    ]
+    for fname, family, url in OFL_FONTS:
+        dst = fonts_dir / fname
+        if not dst.is_file() or dst.stat().st_size < 10_000:
+            tmp = dst.with_suffix(".ttf.tmp")
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "DigitalSupremacySetup/1.0"})
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    tmp.write_bytes(resp.read())
+                tmp.replace(dst)
+            except Exception:
+                tmp.unlink(missing_ok=True)
+        if dst.is_file():
+            out[fname] = dst
+        lines.append(f"| `{fname}` | {family} | `OFL-1.1` | {url} |")
+    md_path = fonts_dir / "FONTS.md"
+    md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out["FONTS.md"] = md_path
+    return out
 
 
 def _write_wav(path: Path, samples: list[float]) -> None:
@@ -174,6 +232,99 @@ def _synth_ui_click(duration: float = 0.055) -> list[float]:
     return out
 
 
+def _synth_tape_stop(duration: float = 0.45) -> list[float]:
+    """Analog tape-stop pitch drop with warm low-pass roll-off."""
+    n = int(SAMPLE_RATE * duration)
+    out: list[float] = []
+    phase = 0.0
+    for i in range(n):
+        frac = i / max(1, n)
+        freq = 320.0 * ((1.0 - frac * 0.88) ** 2.2)
+        phase += 2.0 * math.pi * freq / SAMPLE_RATE
+        env = math.sin(math.pi * min(1.0, frac * 1.1)) * (1.0 - frac * 0.65)
+        out.append((0.65 * math.sin(phase) + 0.25 * math.sin(phase * 0.5)) * env * 0.42)
+    return out
+
+
+def _synth_glitch_zap(duration: float = 0.22) -> list[float]:
+    """Crisp micro-digital FM zap for RGB glitch / tech transitions."""
+    n = int(SAMPLE_RATE * duration)
+    out: list[float] = []
+    for i in range(n):
+        frac = i / max(1, n)
+        t = i / SAMPLE_RATE
+        mod = math.sin(2.0 * math.pi * 95.0 * t) * 420.0 * (1.0 - frac)
+        sig = math.sin(2.0 * math.pi * (820.0 - 520.0 * frac) * t + mod * 0.015)
+        env = math.exp(-14.0 * frac) * min(1.0, frac * 40.0)
+        out.append(sig * env * 0.40)
+    return out
+
+
+def _synth_tension_swell(duration: float = 1.6) -> list[float]:
+    """Warm sub-harmonic tension swell leading into a topic reveal."""
+    n = int(SAMPLE_RATE * duration)
+    out: list[float] = []
+    for i in range(n):
+        frac = i / max(1, n)
+        t = i / SAMPLE_RATE
+        env = (frac ** 2.1) * math.exp(-8.0 * max(0.0, frac - 0.88))
+        s = (
+            0.55 * math.sin(2.0 * math.pi * 65.41 * t)
+            + 0.30 * math.sin(2.0 * math.pi * 98.0 * t)
+            + 0.15 * math.sin(2.0 * math.pi * 130.81 * t)
+        )
+        out.append(s * env * 0.44)
+    return out
+
+
+def _synth_swoosh_deep(duration: float = 0.38) -> list[float]:
+    """Deep chest-warm air swoosh for whip pans & camera moves."""
+    n = int(SAMPLE_RATE * duration)
+    out: list[float] = []
+    rng = random.Random(707)
+    lp = 0.0
+    for i in range(n):
+        frac = i / max(1, n)
+        t = i / SAMPLE_RATE
+        lp = 0.88 * lp + 0.12 * rng.uniform(-1.0, 1.0)
+        sub = math.sin(2.0 * math.pi * (140.0 - 75.0 * frac) * t)
+        env = math.sin(math.pi * frac) ** 1.25
+        out.append((0.65 * lp + 0.35 * sub) * env * 0.48)
+    return out
+
+
+def _synth_tech_pulse_bed(duration: float = 12.0) -> list[float]:
+    """Subtle 120-BPM muted tech pulse bed for fast-paced Reels."""
+    n = int(SAMPLE_RATE * duration)
+    out: list[float] = []
+    beat_sec = 0.5
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        b_pos = (t % beat_sec) / beat_sec
+        pulse = math.exp(-10.0 * b_pos) * 0.38
+        pad = 0.50 * math.sin(2.0 * math.pi * 110.0 * t) + 0.25 * math.sin(2.0 * math.pi * 164.81 * t)
+        fade = min(1.0, t / 0.4, max(0.0, (duration - t) / 0.4))
+        out.append((pad * (0.45 + pulse)) * fade * 0.16)
+    return out
+
+
+def _synth_cinematic_tension_bed(duration: float = 12.0) -> list[float]:
+    """Low-key dark cinematic drone bed for storytelling & finance hooks."""
+    n = int(SAMPLE_RATE * duration)
+    out: list[float] = []
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        lfo = 0.5 + 0.5 * math.sin(2.0 * math.pi * 0.25 * t)
+        drone = (
+            0.55 * math.sin(2.0 * math.pi * 73.42 * t)
+            + 0.30 * math.sin(2.0 * math.pi * 110.0 * t)
+            + 0.15 * math.sin(2.0 * math.pi * 146.83 * t) * lfo
+        )
+        fade = min(1.0, t / 0.5, max(0.0, (duration - t) / 0.5))
+        out.append(drone * fade * 0.16)
+    return out
+
+
 def _build_overlay_videos(overlays_dir: Path) -> dict[str, Path]:
     """Create procedural 1080x1920 warm light-leak transition & subtle 35mm film grain overlay MP4s."""
     overlays_dir.mkdir(parents=True, exist_ok=True)
@@ -246,7 +397,13 @@ def ensure_default_assets() -> dict[str, Path]:
         "sub_hit": (sfx_dir / "sub_hit.wav", _synth_sub_hit),
         "paper_flip": (sfx_dir / "paper_flip.wav", _synth_paper_flip),
         "ui_click": (sfx_dir / "ui_click.wav", _synth_ui_click),
+        "tape_stop": (sfx_dir / "tape_stop.wav", _synth_tape_stop),
+        "glitch_zap": (sfx_dir / "glitch_zap.wav", _synth_glitch_zap),
+        "tension_swell": (sfx_dir / "tension_swell.wav", _synth_tension_swell),
+        "swoosh_deep": (sfx_dir / "swoosh_deep.wav", _synth_swoosh_deep),
         "ambient_bed": (music_dir / "ambient_bed.wav", _synth_ambient_bed),
+        "tech_pulse_bed": (music_dir / "tech_pulse_bed.wav", _synth_tech_pulse_bed),
+        "cinematic_tension_bed": (music_dir / "cinematic_tension_bed.wav", _synth_cinematic_tension_bed),
     }
     created: dict[str, Path] = {}
     sfx_v2_marker = sfx_dir / ".organic_v2"
@@ -271,6 +428,11 @@ def ensure_default_assets() -> dict[str, Path]:
                 break
     if fallback_font.exists():
         created["default_font"] = fallback_font
+    try:
+        ofl = ensure_ofl_fonts()
+        created.update({f"ofl_{k}": v for k, v in ofl.items()})
+    except Exception:
+        pass
     return created
 
 

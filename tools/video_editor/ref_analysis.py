@@ -190,6 +190,7 @@ def analyze_reference_reel(
     local_only: bool = False,
     funnel_url: str | None = None,
     max_vision_frames: int = 12,
+    funnel_out_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Analyze downloaded reference IG reel folder cleanly and write REFERENCE_ANALYSIS.md + 05_research/FUNNEL_NOTES.md."""
     folder = Path(folder).resolve()
@@ -215,11 +216,13 @@ def analyze_reference_reel(
         )
 
     stt_text = "NOT AVAILABLE"
+    stt_lang = "auto"
     stt_words: list[dict[str, Any]] = []
     if not local_only and wav_path.is_file() and wav_path.stat().st_size > 1000:
-        stt_resp = call_role("stt", prompt="", cfg=cfg, audio_path=wav_path, language="hi")
+        stt_resp = call_role("stt", prompt="", cfg=cfg, audio_path=wav_path, language="auto")
         if stt_resp.get("ok") and str(stt_resp.get("text") or "").strip():
             stt_text = str(stt_resp["text"]).strip()
+            stt_lang = str((stt_resp.get("data") or {}).get("language") or "auto")
             for w in (stt_resp.get("words") or []):
                 stt_words.append(w)
 
@@ -315,7 +318,7 @@ def analyze_reference_reel(
             "## 3. Hook (First 3.0 s)",
             f"- {hook_summary}",
             "",
-            "## 4. Audio Transcript (Router `stt`, `language=hi`)",
+            f"## 4. Audio Transcript (Router `stt`, `language={stt_lang}`)",
             f"- **Transcript**: `{stt_text}`",
             "",
             "## 5. On-Screen Text per Frame (`2 fps` first 5s, `1 fps` after; Router `vision`)",
@@ -361,7 +364,14 @@ def analyze_reference_reel(
         except Exception as exc:
             landing_structure = f"Fetch error ({funnel_url}): {exc}"
 
-    funnel_md = cfg.repo_root / "05_research" / "FUNNEL_NOTES.md"
+    if funnel_out_dir is not None:
+        funnel_md = Path(funnel_out_dir) / "FUNNEL_NOTES.md"
+    else:
+        try:
+            folder.relative_to(cfg.repo_root.resolve())
+            funnel_md = cfg.repo_root / "05_research" / "FUNNEL_NOTES.md"
+        except ValueError:
+            funnel_md = folder / "FUNNEL_NOTES.md"
     funnel_lines = [
         f"# Reference Funnel Notes — `{folder.name}`",
         "",

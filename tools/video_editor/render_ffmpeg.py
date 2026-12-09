@@ -300,6 +300,10 @@ def normalize_selected_subclips(
             grade_f = ",unsharp=5:5:0.55:3:3:0.0,eq=contrast=1.14:saturation=0.96,vignette=angle=PI/4.5"
         elif cut.cam_grade == "warm_film":
             grade_f = ",unsharp=5:5:0.40:3:3:0.0,eq=contrast=1.07:saturation=1.12,colorbalance=rs=0.04:gs=0.01:bs=-0.03,vignette=angle=PI/5"
+        elif cut.cam_grade == "cool_editorial":
+            grade_f = ",unsharp=5:5:0.45:3:3:0.0,eq=contrast=1.08:saturation=0.98,colorbalance=rs=-0.03:gs=0.0:bs=0.04,vignette=angle=PI/5"
+        elif cut.cam_grade == "desaturated_film":
+            grade_f = ",unsharp=5:5:0.40:3:3:0.0,eq=contrast=1.10:saturation=0.80,vignette=angle=PI/4.8"
 
         trans_f = ""
         if eff_preset == "whip":

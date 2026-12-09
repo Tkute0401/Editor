@@ -1,4 +1,4 @@
-"""Phase 5 Quota-Safe Review: 8 deterministic scripted checks + up to 3 sequential router vision reviewers."""
+"""Phase 5 Quota-Safe Review: 14 deterministic scripted checks + up to 3 sequential router vision reviewers."""
 
 from __future__ import annotations
 

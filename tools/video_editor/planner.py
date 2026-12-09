@@ -465,6 +465,11 @@ def scaffold_draft_blueprint(
     write `02_index/timeline_words.txt`, and save `03_blueprint/edit_blueprint.draft.json`.
     """
     raw_items = [it for it in manifest.items if it.category == "raw" and it.media_kind == "video"]
+    if manifest.target_format in {"format_3_podcast", "format_4_faceless"}:
+        raise ValueError(
+            f"PHASE_B_UNIMPLEMENTED: '{manifest.target_format}' is reserved for Phase B and is not yet supported. "
+            "Use format_1_shorts or format_2_longform."
+        )
     if not raw_items:
         raise RuntimeError("Cannot scaffold blueprint: no raw video found in manifest.")
     main_raw = raw_items[0]
@@ -477,8 +482,16 @@ def scaffold_draft_blueprint(
         except Exception:
             brand_profile = {}
 
-    grade = str(brand_profile.get("recommended_cam_grade") or "clean_creator")
-    if grade not in {"none", "clean_creator", "moody_contrast", "warm_film"}:
+    style_targets: dict[str, Any] = {}
+    st_path = project_dir / "02_index" / "style_targets.json"
+    if st_path.is_file():
+        try:
+            style_targets = json.loads(st_path.read_text(encoding="utf-8"))
+        except Exception:
+            style_targets = {}
+
+    grade = str(style_targets.get("recommended_grade") or brand_profile.get("recommended_cam_grade") or "clean_creator")
+    if grade not in {"none", "clean_creator", "moody_contrast", "warm_film", "cool_editorial", "desaturated_film"}:
         grade = "clean_creator"
 
     raw_segs = [s for s in segments if s.clip_id == main_raw.clip_id]
@@ -556,6 +569,16 @@ def scaffold_draft_blueprint(
 
     total_dur = sum((c.source_end - c.source_start) / c.speed for c in cuts)
     music_track = _pick_default_music(project_dir, cfg, brand_profile)
+    if music_track == "ambient_bed" and style_targets:
+        st_bpm = float(style_targets.get("median_bpm") or 0.0)
+        st_intent = str(style_targets.get("primary_intent") or "")
+        cand_bed = None
+        if st_bpm >= 115.0 or st_intent in {"contrarian_hook", "educational_breakdown"}:
+            cand_bed = "tech_pulse_bed"
+        elif st_intent == "storytelling_case_study" or (0.0 < st_bpm < 95.0):
+            cand_bed = "cinematic_tension_bed"
+        if cand_bed and resolve_music_path(cand_bed, project_dir, cfg) is not None:
+            music_track = cand_bed
     if resolve_music_path(music_track, project_dir, cfg) is None:
         music_track = "ambient_bed"
 
@@ -600,6 +623,7 @@ def scaffold_draft_blueprint(
         music_keyframes=keyframes,
         caption_style="clean_minimal" if has_burned else "hormozi_pop",
         captions_on_broll_only=has_burned,
+        unified_grade=grade,  # type: ignore[arg-type]
         cta_style=bk_cfg.cta_style,
         cta_keyword=bk_cfg.cta_keyword,
         mentor_council=[
@@ -641,6 +665,26 @@ def benchmark_references(project_dir: Path, manifest: ProjectManifest) -> dict[s
         "default_transition": "cut",
     }
     ref_items = [it for it in manifest.items if it.category == "reference" and it.duration_sec > 0.5]
+    style_targets_p = project_dir / "02_index" / "style_targets.json"
+    if style_targets_p.is_file():
+        try:
+            st = json.loads(style_targets_p.read_text(encoding="utf-8"))
+            if isinstance(st, dict):
+                for k in (
+                    "avg_shot_len_sec",
+                    "max_visual_hold_sec",
+                    "card_cadence_sec",
+                    "min_speaker_ratio",
+                    "default_transition",
+                    "recommended_grade",
+                    "recommended_effects",
+                    "primary_intent",
+                    "source",
+                ):
+                    if k in st and st[k] is not None:
+                        defaults[k] = st[k]
+        except Exception:
+            pass
     if not ref_items:
         return defaults
 
@@ -679,6 +723,8 @@ def scaffold_beat_sheet(
         f"- **MotionCard Cooldown:** `>= {targets['card_cadence_sec']}s` (zero overlapping cards)",
         f"- **Min Speaker Presence:** `{int(targets['min_speaker_ratio'] * 100)}%` (no cutaways on emotional/key claims)",
         f"- **Default Transition:** `{targets.get('default_transition', 'cut')}` (`whip`/`crossfade` only at topic shifts)",
+        f"- **Recommended Grade / Intent:** `{targets.get('recommended_grade', 'clean_creator')}` / `{targets.get('primary_intent', 'general_creator')}`",
+        f"- **Recommended Effects:** `{', '.join(targets.get('recommended_effects') or []) or 'none'}`",
         "",
         "## Sentence-by-Sentence Edit Intent",
         "",

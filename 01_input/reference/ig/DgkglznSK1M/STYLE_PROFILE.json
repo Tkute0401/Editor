@@ -1,0 +1,94 @@
+{
+  "generated_at": "2026-12-09T20:40:52.250371+00:00",
+  "label": "DgkglznSK1M",
+  "reels_analyzed": 1,
+  "pacing": {
+    "median_shot_sec": 3.25,
+    "avg_cuts_per_min": 15.7,
+    "avg_hook_cuts_0_3s": 0,
+    "max_visual_hold_sec": 4.5
+  },
+  "color_grade": {
+    "dominant_grade": "golden_hour_warm",
+    "mean_luma": 104.3,
+    "mean_sat": 87.6,
+    "mean_warmth_rb": 25.9
+  },
+  "audio": {
+    "median_bpm": 166.7,
+    "attributions": []
+  },
+  "top_effects": [
+    "golden_hour_slider",
+    "moody_grade",
+    "punch_zoom",
+    "whip_pan_blur",
+    "word_slam",
+    "before_after_slider",
+    "prompt_bar",
+    "tools_card",
+    "dm_cta",
+    "text_behind_head",
+    "3x3_wall",
+    "orbit_ring"
+  ],
+  "post_intent": {
+    "primary_intent": "lead_magnet_dm_cta",
+    "distribution": {
+      "lead_magnet_dm_cta": 1
+    }
+  },
+  "reels": [
+    {
+      "reel_id": "DgkglznSK1M",
+      "mp4_path": "C:\\Users\\Lenovo\\Documents\\Digital Supremacy\\01_input\\reference\\ig\\DgkglznSK1M\\2026-12-05_14-38-53_UTC.mp4",
+      "duration_sec": 68.682,
+      "resolution": "720x1280",
+      "shot_count": 18,
+      "median_shot_sec": 3.25,
+      "cuts_per_min": 15.7,
+      "hook_cuts_0_3s": 0,
+      "integrated_lufs": -14.4,
+      "color": {
+        "mean_luma": 104.3,
+        "mean_sat": 87.6,
+        "warmth_rb": 25.9,
+        "contrast_std": 68.0,
+        "grade_guess": "golden_hour_warm"
+      },
+      "audio": {
+        "bpm_est": 166.7,
+        "beat_count": 191,
+        "audio_attribution": "NOT AVAILABLE"
+      },
+      "matched_effects": [
+        "golden_hour_slider",
+        "moody_grade",
+        "punch_zoom",
+        "whip_pan_blur",
+        "word_slam",
+        "before_after_slider",
+        "prompt_bar",
+        "tools_card",
+        "dm_cta",
+        "text_behind_head",
+        "3x3_wall",
+        "orbit_ring"
+      ],
+      "cta_mechanism": "NOT AVAILABLE",
+      "cta_keyword": "GROW",
+      "post_intent": "lead_magnet_dm_cta",
+      "metrics": {
+        "shortcode": "DgkglznSK1M",
+        "date": "2026-12-05T14:38:53+00:00",
+        "type": "video",
+        "likes": "25",
+        "comments": "",
+        "video_view_count": "",
+        "caption": "Claude Code edited this whole reel. Someone sells the workflow for $97, and here it is free.  Comment \"GROW\" and I'll send you the prompts, with the exact styling I used.  It begins with a storyboard. Before Claude Code touches the footage, it lays the whole video out as a table: every line I say, what's on screen, and which tool makes it. I fix the plan, then Claude builds the edit from it.  Whisper times every word, so captions, tool tags and the GitHub card land the moment I say them. A person cutout puts text behind my head, and HyperFrames turns each prompt into motion graphics: the prompt bar, a ring of my own reels, and a 3x3 wall.  FFmpeg handles the colour: a warm look with a slider reveal, then a moody grade with curves, less saturation and a vignette. And instead of the recursive zoom, I threw the whole frame off screen.  That's how I edit every reel on this page.",
+        "hashtags": "",
+        "url": "https://www.instagram.com/p/DgkglznSK1M/"
+      }
+    }
+  ]
+}

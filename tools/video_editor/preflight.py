@@ -35,13 +35,13 @@ class PreflightReport:
     cuda_available: bool = False
 
 
-def skill_paths(repo_root: Path = REPO_ROOT) -> list[Path]:
-    """Return canonical + mirrored video-editor SKILL.md paths."""
+def skill_paths(repo_root: Path = REPO_ROOT, skill_name: str = "video-editor") -> list[Path]:
+    """Return canonical + mirrored SKILL.md paths for `skill_name`."""
     home = Path.home()
     return [
-        repo_root / "skills" / "video-editor" / "SKILL.md",
-        repo_root / "agents" / "video-editor" / "SKILL.md",
-        home / ".gemini" / "config" / "skills" / "video-editor" / "SKILL.md",
+        repo_root / "skills" / skill_name / "SKILL.md",
+        repo_root / "agents" / skill_name / "SKILL.md",
+        home / ".gemini" / "config" / "skills" / skill_name / "SKILL.md",
     ]
 
 
@@ -54,44 +54,52 @@ def _normalized_skill_sha256(path: Path) -> str:
 
 
 def sync_video_editor_skills(repo_root: Path = REPO_ROOT) -> bool:
-    """Copy canonical skills/video-editor/SKILL.md safely to agents/ and global config."""
-    canonical, agents_copy, global_copy = skill_paths(repo_root)
-    if not canonical.exists():
-        return False
-    norm_text = "\n".join(
-        ln.rstrip() for ln in canonical.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    ).rstrip("\n") + "\n"
-    canonical_tmp = canonical.with_suffix(".md.tmp")
-    canonical_tmp.write_text(norm_text, encoding="utf-8", newline="\n")
-    replace_with_retry(canonical_tmp, canonical)
-    for dst in (agents_copy, global_copy):
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dst.with_suffix(".md.tmp")
-        tmp.write_text(norm_text, encoding="utf-8", newline="\n")
-        replace_with_retry(tmp, dst)
-    return True
+    """Copy canonical skills/{video-editor,video-editor-effects}/SKILL.md safely to agents/ and global config."""
+    synced_any = False
+    for sname in ("video-editor", "video-editor-effects"):
+        canonical, agents_copy, global_copy = skill_paths(repo_root, sname)
+        if not canonical.exists():
+            continue
+        norm_text = "\n".join(
+            ln.rstrip() for ln in canonical.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        ).rstrip("\n") + "\n"
+        canonical_tmp = canonical.with_suffix(".md.tmp")
+        canonical_tmp.write_text(norm_text, encoding="utf-8", newline="\n")
+        replace_with_retry(canonical_tmp, canonical)
+        for dst in (agents_copy, global_copy):
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dst.with_suffix(".md.tmp")
+            tmp.write_text(norm_text, encoding="utf-8", newline="\n")
+            replace_with_retry(tmp, dst)
+        synced_any = True
+    return synced_any
 
 
 def check_skill_parity(repo_root: Path = REPO_ROOT) -> tuple[bool, str]:
-    paths = skill_paths(repo_root)
-    existing = [p for p in paths if p.exists()]
-    if not existing:
+    checked = 0
+    for sname in ("video-editor", "video-editor-effects"):
+        paths = skill_paths(repo_root, sname)
+        existing = [p for p in paths if p.exists()]
+        if not existing:
+            continue
+        checked += 1
+        if len(existing) != len(paths):
+            missing = [str(p) for p in paths if not p.exists()]
+            return False, format_plain_error(
+                "SKILL_MISSING",
+                f"Missing mirrored {sname} SKILL.md copies: {', '.join(missing)}",
+                "Run: python -m tools.video_editor.cli preflight --sync-skills",
+            )
+        hashes = {_normalized_skill_sha256(p) for p in paths}
+        if len(hashes) != 1:
+            return False, format_plain_error(
+                "SKILL_DRIFT",
+                f"Mirrored {sname} SKILL.md files differ between skills/, agents/, and global config.",
+                "Run: python -m tools.video_editor.cli preflight --sync-skills",
+            )
+    if checked == 0:
         return True, "video-editor SKILL.md not yet created (skip parity check)."
-    if len(existing) != len(paths):
-        missing = [str(p) for p in paths if not p.exists()]
-        return False, format_plain_error(
-            "SKILL_MISSING",
-            f"Missing mirrored SKILL.md copies: {', '.join(missing)}",
-            "Run: python -m tools.video_editor.cli preflight --sync-skills",
-        )
-    hashes = {_normalized_skill_sha256(p) for p in paths}
-    if len(hashes) != 1:
-        return False, format_plain_error(
-            "SKILL_DRIFT",
-            "Mirrored video-editor SKILL.md files differ between skills/, agents/, and global config.",
-            "Run: python -m tools.video_editor.cli preflight --sync-skills",
-        )
-    return True, "3-way video-editor SKILL.md SHA-256 parity verified."
+    return True, f"3-way video-editor SKILL.md SHA-256 parity verified ({checked} skills)."
 
 
 def list_mounted_drives() -> list[tuple[str, float, float]]:

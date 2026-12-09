@@ -297,6 +297,54 @@
       "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
       "cost_class": "heavy",
       "tests": ["test_effects_tier_c_cutout_benchmark"]
+    },
+    {
+      "name": "speed_ramp",
+      "tier": "A",
+      "status": "implemented",
+      "trigger_prompt": "Apply a smooth velocity ramp (1.8x mid-clip acceleration easing back to 1.0x) to create agency-grade pacing momentum.",
+      "implementation": "ffmpeg",
+      "parameters": {"peak_speed": 1.8, "ramp_sec": 0.75},
+      "anchor_type": "time",
+      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "cost_class": "cheap",
+      "tests": ["test_agency_upgrades_effects_and_assets"]
+    },
+    {
+      "name": "camera_shake_impact",
+      "tier": "A",
+      "status": "implemented",
+      "trigger_prompt": "Deliver a damped 0.30s micro-camera impact shake synced to a sub-hit or stressed punchline.",
+      "implementation": "ffmpeg",
+      "parameters": {"amplitude_px": 14, "duration_sec": 0.3},
+      "anchor_type": "word",
+      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "cost_class": "cheap",
+      "tests": ["test_agency_upgrades_effects_and_assets"]
+    },
+    {
+      "name": "film_burn_transition",
+      "tier": "A",
+      "status": "implemented",
+      "trigger_prompt": "Sweep a warm analog amber/crimson film-burn halation bloom in RGB screen mode across a topic transition.",
+      "implementation": "ffmpeg",
+      "parameters": {"opacity": 0.45, "duration_sec": 0.35},
+      "anchor_type": "time",
+      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "cost_class": "cheap",
+      "tests": ["test_agency_upgrades_effects_and_assets"]
+    },
+    {
+      "name": "editorial_lower_third",
+      "tier": "B",
+      "status": "implemented",
+      "trigger_prompt": "Animate an agency-grade accent rule and dual-line editorial lower-third card inside the safe zone.",
+      "implementation": "pillow+ffmpeg",
+      "parameters": {"kicker": "EDITORIAL", "title": "CREATIVE CRAFT"},
+      "anchor_type": "word",
+      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "cost_class": "medium",
+      "tests": ["test_agency_upgrades_effects_and_assets"]
     }
   ]
 }

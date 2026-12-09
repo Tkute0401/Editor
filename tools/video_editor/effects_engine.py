@@ -316,6 +316,18 @@ def _render_tier_b_overlay_frames(
                 d.text((card_x + 30, dm_y + 20), f"DM SENT: Reply with {kw} -> Guide unlocked", font=f_sm, fill=(15, 23, 42, 255))
                 d.text((card_x + 30, dm_y + 60), "Check your requests inbox", font=f_sm, fill=(71, 85, 105, 255))
 
+        elif effect_name == "editorial_lower_third":
+            kicker = str(params.get("kicker") or "EDITORIAL").upper()
+            title = str(params.get("title") or "CREATIVE CRAFT")
+            ease = min(1.0, prog / 0.28) if prog < 0.28 else (min(1.0, (1.0 - prog) / 0.20) if prog > 0.80 else 1.0)
+            y0, h0 = 1120, 152
+            bar_h = int(h0 * ease)
+            d.rounded_rectangle([card_x, y0, card_x + card_w, y0 + h0], radius=18, fill=(10, 14, 23, int(232 * ease)))
+            d.rounded_rectangle([card_x, y0, card_x + 12, y0 + max(12, bar_h)], radius=6, fill=(245, 158, 11, int(255 * ease)))
+            if ease > 0.25:
+                d.text((card_x + 34, y0 + 22), kicker, font=f_sm, fill=(245, 158, 11, int(255 * ease)))
+                d.text((card_x + 34, y0 + 68), title, font=f_lg, fill=(248, 250, 252, int(255 * ease)))
+
         if (width, height) != (cw, ch):
             img = img.resize((width, height), Image.Resampling.LANCZOS)
         img.save(frames_dir / f"f_{fi:04d}.png", "PNG")
@@ -428,6 +440,33 @@ def render_catalog_effect(
         elif effect_name == "spotlight":
             vf = f"{norm_vf},vignette=angle=PI/3.2"
             cmd = [str(cfg.ffmpeg_bin), "-y", "-t", f"{duration_sec:.2f}", "-i", str(input_mp4), "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast", str(output_mp4)]
+        elif effect_name == "speed_ramp":
+            vf = (
+                f"{norm_vf},setpts='if(lt(T,0.7),PTS,if(lt(T,1.5),0.7/TB+(PTS-0.7/TB)*0.55,PTS-0.36/TB))',"
+                f"fps={fps}"
+            )
+            cmd = [str(cfg.ffmpeg_bin), "-y", "-t", f"{duration_sec:.2f}", "-i", str(input_mp4), "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast", str(output_mp4)]
+        elif effect_name == "camera_shake_impact":
+            amp = int(merged_params.get("amplitude_px", 14))
+            d_sec = float(merged_params.get("duration_sec", 0.30))
+            cw = max(64, int(width * 0.92) // 2 * 2)
+            ch = max(64, int(height * 0.92) // 2 * 2)
+            x_e = f"(iw-{cw})/2+if(between(t,0.8,{0.8 + d_sec:.2f}),{amp}*exp(-6*(t-0.8))*sin(55*(t-0.8)),0)"
+            y_e = f"(ih-{ch})/2+if(between(t,0.8,{0.8 + d_sec:.2f}),{int(amp * 0.7)}*exp(-6*(t-0.8))*cos(48*(t-0.8)),0)"
+            vf = f"{norm_vf},crop={cw}:{ch}:'{x_e}':'{y_e}',scale={width}:{height},setsar=1"
+            cmd = [str(cfg.ffmpeg_bin), "-y", "-t", f"{duration_sec:.2f}", "-i", str(input_mp4), "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast", str(output_mp4)]
+        elif effect_name == "film_burn_transition":
+            op = float(merged_params.get("opacity", 0.45))
+            d_sec = float(merged_params.get("duration_sec", 0.35))
+            t_s, t_m, t_e = 0.85, 0.85 + d_sec * 0.5, 0.85 + d_sec
+            fc = (
+                f"[0:v]{norm_vf},format=gbrp,split=2[fb_base][fb_g];"
+                f"[fb_g]gblur=sigma=32,colorchannelmixer=rr=1.0:gg=0.58:bb=0.22,"
+                f"fade=t=in:st={t_s:.2f}:d={d_sec*0.5:.2f}:color=black,"
+                f"fade=t=out:st={t_m:.2f}:d={d_sec*0.5:.2f}:color=black[fb_burn];"
+                f"[fb_base][fb_burn]blend=all_mode=screen:all_opacity={op:.2f}:enable='between(t,{t_s:.2f},{t_e:.2f})',format=yuv420p[vout]"
+            )
+            cmd = [str(cfg.ffmpeg_bin), "-y", "-t", f"{duration_sec:.2f}", "-i", str(input_mp4), "-filter_complex", fc, "-map", "[vout]", "-c:v", "libx264", "-preset", "ultrafast", str(output_mp4)]
         else:  # before_after_slider
             fc = (
                 f"[0:v]{norm_vf},split=2[raw][enh0];"

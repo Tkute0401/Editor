@@ -68,12 +68,19 @@ Register raw footage, Drive links, local B-roll folders, and reference edits int
 - **Formats:** e.g. `format_2_youtube` (`1920x1080` 16:9) or `format_1_shorts` (`1080x1920` 9:16).
 - **Audio sanity check:** Verify `02_index/manifest.json` has `has_audio: true` for every raw clip containing speech. If `has_audio` is `false`, `render_ffmpeg.py` substitutes an `anullsrc` silent track.
 
-### Step 3: Analyze & Benchmark Reference Edits (`01_input/reference/`)
-Run `analyze` to probe streams, generate contact sheets, and transcribe speech:
+### Step 3: Analyze Raw Input, Optional IG Profile/Reel Style & Intent, and Viral Trends
+Run `analyze` to probe streams, generate contact sheets, transcribe speech, optionally analyze an Instagram profile/reel's editing style & post intent (`--ig-target`), and generate `05_research/VIRAL_TRENDS_REPORT.md` + `05_research/HOOK_BANK.json` grounded in the raw video + reference style:
 
 ```powershell
-.video_editor_storage\.venv\Scripts\python.exe -m tools.video_editor.cli analyze --project <project-slug>
+.video_editor_storage\.venv\Scripts\python.exe -m tools.video_editor.cli analyze `
+  --project <project-slug> `
+  --ig-target "https://www.instagram.com/<handle>/" `
+  --niche "<topic/niche>"
 ```
+
+- **Raw Analysis first:** Probes streams, builds contact sheets, and transcribes speech (`02_index/transcript.json`).
+- **IG Style & Post Intent (when `--ig-target` or local `01_input/reference/ig/` is present):** Extracts shot-length median, cuts/min, 0–3s hook cuts, color grade, BPM/audio attribution, catalog effects, and post intent (`lead_magnet_dm_cta`, `educational_breakdown`, `contrarian_hook`, `authority_proof`, `storytelling_case_study`, `product_offer`) into `02_index/STYLE_PROFILE.md` and `02_index/style_targets.json`.
+- **Viral Trends & Hook Bank (`05_research/VIRAL_TRENDS_REPORT.md`, `05_research/HOOK_BANK.json`):** Synthesizes the current raw video's opening hook and the analyzed IG profile/reel benchmarks into ready-to-shoot hook formulas and pacing targets (automatically consumed by `plan`).
 
 Before making any creative choices, **extract numeric targets from `01_input/reference/`**:
 - **Average Shot Length (ASL):** How many seconds between visual changes (cuts, punch-ins, B-roll)?
