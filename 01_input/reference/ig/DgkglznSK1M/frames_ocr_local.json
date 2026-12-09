@@ -1,0 +1,4236 @@
+{
+  "frames/frame_00.00s.jpg": {
+    "text": "Middle: IDDN'T",
+    "boxes": [
+      {
+        "text": "IDDN'T",
+        "conf": 0.879,
+        "band": "Middle",
+        "bbox": [
+          36.0,
+          449.0,
+          280.0,
+          528.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_00.50s.jpg": {
+    "text": "Middle: IDIDN'T / EDIT / Ididn'tedita",
+    "boxes": [
+      {
+        "text": "IDIDN'T",
+        "conf": 0.951,
+        "band": "Middle",
+        "bbox": [
+          43.0,
+          458.0,
+          265.0,
+          521.0
+        ]
+      },
+      {
+        "text": "EDIT",
+        "conf": 0.964,
+        "band": "Middle",
+        "bbox": [
+          63.0,
+          515.0,
+          249.0,
+          610.0
+        ]
+      },
+      {
+        "text": "Ididn'tedita",
+        "conf": 0.967,
+        "band": "Middle",
+        "bbox": [
+          110.0,
+          754.0,
+          195.0,
+          778.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_01.00s.jpg": {
+    "text": "Middle: ASINGLE",
+    "boxes": [
+      {
+        "text": "ASINGLE",
+        "conf": 0.989,
+        "band": "Middle",
+        "bbox": [
+          24.0,
+          464.0,
+          258.0,
+          510.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_01.50s.jpg": {
+    "text": "Middle: SECOND / 00:00:01:15 / single secondof",
+    "boxes": [
+      {
+        "text": "SECOND",
+        "conf": 0.869,
+        "band": "Middle",
+        "bbox": [
+          9.0,
+          454.0,
+          304.0,
+          583.0
+        ]
+      },
+      {
+        "text": "00:00:01:15",
+        "conf": 0.949,
+        "band": "Middle",
+        "bbox": [
+          21.0,
+          578.0,
+          112.0,
+          597.0
+        ]
+      },
+      {
+        "text": "single secondof",
+        "conf": 0.966,
+        "band": "Middle",
+        "bbox": [
+          92.0,
+          756.0,
+          204.0,
+          778.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_02.00s.jpg": {
+    "text": "Middle: OFTHIS / VIDEO. / 00:00:02:00 / video.",
+    "boxes": [
+      {
+        "text": "OFTHIS",
+        "conf": 0.995,
+        "band": "Middle",
+        "bbox": [
+          23.0,
+          464.0,
+          222.0,
+          510.0
+        ]
+      },
+      {
+        "text": "VIDEO.",
+        "conf": 0.979,
+        "band": "Middle",
+        "bbox": [
+          26.0,
+          512.0,
+          274.0,
+          575.0
+        ]
+      },
+      {
+        "text": "00:00:02:00",
+        "conf": 0.931,
+        "band": "Middle",
+        "bbox": [
+          22.0,
+          578.0,
+          112.0,
+          597.0
+        ]
+      },
+      {
+        "text": "video.",
+        "conf": 0.986,
+        "band": "Middle",
+        "bbox": [
+          135.0,
+          758.0,
+          175.0,
+          776.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_02.50s.jpg": {
+    "text": "Middle: Claude did. / Claudedid.",
+    "boxes": [
+      {
+        "text": "Claude did.",
+        "conf": 0.967,
+        "band": "Middle",
+        "bbox": [
+          25.0,
+          504.0,
+          284.0,
+          561.0
+        ]
+      },
+      {
+        "text": "Claudedid.",
+        "conf": 0.987,
+        "band": "Middle",
+        "bbox": [
+          116.0,
+          753.0,
+          191.0,
+          779.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_03.00s.jpg": {
+    "text": "Middle: Claude did. / 2A / Claudedid.",
+    "boxes": [
+      {
+        "text": "Claude did.",
+        "conf": 0.96,
+        "band": "Middle",
+        "bbox": [
+          25.0,
+          504.0,
+          282.0,
+          561.0
+        ]
+      },
+      {
+        "text": "2A",
+        "conf": 0.733,
+        "band": "Middle",
+        "bbox": [
+          122.0,
+          562.0,
+          165.0,
+          592.0
+        ]
+      },
+      {
+        "text": "Claudedid.",
+        "conf": 0.971,
+        "band": "Middle",
+        "bbox": [
+          115.0,
+          753.0,
+          191.0,
+          779.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_03.50s.jpg": {
+    "text": "Middle: Claude did. / 2A / Claudedid. / This guy's",
+    "boxes": [
+      {
+        "text": "Claude did.",
+        "conf": 0.96,
+        "band": "Middle",
+        "bbox": [
+          25.0,
+          504.0,
+          282.0,
+          561.0
+        ]
+      },
+      {
+        "text": "2A",
+        "conf": 0.719,
+        "band": "Middle",
+        "bbox": [
+          122.0,
+          562.0,
+          165.0,
+          592.0
+        ]
+      },
+      {
+        "text": "Claudedid.",
+        "conf": 0.971,
+        "band": "Middle",
+        "bbox": [
+          115.0,
+          753.0,
+          191.0,
+          779.0
+        ]
+      },
+      {
+        "text": "This guy's",
+        "conf": 0.987,
+        "band": "Middle",
+        "bbox": [
+          222.0,
+          782.0,
+          501.0,
+          862.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_04.00s.jpg": {
+    "text": "Middle: Claude did. / 2A / WHAT THEY CHARGE / $97 / USD / 97",
+    "boxes": [
+      {
+        "text": "Claude did.",
+        "conf": 0.943,
+        "band": "Middle",
+        "bbox": [
+          24.0,
+          502.0,
+          282.0,
+          561.0
+        ]
+      },
+      {
+        "text": "2A",
+        "conf": 0.762,
+        "band": "Middle",
+        "bbox": [
+          122.0,
+          562.0,
+          164.0,
+          592.0
+        ]
+      },
+      {
+        "text": "WHAT THEY CHARGE",
+        "conf": 0.946,
+        "band": "Middle",
+        "bbox": [
+          41.0,
+          659.0,
+          256.0,
+          678.0
+        ]
+      },
+      {
+        "text": "$97",
+        "conf": 0.997,
+        "band": "Middle",
+        "bbox": [
+          43.0,
+          684.0,
+          205.0,
+          758.0
+        ]
+      },
+      {
+        "text": "USD",
+        "conf": 0.985,
+        "band": "Middle",
+        "bbox": [
+          202.0,
+          734.0,
+          240.0,
+          752.0
+        ]
+      },
+      {
+        "text": "97",
+        "conf": 0.999,
+        "band": "Middle",
+        "bbox": [
+          317.0,
+          788.0,
+          407.0,
+          857.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_04.50s.jpg": {
+    "text": "Middle: Claude did. / 2A / WHATTHEYCHARGE / $97 / USD / forthesameworkflow / bucks",
+    "boxes": [
+      {
+        "text": "Claude did.",
+        "conf": 0.96,
+        "band": "Middle",
+        "bbox": [
+          25.0,
+          504.0,
+          283.0,
+          561.0
+        ]
+      },
+      {
+        "text": "2A",
+        "conf": 0.804,
+        "band": "Middle",
+        "bbox": [
+          122.0,
+          562.0,
+          164.0,
+          592.0
+        ]
+      },
+      {
+        "text": "WHATTHEYCHARGE",
+        "conf": 0.994,
+        "band": "Middle",
+        "bbox": [
+          39.0,
+          654.0,
+          258.0,
+          670.0
+        ]
+      },
+      {
+        "text": "$97",
+        "conf": 0.998,
+        "band": "Middle",
+        "bbox": [
+          40.0,
+          677.0,
+          207.0,
+          755.0
+        ]
+      },
+      {
+        "text": "USD",
+        "conf": 0.994,
+        "band": "Middle",
+        "bbox": [
+          202.0,
+          730.0,
+          242.0,
+          747.0
+        ]
+      },
+      {
+        "text": "forthesameworkflow",
+        "conf": 0.992,
+        "band": "Middle",
+        "bbox": [
+          37.0,
+          762.0,
+          214.0,
+          781.0
+        ]
+      },
+      {
+        "text": "bucks",
+        "conf": 0.993,
+        "band": "Middle",
+        "bbox": [
+          276.0,
+          790.0,
+          445.0,
+          851.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_05.00s.jpg": {
+    "text": "Middle: Claude did. / 2A / WHATTHEYCHARGE / $97 / USD / forthesameworkflow / bucks",
+    "boxes": [
+      {
+        "text": "Claude did.",
+        "conf": 0.949,
+        "band": "Middle",
+        "bbox": [
+          25.0,
+          504.0,
+          283.0,
+          561.0
+        ]
+      },
+      {
+        "text": "2A",
+        "conf": 0.637,
+        "band": "Middle",
+        "bbox": [
+          122.0,
+          562.0,
+          164.0,
+          592.0
+        ]
+      },
+      {
+        "text": "WHATTHEYCHARGE",
+        "conf": 0.994,
+        "band": "Middle",
+        "bbox": [
+          39.0,
+          654.0,
+          258.0,
+          670.0
+        ]
+      },
+      {
+        "text": "$97",
+        "conf": 0.998,
+        "band": "Middle",
+        "bbox": [
+          40.0,
+          677.0,
+          207.0,
+          755.0
+        ]
+      },
+      {
+        "text": "USD",
+        "conf": 0.995,
+        "band": "Middle",
+        "bbox": [
+          202.0,
+          730.0,
+          242.0,
+          747.0
+        ]
+      },
+      {
+        "text": "forthesameworkflow",
+        "conf": 0.995,
+        "band": "Middle",
+        "bbox": [
+          37.0,
+          762.0,
+          218.0,
+          781.0
+        ]
+      },
+      {
+        "text": "bucks",
+        "conf": 0.993,
+        "band": "Middle",
+        "bbox": [
+          277.0,
+          787.0,
+          445.0,
+          848.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_06.00s.jpg": {
+    "text": "[none]",
+    "boxes": [],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_07.00s.jpg": {
+    "text": "Middle: TEXT BEHIND / YOUD / head",
+    "boxes": [
+      {
+        "text": "TEXT BEHIND",
+        "conf": 0.995,
+        "band": "Middle",
+        "bbox": [
+          182.0,
+          425.0,
+          542.0,
+          474.0
+        ]
+      },
+      {
+        "text": "YOUD",
+        "conf": 0.841,
+        "band": "Middle",
+        "bbox": [
+          88.0,
+          484.0,
+          391.0,
+          601.0
+        ]
+      },
+      {
+        "text": "head",
+        "conf": 0.999,
+        "band": "Middle",
+        "bbox": [
+          290.0,
+          790.0,
+          432.0,
+          848.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_08.00s.jpg": {
+    "text": "Middle: background / wit",
+    "boxes": [
+      {
+        "text": "background",
+        "conf": 0.999,
+        "band": "Middle",
+        "bbox": [
+          100.0,
+          786.0,
+          446.0,
+          856.0
+        ]
+      },
+      {
+        "text": "wit",
+        "conf": 0.91,
+        "band": "Middle",
+        "bbox": [
+          469.0,
+          805.0,
+          557.0,
+          847.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_09.00s.jpg": {
+    "text": "Middle: model",
+    "boxes": [
+      {
+        "text": "model",
+        "conf": 1.0,
+        "band": "Middle",
+        "bbox": [
+          269.0,
+          786.0,
+          447.0,
+          852.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_10.00s.jpg": {
+    "text": "Top: HyperFrames / graphicswritten ascode / @VIC.AIGR | Middle: drops",
+    "boxes": [
+      {
+        "text": "HyperFrames",
+        "conf": 0.989,
+        "band": "Top",
+        "bbox": [
+          265.0,
+          212.0,
+          480.0,
+          244.0
+        ]
+      },
+      {
+        "text": "graphicswritten ascode",
+        "conf": 0.972,
+        "band": "Top",
+        "bbox": [
+          264.0,
+          240.0,
+          507.0,
+          264.0
+        ]
+      },
+      {
+        "text": "@VIC.AIGR",
+        "conf": 0.942,
+        "band": "Top",
+        "bbox": [
+          260.0,
+          343.0,
+          398.0,
+          374.0
+        ]
+      },
+      {
+        "text": "drops",
+        "conf": 0.991,
+        "band": "Middle",
+        "bbox": [
+          138.0,
+          790.0,
+          305.0,
+          863.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_11.00s.jpg": {
+    "text": "Top: @VIC.AIGROWTH | Middle: behind",
+    "boxes": [
+      {
+        "text": "@VIC.AIGROWTH",
+        "conf": 0.977,
+        "band": "Top",
+        "bbox": [
+          251.0,
+          302.0,
+          496.0,
+          331.0
+        ]
+      },
+      {
+        "text": "behind",
+        "conf": 0.998,
+        "band": "Middle",
+        "bbox": [
+          238.0,
+          787.0,
+          442.0,
+          846.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_12.00s.jpg": {
+    "text": "Top: CapCut / 2A | Middle: No CapCut,",
+    "boxes": [
+      {
+        "text": "CapCut",
+        "conf": 0.992,
+        "band": "Top",
+        "bbox": [
+          103.0,
+          335.0,
+          134.0,
+          345.0
+        ]
+      },
+      {
+        "text": "2A",
+        "conf": 0.865,
+        "band": "Top",
+        "bbox": [
+          141.0,
+          359.0,
+          178.0,
+          385.0
+        ]
+      },
+      {
+        "text": "No CapCut,",
+        "conf": 0.93,
+        "band": "Middle",
+        "bbox": [
+          118.0,
+          556.0,
+          192.0,
+          577.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_13.00s.jpg": {
+    "text": "Middle: no Edis app,",
+    "boxes": [
+      {
+        "text": "no Edis app,",
+        "conf": 0.799,
+        "band": "Middle",
+        "bbox": [
+          121.0,
+          538.0,
+          205.0,
+          564.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_14.00s.jpg": {
+    "text": "Top: openai/whisper / 112k | Middle: Whisper",
+    "boxes": [
+      {
+        "text": "openai/whisper",
+        "conf": 0.993,
+        "band": "Top",
+        "bbox": [
+          112.0,
+          211.0,
+          338.0,
+          237.0
+        ]
+      },
+      {
+        "text": "112k",
+        "conf": 0.981,
+        "band": "Top",
+        "bbox": [
+          348.0,
+          214.0,
+          415.0,
+          237.0
+        ]
+      },
+      {
+        "text": "Whisper",
+        "conf": 0.998,
+        "band": "Middle",
+        "bbox": [
+          246.0,
+          786.0,
+          479.0,
+          856.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_15.00s.jpg": {
+    "text": "Top: openai/whisper / 112k / · / times / every / single / 14.55s / 14.75s / 14.95s | Middle: times / every / single",
+    "boxes": [
+      {
+        "text": "openai/whisper",
+        "conf": 0.996,
+        "band": "Top",
+        "bbox": [
+          111.0,
+          211.0,
+          338.0,
+          237.0
+        ]
+      },
+      {
+        "text": "112k",
+        "conf": 0.9,
+        "band": "Top",
+        "bbox": [
+          348.0,
+          214.0,
+          416.0,
+          237.0
+        ]
+      },
+      {
+        "text": "·",
+        "conf": 0.741,
+        "band": "Top",
+        "bbox": [
+          76.0,
+          270.0,
+          233.0,
+          307.0
+        ]
+      },
+      {
+        "text": "times",
+        "conf": 0.994,
+        "band": "Top",
+        "bbox": [
+          83.0,
+          325.0,
+          158.0,
+          354.0
+        ]
+      },
+      {
+        "text": "every",
+        "conf": 0.994,
+        "band": "Top",
+        "bbox": [
+          186.0,
+          327.0,
+          258.0,
+          357.0
+        ]
+      },
+      {
+        "text": "single",
+        "conf": 0.989,
+        "band": "Top",
+        "bbox": [
+          288.0,
+          326.0,
+          366.0,
+          360.0
+        ]
+      },
+      {
+        "text": "14.55s",
+        "conf": 0.976,
+        "band": "Top",
+        "bbox": [
+          84.0,
+          355.0,
+          158.0,
+          379.0
+        ]
+      },
+      {
+        "text": "14.75s",
+        "conf": 0.961,
+        "band": "Top",
+        "bbox": [
+          185.0,
+          354.0,
+          259.0,
+          378.0
+        ]
+      },
+      {
+        "text": "14.95s",
+        "conf": 0.988,
+        "band": "Top",
+        "bbox": [
+          290.0,
+          357.0,
+          363.0,
+          380.0
+        ]
+      },
+      {
+        "text": "times",
+        "conf": 0.992,
+        "band": "Middle",
+        "bbox": [
+          87.0,
+          793.0,
+          246.0,
+          849.0
+        ]
+      },
+      {
+        "text": "every",
+        "conf": 0.995,
+        "band": "Middle",
+        "bbox": [
+          254.0,
+          800.0,
+          429.0,
+          851.0
+        ]
+      },
+      {
+        "text": "single",
+        "conf": 0.993,
+        "band": "Middle",
+        "bbox": [
+          447.0,
+          792.0,
+          623.0,
+          854.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_16.00s.jpg": {
+    "text": "Top: HyperFrames / everyword,onthebeat | Middle: puts",
+    "boxes": [
+      {
+        "text": "HyperFrames",
+        "conf": 0.988,
+        "band": "Top",
+        "bbox": [
+          272.0,
+          213.0,
+          485.0,
+          242.0
+        ]
+      },
+      {
+        "text": "everyword,onthebeat",
+        "conf": 0.967,
+        "band": "Top",
+        "bbox": [
+          270.0,
+          240.0,
+          502.0,
+          263.0
+        ]
+      },
+      {
+        "text": "puts",
+        "conf": 0.993,
+        "band": "Middle",
+        "bbox": [
+          178.0,
+          792.0,
+          306.0,
+          858.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_17.00s.jpg": {
+    "text": "Top: One sentence and the | Middle: I prefer",
+    "boxes": [
+      {
+        "text": "One sentence and the",
+        "conf": 0.965,
+        "band": "Top",
+        "bbox": [
+          202.0,
+          253.0,
+          521.0,
+          288.0
+        ]
+      },
+      {
+        "text": "I prefer",
+        "conf": 0.99,
+        "band": "Middle",
+        "bbox": [
+          185.0,
+          784.0,
+          393.0,
+          858.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_18.00s.jpg": {
+    "text": "Top: One sentence and the | Middle: it just",
+    "boxes": [
+      {
+        "text": "One sentence and the",
+        "conf": 0.968,
+        "band": "Top",
+        "bbox": [
+          120.0,
+          260.0,
+          606.0,
+          308.0
+        ]
+      },
+      {
+        "text": "it just",
+        "conf": 0.971,
+        "band": "Middle",
+        "bbox": [
+          201.0,
+          787.0,
+          358.0,
+          863.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_19.00s.jpg": {
+    "text": "Top: One sentence and the | Middle: better on a",
+    "boxes": [
+      {
+        "text": "One sentence and the",
+        "conf": 0.97,
+        "band": "Top",
+        "bbox": [
+          120.0,
+          260.0,
+          606.0,
+          308.0
+        ]
+      },
+      {
+        "text": "better on a",
+        "conf": 0.975,
+        "band": "Middle",
+        "bbox": [
+          213.0,
+          792.0,
+          511.0,
+          851.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_20.00s.jpg": {
+    "text": "Top: 10CLAUDE / Iwantyou to take apass | Middle: Onesentence andthe",
+    "boxes": [
+      {
+        "text": "10CLAUDE",
+        "conf": 0.671,
+        "band": "Top",
+        "bbox": [
+          34.0,
+          276.0,
+          79.0,
+          293.0
+        ]
+      },
+      {
+        "text": "Iwantyou to take apass",
+        "conf": 0.926,
+        "band": "Top",
+        "bbox": [
+          34.0,
+          291.0,
+          175.0,
+          307.0
+        ]
+      },
+      {
+        "text": "Onesentence andthe",
+        "conf": 0.968,
+        "band": "Middle",
+        "bbox": [
+          92.0,
+          559.0,
+          220.0,
+          576.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_21.00s.jpg": {
+    "text": "Top: Iwant you to take a passatediting this. / 2A | Middle: wholevideois edited.",
+    "boxes": [
+      {
+        "text": "Iwant you to take a passatediting this.",
+        "conf": 0.93,
+        "band": "Top",
+        "bbox": [
+          35.0,
+          291.0,
+          245.0,
+          307.0
+        ]
+      },
+      {
+        "text": "2A",
+        "conf": 0.771,
+        "band": "Top",
+        "bbox": [
+          128.0,
+          341.0,
+          178.0,
+          382.0
+        ]
+      },
+      {
+        "text": "wholevideois edited.",
+        "conf": 0.967,
+        "band": "Middle",
+        "bbox": [
+          90.0,
+          557.0,
+          217.0,
+          577.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_22.00s.jpg": {
+    "text": "Top: Reply to Claude...",
+    "boxes": [
+      {
+        "text": "Reply to Claude...",
+        "conf": 0.906,
+        "band": "Top",
+        "bbox": [
+          79.0,
+          251.0,
+          323.0,
+          280.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_23.00s.jpg": {
+    "text": "Top: makeitm | Middle: prompt bar",
+    "boxes": [
+      {
+        "text": "makeitm",
+        "conf": 0.961,
+        "band": "Top",
+        "bbox": [
+          71.0,
+          258.0,
+          217.0,
+          287.0
+        ]
+      },
+      {
+        "text": "prompt bar",
+        "conf": 0.998,
+        "band": "Middle",
+        "bbox": [
+          206.0,
+          790.0,
+          519.0,
+          856.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_24.00s.jpg": {
+    "text": "Top: makeitmoreaesthetic | Middle: recording",
+    "boxes": [
+      {
+        "text": "makeitmoreaesthetic",
+        "conf": 0.988,
+        "band": "Top",
+        "bbox": [
+          73.0,
+          258.0,
+          407.0,
+          286.0
+        ]
+      },
+      {
+        "text": "recording",
+        "conf": 0.992,
+        "band": "Middle",
+        "bbox": [
+          224.0,
+          791.0,
+          496.0,
+          863.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_25.00s.jpg": {
+    "text": "Top: <divclass=\"prompt-bar\"> / <span class=\"typed\">make it more aesthetic</span> / <button class=\"send\">r</button> / </div> | Middle: draws",
+    "boxes": [
+      {
+        "text": "<divclass=\"prompt-bar\">",
+        "conf": 0.978,
+        "band": "Top",
+        "bbox": [
+          68.0,
+          244.0,
+          338.0,
+          267.0
+        ]
+      },
+      {
+        "text": "<span class=\"typed\">make it more aesthetic</span>",
+        "conf": 0.97,
+        "band": "Top",
+        "bbox": [
+          93.0,
+          274.0,
+          644.0,
+          297.0
+        ]
+      },
+      {
+        "text": "<button class=\"send\">r</button>",
+        "conf": 0.952,
+        "band": "Top",
+        "bbox": [
+          93.0,
+          303.0,
+          441.0,
+          323.0
+        ]
+      },
+      {
+        "text": "</div>",
+        "conf": 0.974,
+        "band": "Top",
+        "bbox": [
+          69.0,
+          332.0,
+          142.0,
+          355.0
+        ]
+      },
+      {
+        "text": "draws",
+        "conf": 0.991,
+        "band": "Middle",
+        "bbox": [
+          221.0,
+          789.0,
+          394.0,
+          854.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_26.00s.jpg": {
+    "text": "Middle: Thewhole thingwarms",
+    "boxes": [
+      {
+        "text": "Thewhole thingwarms",
+        "conf": 0.984,
+        "band": "Middle",
+        "bbox": [
+          83.0,
+          556.0,
+          227.0,
+          578.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_27.00s.jpg": {
+    "text": "Middle: The / warm",
+    "boxes": [
+      {
+        "text": "The",
+        "conf": 0.994,
+        "band": "Middle",
+        "bbox": [
+          205.0,
+          784.0,
+          324.0,
+          850.0
+        ]
+      },
+      {
+        "text": "warm",
+        "conf": 0.991,
+        "band": "Middle",
+        "bbox": [
+          334.0,
+          801.0,
+          499.0,
+          844.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_28.00s.jpg": {
+    "text": "Top: FFmpeg / thelookisonecommand | Middle: FFmpeg",
+    "boxes": [
+      {
+        "text": "FFmpeg",
+        "conf": 0.993,
+        "band": "Top",
+        "bbox": [
+          266.0,
+          209.0,
+          396.0,
+          245.0
+        ]
+      },
+      {
+        "text": "thelookisonecommand",
+        "conf": 0.987,
+        "band": "Top",
+        "bbox": [
+          267.0,
+          242.0,
+          504.0,
+          261.0
+        ]
+      },
+      {
+        "text": "FFmpeg",
+        "conf": 0.988,
+        "band": "Middle",
+        "bbox": [
+          102.0,
+          784.0,
+          330.0,
+          862.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_29.00s.jpg": {
+    "text": "Middle: FFmpeg command",
+    "boxes": [
+      {
+        "text": "FFmpeg command",
+        "conf": 1.0,
+        "band": "Middle",
+        "bbox": [
+          100.0,
+          783.0,
+          623.0,
+          862.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_30.00s.jpg": {
+    "text": "Top: HyperFrames / buildsthewipe | Middle: AS SHOT / WARM / HyperFrames again",
+    "boxes": [
+      {
+        "text": "HyperFrames",
+        "conf": 0.982,
+        "band": "Top",
+        "bbox": [
+          280.0,
+          211.0,
+          495.0,
+          244.0
+        ]
+      },
+      {
+        "text": "buildsthewipe",
+        "conf": 0.985,
+        "band": "Top",
+        "bbox": [
+          278.0,
+          238.0,
+          428.0,
+          264.0
+        ]
+      },
+      {
+        "text": "AS SHOT",
+        "conf": 0.919,
+        "band": "Middle",
+        "bbox": [
+          193.0,
+          702.0,
+          320.0,
+          726.0
+        ]
+      },
+      {
+        "text": "WARM",
+        "conf": 0.988,
+        "band": "Middle",
+        "bbox": [
+          398.0,
+          702.0,
+          492.0,
+          726.0
+        ]
+      },
+      {
+        "text": "HyperFrames again",
+        "conf": 0.999,
+        "band": "Middle",
+        "bbox": [
+          95.0,
+          788.0,
+          627.0,
+          857.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_31.00s.jpg": {
+    "text": "Middle: get exactlywhatyou're",
+    "boxes": [
+      {
+        "text": "get exactlywhatyou're",
+        "conf": 0.946,
+        "band": "Middle",
+        "bbox": [
+          84.0,
+          556.0,
+          224.0,
+          578.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_32.00s.jpg": {
+    "text": "Middle: This",
+    "boxes": [
+      {
+        "text": "This",
+        "conf": 0.908,
+        "band": "Middle",
+        "bbox": [
+          292.0,
+          784.0,
+          425.0,
+          857.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_33.00s.jpg": {
+    "text": "Middle: little",
+    "boxes": [
+      {
+        "text": "little",
+        "conf": 0.831,
+        "band": "Middle",
+        "bbox": [
+          209.0,
+          784.0,
+          333.0,
+          849.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_34.00s.jpg": {
+    "text": "Top: Ontheword\"this\",s | Middle: Here's a prom",
+    "boxes": [
+      {
+        "text": "Ontheword\"this\",s",
+        "conf": 0.922,
+        "band": "Top",
+        "bbox": [
+          73.0,
+          256.0,
+          318.0,
+          281.0
+        ]
+      },
+      {
+        "text": "Here's a prom",
+        "conf": 0.997,
+        "band": "Middle",
+        "bbox": [
+          171.0,
+          788.0,
+          553.0,
+          857.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_35.00s.jpg": {
+    "text": "Top: Ontheword\"this\",shrinktheshotintoa / pictureofitself,3levelsdeep,thenpush / throughitwithaspinand blur.l | Middle: I'd rather",
+    "boxes": [
+      {
+        "text": "Ontheword\"this\",shrinktheshotintoa",
+        "conf": 0.966,
+        "band": "Top",
+        "bbox": [
+          74.0,
+          245.0,
+          544.0,
+          269.0
+        ]
+      },
+      {
+        "text": "pictureofitself,3levelsdeep,thenpush",
+        "conf": 0.858,
+        "band": "Top",
+        "bbox": [
+          73.0,
+          278.0,
+          546.0,
+          303.0
+        ]
+      },
+      {
+        "text": "throughitwithaspinand blur.l",
+        "conf": 0.961,
+        "band": "Top",
+        "bbox": [
+          73.0,
+          309.0,
+          433.0,
+          335.0
+        ]
+      },
+      {
+        "text": "I'd rather",
+        "conf": 0.93,
+        "band": "Middle",
+        "bbox": [
+          195.0,
+          785.0,
+          445.0,
+          855.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_36.00s.jpg": {
+    "text": "Top: TOCLAWOE / makeit| | Middle: makeitmyand",
+    "boxes": [
+      {
+        "text": "TOCLAWOE",
+        "conf": 0.702,
+        "band": "Top",
+        "bbox": [
+          34.0,
+          275.0,
+          82.0,
+          292.0
+        ]
+      },
+      {
+        "text": "makeit|",
+        "conf": 0.936,
+        "band": "Top",
+        "bbox": [
+          35.0,
+          290.0,
+          88.0,
+          307.0
+        ]
+      },
+      {
+        "text": "makeitmyand",
+        "conf": 0.872,
+        "band": "Middle",
+        "bbox": [
+          94.0,
+          553.0,
+          213.0,
+          576.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_37.00s.jpg": {
+    "text": "Top: make itmoody | Middle: the colorsgo dark",
+    "boxes": [
+      {
+        "text": "make itmoody",
+        "conf": 0.958,
+        "band": "Top",
+        "bbox": [
+          34.0,
+          291.0,
+          118.0,
+          307.0
+        ]
+      },
+      {
+        "text": "the colorsgo dark",
+        "conf": 0.955,
+        "band": "Middle",
+        "bbox": [
+          99.0,
+          556.0,
+          210.0,
+          580.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_38.00s.jpg": {
+    "text": "Middle: Moody",
+    "boxes": [
+      {
+        "text": "Moody",
+        "conf": 0.998,
+        "band": "Middle",
+        "bbox": [
+          259.0,
+          785.0,
+          467.0,
+          856.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_39.00s.jpg": {
+    "text": "Top: FFmpeg / moodyin4moves | Middle: is FFmpeg",
+    "boxes": [
+      {
+        "text": "FFmpeg",
+        "conf": 0.996,
+        "band": "Top",
+        "bbox": [
+          296.0,
+          208.0,
+          426.0,
+          245.0
+        ]
+      },
+      {
+        "text": "moodyin4moves",
+        "conf": 0.993,
+        "band": "Top",
+        "bbox": [
+          295.0,
+          239.0,
+          477.0,
+          264.0
+        ]
+      },
+      {
+        "text": "is FFmpeg",
+        "conf": 0.981,
+        "band": "Middle",
+        "bbox": [
+          134.0,
+          785.0,
+          421.0,
+          859.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_40.00s.jpg": {
+    "text": "Top: EEWbEG·EONKDIVra / LONE CNKAE / etrlpilrleiH | Middle: Highlights",
+    "boxes": [
+      {
+        "text": "EEWbEG·EONKDIVra",
+        "conf": 0.707,
+        "band": "Top",
+        "bbox": [
+          238.0,
+          206.0,
+          446.0,
+          222.0
+        ]
+      },
+      {
+        "text": "LONE CNKAE",
+        "conf": 0.791,
+        "band": "Top",
+        "bbox": [
+          461.0,
+          206.0,
+          583.0,
+          222.0
+        ]
+      },
+      {
+        "text": "etrlpilrleiH",
+        "conf": 0.789,
+        "band": "Top",
+        "bbox": [
+          363.0,
+          234.0,
+          446.0,
+          254.0
+        ]
+      },
+      {
+        "text": "Highlights",
+        "conf": 0.998,
+        "band": "Middle",
+        "bbox": [
+          139.0,
+          786.0,
+          418.0,
+          860.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_41.00s.jpg": {
+    "text": "Top: EEWbEC-EONKDIra / LONECNBAE / -32 / +S / Aiauere | Middle: blacks",
+    "boxes": [
+      {
+        "text": "EEWbEC-EONKDIra",
+        "conf": 0.701,
+        "band": "Top",
+        "bbox": [
+          238.0,
+          207.0,
+          447.0,
+          223.0
+        ]
+      },
+      {
+        "text": "LONECNBAE",
+        "conf": 0.825,
+        "band": "Top",
+        "bbox": [
+          461.0,
+          207.0,
+          583.0,
+          223.0
+        ]
+      },
+      {
+        "text": "-32",
+        "conf": 0.975,
+        "band": "Top",
+        "bbox": [
+          138.0,
+          235.0,
+          166.0,
+          254.0
+        ]
+      },
+      {
+        "text": "+S",
+        "conf": 0.896,
+        "band": "Top",
+        "bbox": [
+          137.0,
+          263.0,
+          164.0,
+          282.0
+        ]
+      },
+      {
+        "text": "Aiauere",
+        "conf": 0.671,
+        "band": "Top",
+        "bbox": [
+          373.0,
+          318.0,
+          446.0,
+          341.0
+        ]
+      },
+      {
+        "text": "blacks",
+        "conf": 0.999,
+        "band": "Middle",
+        "bbox": [
+          230.0,
+          787.0,
+          411.0,
+          850.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_42.00s.jpg": {
+    "text": "Top: EEWbEC-EONK DIVrE / LONECNBAE / -32 / +JS / BISCKE / -J2 | Middle: saturation's down",
+    "boxes": [
+      {
+        "text": "EEWbEC-EONK DIVrE",
+        "conf": 0.668,
+        "band": "Top",
+        "bbox": [
+          238.0,
+          207.0,
+          447.0,
+          223.0
+        ]
+      },
+      {
+        "text": "LONECNBAE",
+        "conf": 0.79,
+        "band": "Top",
+        "bbox": [
+          461.0,
+          207.0,
+          583.0,
+          223.0
+        ]
+      },
+      {
+        "text": "-32",
+        "conf": 0.883,
+        "band": "Top",
+        "bbox": [
+          138.0,
+          235.0,
+          165.0,
+          254.0
+        ]
+      },
+      {
+        "text": "+JS",
+        "conf": 0.826,
+        "band": "Top",
+        "bbox": [
+          137.0,
+          263.0,
+          164.0,
+          282.0
+        ]
+      },
+      {
+        "text": "BISCKE",
+        "conf": 0.621,
+        "band": "Top",
+        "bbox": [
+          388.0,
+          260.0,
+          447.0,
+          283.0
+        ]
+      },
+      {
+        "text": "-J2",
+        "conf": 0.886,
+        "band": "Top",
+        "bbox": [
+          138.0,
+          291.0,
+          163.0,
+          310.0
+        ]
+      },
+      {
+        "text": "saturation's down",
+        "conf": 0.998,
+        "band": "Middle",
+        "bbox": [
+          123.0,
+          793.0,
+          598.0,
+          845.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_43.00s.jpg": {
+    "text": "Top: EEWbEC·EONKDIVrE / LONECNBAE / -32 / +JS / -J2 | Middle: and a soft",
+    "boxes": [
+      {
+        "text": "EEWbEC·EONKDIVrE",
+        "conf": 0.682,
+        "band": "Top",
+        "bbox": [
+          238.0,
+          207.0,
+          447.0,
+          223.0
+        ]
+      },
+      {
+        "text": "LONECNBAE",
+        "conf": 0.791,
+        "band": "Top",
+        "bbox": [
+          461.0,
+          207.0,
+          583.0,
+          223.0
+        ]
+      },
+      {
+        "text": "-32",
+        "conf": 0.975,
+        "band": "Top",
+        "bbox": [
+          137.0,
+          235.0,
+          166.0,
+          254.0
+        ]
+      },
+      {
+        "text": "+JS",
+        "conf": 0.855,
+        "band": "Top",
+        "bbox": [
+          137.0,
+          263.0,
+          164.0,
+          282.0
+        ]
+      },
+      {
+        "text": "-J2",
+        "conf": 0.864,
+        "band": "Top",
+        "bbox": [
+          137.0,
+          291.0,
+          163.0,
+          310.0
+        ]
+      },
+      {
+        "text": "and a soft",
+        "conf": 0.969,
+        "band": "Middle",
+        "bbox": [
+          224.0,
+          790.0,
+          499.0,
+          853.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_44.00s.jpg": {
+    "text": "Top: HUGE | Middle: And lots of people",
+    "boxes": [
+      {
+        "text": "HUGE",
+        "conf": 0.999,
+        "band": "Top",
+        "bbox": [
+          58.0,
+          364.0,
+          293.0,
+          457.0
+        ]
+      },
+      {
+        "text": "And lots of people",
+        "conf": 0.912,
+        "band": "Middle",
+        "bbox": [
+          95.0,
+          559.0,
+          212.0,
+          585.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_45.00s.jpg": {
+    "text": "Top: 米 / ClaudeCooked / Claude / CLAUDE / CLAUDE / EDITED / THIS / Claudeedited | Middle: this entire video / CLAUDECAN / EDITVIDEOS / video / Motion Desigu / are doing this right / prompts / CLAUDEJUST / KILLEDIT",
+    "boxes": [
+      {
+        "text": "米",
+        "conf": 0.927,
+        "band": "Top",
+        "bbox": [
+          142.0,
+          216.0,
+          175.0,
+          253.0
+        ]
+      },
+      {
+        "text": "ClaudeCooked",
+        "conf": 0.973,
+        "band": "Top",
+        "bbox": [
+          21.0,
+          237.0,
+          103.0,
+          254.0
+        ]
+      },
+      {
+        "text": "Claude",
+        "conf": 0.863,
+        "band": "Top",
+        "bbox": [
+          145.0,
+          246.0,
+          172.0,
+          260.0
+        ]
+      },
+      {
+        "text": "CLAUDE",
+        "conf": 0.993,
+        "band": "Top",
+        "bbox": [
+          207.0,
+          239.0,
+          301.0,
+          269.0
+        ]
+      },
+      {
+        "text": "CLAUDE",
+        "conf": 0.996,
+        "band": "Top",
+        "bbox": [
+          120.0,
+          274.0,
+          193.0,
+          295.0
+        ]
+      },
+      {
+        "text": "EDITED",
+        "conf": 0.994,
+        "band": "Top",
+        "bbox": [
+          124.0,
+          292.0,
+          190.0,
+          311.0
+        ]
+      },
+      {
+        "text": "THIS",
+        "conf": 0.988,
+        "band": "Top",
+        "bbox": [
+          125.0,
+          305.0,
+          189.0,
+          334.0
+        ]
+      },
+      {
+        "text": "Claudeedited",
+        "conf": 0.981,
+        "band": "Top",
+        "bbox": [
+          221.0,
+          405.0,
+          289.0,
+          419.0
+        ]
+      },
+      {
+        "text": "this entire video",
+        "conf": 0.939,
+        "band": "Middle",
+        "bbox": [
+          216.0,
+          415.0,
+          292.0,
+          431.0
+        ]
+      },
+      {
+        "text": "CLAUDECAN",
+        "conf": 0.991,
+        "band": "Middle",
+        "bbox": [
+          19.0,
+          444.0,
+          109.0,
+          460.0
+        ]
+      },
+      {
+        "text": "EDITVIDEOS",
+        "conf": 0.992,
+        "band": "Middle",
+        "bbox": [
+          19.0,
+          453.0,
+          107.0,
+          470.0
+        ]
+      },
+      {
+        "text": "video",
+        "conf": 0.978,
+        "band": "Middle",
+        "bbox": [
+          212.0,
+          544.0,
+          273.0,
+          573.0
+        ]
+      },
+      {
+        "text": "Motion Desigu",
+        "conf": 0.947,
+        "band": "Middle",
+        "bbox": [
+          14.0,
+          566.0,
+          112.0,
+          594.0
+        ]
+      },
+      {
+        "text": "are doing this right",
+        "conf": 0.954,
+        "band": "Middle",
+        "bbox": [
+          94.0,
+          557.0,
+          213.0,
+          577.0
+        ]
+      },
+      {
+        "text": "prompts",
+        "conf": 0.988,
+        "band": "Middle",
+        "bbox": [
+          210.0,
+          562.0,
+          296.0,
+          588.0
+        ]
+      },
+      {
+        "text": "CLAUDEJUST",
+        "conf": 0.988,
+        "band": "Middle",
+        "bbox": [
+          125.0,
+          642.0,
+          191.0,
+          656.0
+        ]
+      },
+      {
+        "text": "KILLEDIT",
+        "conf": 0.914,
+        "band": "Middle",
+        "bbox": [
+          117.0,
+          652.0,
+          198.0,
+          670.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_46.00s.jpg": {
+    "text": "Top: Carribean Island / $800/mo | Middle: Thatetercn / TOBUI / That wall",
+    "boxes": [
+      {
+        "text": "Carribean Island",
+        "conf": 0.968,
+        "band": "Top",
+        "bbox": [
+          55.0,
+          357.0,
+          298.0,
+          396.0
+        ]
+      },
+      {
+        "text": "$800/mo",
+        "conf": 0.99,
+        "band": "Top",
+        "bbox": [
+          155.0,
+          393.0,
+          306.0,
+          432.0
+        ]
+      },
+      {
+        "text": "Thatetercn",
+        "conf": 0.612,
+        "band": "Middle",
+        "bbox": [
+          609.0,
+          447.0,
+          655.0,
+          462.0
+        ]
+      },
+      {
+        "text": "TOBUI",
+        "conf": 0.986,
+        "band": "Middle",
+        "bbox": [
+          66.0,
+          761.0,
+          126.0,
+          789.0
+        ]
+      },
+      {
+        "text": "That wall",
+        "conf": 0.999,
+        "band": "Middle",
+        "bbox": [
+          213.0,
+          789.0,
+          457.0,
+          846.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_47.00s.jpg": {
+    "text": "Top: +$4,000/month | Middle: $4,000/MON / TO BUILD OUR BUSINESSES / Pulled",
+    "boxes": [
+      {
+        "text": "+$4,000/month",
+        "conf": 0.925,
+        "band": "Top",
+        "bbox": [
+          40.0,
+          363.0,
+          285.0,
+          414.0
+        ]
+      },
+      {
+        "text": "$4,000/MON",
+        "conf": 0.845,
+        "band": "Middle",
+        "bbox": [
+          44.0,
+          715.0,
+          160.0,
+          757.0
+        ]
+      },
+      {
+        "text": "TO BUILD OUR BUSINESSES",
+        "conf": 0.954,
+        "band": "Middle",
+        "bbox": [
+          513.0,
+          744.0,
+          693.0,
+          795.0
+        ]
+      },
+      {
+        "text": "Pulled",
+        "conf": 0.991,
+        "band": "Middle",
+        "bbox": [
+          276.0,
+          790.0,
+          447.0,
+          849.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_48.00s.jpg": {
+    "text": "Top: yt-cllp / pulls anypublicreel / +$4,000/month | Middle: S4.000/MONTHCLIENT / with yt-dlp",
+    "boxes": [
+      {
+        "text": "yt-cllp",
+        "conf": 0.926,
+        "band": "Top",
+        "bbox": [
+          289.0,
+          211.0,
+          386.0,
+          244.0
+        ]
+      },
+      {
+        "text": "pulls anypublicreel",
+        "conf": 0.969,
+        "band": "Top",
+        "bbox": [
+          291.0,
+          240.0,
+          481.0,
+          262.0
+        ]
+      },
+      {
+        "text": "+$4,000/month",
+        "conf": 0.93,
+        "band": "Top",
+        "bbox": [
+          538.0,
+          360.0,
+          719.0,
+          427.0
+        ]
+      },
+      {
+        "text": "S4.000/MONTHCLIENT",
+        "conf": 0.896,
+        "band": "Middle",
+        "bbox": [
+          512.0,
+          723.0,
+          665.0,
+          746.0
+        ]
+      },
+      {
+        "text": "with yt-dlp",
+        "conf": 0.986,
+        "band": "Middle",
+        "bbox": [
+          193.0,
+          784.0,
+          517.0,
+          860.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_49.00s.jpg": {
+    "text": "Top: yt-dllp / pullsanypublicreel / $4,000/mo | Middle: ANDFIRSTWEWENT / SONOWI'MAT / a free tool",
+    "boxes": [
+      {
+        "text": "yt-dllp",
+        "conf": 0.934,
+        "band": "Top",
+        "bbox": [
+          288.0,
+          211.0,
+          386.0,
+          244.0
+        ]
+      },
+      {
+        "text": "pullsanypublicreel",
+        "conf": 0.989,
+        "band": "Top",
+        "bbox": [
+          290.0,
+          240.0,
+          482.0,
+          263.0
+        ]
+      },
+      {
+        "text": "$4,000/mo",
+        "conf": 0.945,
+        "band": "Top",
+        "bbox": [
+          528.0,
+          274.0,
+          663.0,
+          342.0
+        ]
+      },
+      {
+        "text": "ANDFIRSTWEWENT",
+        "conf": 0.991,
+        "band": "Middle",
+        "bbox": [
+          16.0,
+          637.0,
+          192.0,
+          689.0
+        ]
+      },
+      {
+        "text": "SONOWI'MAT",
+        "conf": 0.954,
+        "band": "Middle",
+        "bbox": [
+          536.0,
+          640.0,
+          647.0,
+          680.0
+        ]
+      },
+      {
+        "text": "a free tool",
+        "conf": 0.989,
+        "band": "Middle",
+        "bbox": [
+          221.0,
+          792.0,
+          499.0,
+          846.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_50.00s.jpg": {
+    "text": "Top: Instagram | Middle: GYMLAVELA / 11-12PM / TOWARDS THIS BIG ROCK / from Instagram",
+    "boxes": [
+      {
+        "text": "Instagram",
+        "conf": 0.975,
+        "band": "Top",
+        "bbox": [
+          138.0,
+          212.0,
+          278.0,
+          240.0
+        ]
+      },
+      {
+        "text": "GYMLAVELA",
+        "conf": 0.984,
+        "band": "Middle",
+        "bbox": [
+          36.0,
+          577.0,
+          182.0,
+          609.0
+        ]
+      },
+      {
+        "text": "11-12PM",
+        "conf": 0.993,
+        "band": "Middle",
+        "bbox": [
+          49.0,
+          621.0,
+          161.0,
+          655.0
+        ]
+      },
+      {
+        "text": "TOWARDS THIS BIG ROCK",
+        "conf": 0.951,
+        "band": "Middle",
+        "bbox": [
+          504.0,
+          641.0,
+          686.0,
+          677.0
+        ]
+      },
+      {
+        "text": "from Instagram",
+        "conf": 0.965,
+        "band": "Middle",
+        "bbox": [
+          152.0,
+          791.0,
+          569.0,
+          857.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_51.00s.jpg": {
+    "text": "Top: Instagram / TikTok / ber2026AccuntabityUpdate： / dt2bedapbytb50m / comeProgresion$9.4-$10.4k / 3kclentretainer / 34.4ikfromtradng | Middle: 4ketnrfstciengotdlydntr / ouldvebeen$14i] / ttedASEnengioeaek / mdealsinthepipeline / aunching2xpernstatupsitheewmthn / my companies / mactOngnncUGCeting ap / GYMLAVELA / Bunches / 2BACKSISsAnissmslng / 3SINLSASehAOVy / 11-12PM / TikTok",
+    "boxes": [
+      {
+        "text": "Instagram",
+        "conf": 0.978,
+        "band": "Top",
+        "bbox": [
+          135.0,
+          213.0,
+          281.0,
+          243.0
+        ]
+      },
+      {
+        "text": "TikTok",
+        "conf": 0.98,
+        "band": "Top",
+        "bbox": [
+          319.0,
+          210.0,
+          420.0,
+          242.0
+        ]
+      },
+      {
+        "text": "ber2026AccuntabityUpdate：",
+        "conf": 0.817,
+        "band": "Top",
+        "bbox": [
+          15.0,
+          255.0,
+          138.0,
+          295.0
+        ]
+      },
+      {
+        "text": "dt2bedapbytb50m",
+        "conf": 0.675,
+        "band": "Top",
+        "bbox": [
+          0.0,
+          291.0,
+          163.0,
+          339.0
+        ]
+      },
+      {
+        "text": "comeProgresion$9.4-$10.4k",
+        "conf": 0.755,
+        "band": "Top",
+        "bbox": [
+          0.0,
+          339.0,
+          118.0,
+          381.0
+        ]
+      },
+      {
+        "text": "3kclentretainer",
+        "conf": 0.921,
+        "band": "Top",
+        "bbox": [
+          0.0,
+          366.0,
+          64.0,
+          392.0
+        ]
+      },
+      {
+        "text": "34.4ikfromtradng",
+        "conf": 0.809,
+        "band": "Top",
+        "bbox": [
+          0.0,
+          378.0,
+          67.0,
+          405.0
+        ]
+      },
+      {
+        "text": "4ketnrfstciengotdlydntr",
+        "conf": 0.645,
+        "band": "Middle",
+        "bbox": [
+          0.0,
+          399.0,
+          205.0,
+          448.0
+        ]
+      },
+      {
+        "text": "ouldvebeen$14i]",
+        "conf": 0.769,
+        "band": "Middle",
+        "bbox": [
+          0.0,
+          431.0,
+          82.0,
+          459.0
+        ]
+      },
+      {
+        "text": "ttedASEnengioeaek",
+        "conf": 0.619,
+        "band": "Middle",
+        "bbox": [
+          0.0,
+          442.0,
+          213.0,
+          488.0
+        ]
+      },
+      {
+        "text": "mdealsinthepipeline",
+        "conf": 0.677,
+        "band": "Middle",
+        "bbox": [
+          0.0,
+          472.0,
+          94.0,
+          502.0
+        ]
+      },
+      {
+        "text": "aunching2xpernstatupsitheewmthn",
+        "conf": 0.679,
+        "band": "Middle",
+        "bbox": [
+          0.0,
+          486.0,
+          210.0,
+          530.0
+        ]
+      },
+      {
+        "text": "my companies",
+        "conf": 0.752,
+        "band": "Middle",
+        "bbox": [
+          0.0,
+          562.0,
+          55.0,
+          586.0
+        ]
+      },
+      {
+        "text": "mactOngnncUGCeting ap",
+        "conf": 0.586,
+        "band": "Middle",
+        "bbox": [
+          0.0,
+          561.0,
+          192.0,
+          601.0
+        ]
+      },
+      {
+        "text": "GYMLAVELA",
+        "conf": 0.988,
+        "band": "Middle",
+        "bbox": [
+          534.0,
+          575.0,
+          664.0,
+          607.0
+        ]
+      },
+      {
+        "text": "Bunches",
+        "conf": 0.839,
+        "band": "Middle",
+        "bbox": [
+          0.0,
+          592.0,
+          46.0,
+          611.0
+        ]
+      },
+      {
+        "text": "2BACKSISsAnissmslng",
+        "conf": 0.677,
+        "band": "Middle",
+        "bbox": [
+          0.0,
+          592.0,
+          202.0,
+          627.0
+        ]
+      },
+      {
+        "text": "3SINLSASehAOVy",
+        "conf": 0.644,
+        "band": "Middle",
+        "bbox": [
+          0.0,
+          610.0,
+          139.0,
+          640.0
+        ]
+      },
+      {
+        "text": "11-12PM",
+        "conf": 0.929,
+        "band": "Middle",
+        "bbox": [
+          550.0,
+          617.0,
+          655.0,
+          652.0
+        ]
+      },
+      {
+        "text": "TikTok",
+        "conf": 0.997,
+        "band": "Middle",
+        "bbox": [
+          273.0,
+          787.0,
+          452.0,
+          852.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_52.00s.jpg": {
+    "text": "Top: Instagram / TikTok / YouTube / 14lgengngt / movdta2bedaptbhebeacho0 / helped3abndondpupengadogted / hncomeProgresior:$94i-310.4k / +$3kcientretiner / +$4.4kfromtrading | Middle: $4ketnercentgtdelyt / would've been$14k） / AutmeEgdne / no,desithepiein / Lunchinprlsttpitenef / teams bcm leveragingA) / mycompanies: / 1acUp / launches / 2BACXSssg / almost",
+    "boxes": [
+      {
+        "text": "Instagram",
+        "conf": 0.973,
+        "band": "Top",
+        "bbox": [
+          135.0,
+          213.0,
+          282.0,
+          243.0
+        ]
+      },
+      {
+        "text": "TikTok",
+        "conf": 0.974,
+        "band": "Top",
+        "bbox": [
+          321.0,
+          213.0,
+          419.0,
+          240.0
+        ]
+      },
+      {
+        "text": "YouTube",
+        "conf": 0.989,
+        "band": "Top",
+        "bbox": [
+          457.0,
+          210.0,
+          586.0,
+          243.0
+        ]
+      },
+      {
+        "text": "14lgengngt",
+        "conf": 0.66,
+        "band": "Top",
+        "bbox": [
+          438.0,
+          274.0,
+          647.0,
+          298.0
+        ]
+      },
+      {
+        "text": "movdta2bedaptbhebeacho0",
+        "conf": 0.672,
+        "band": "Top",
+        "bbox": [
+          445.0,
+          299.0,
+          613.0,
+          326.0
+        ]
+      },
+      {
+        "text": "helped3abndondpupengadogted",
+        "conf": 0.57,
+        "band": "Top",
+        "bbox": [
+          446.0,
+          314.0,
+          602.0,
+          343.0
+        ]
+      },
+      {
+        "text": "hncomeProgresior:$94i-310.4k",
+        "conf": 0.753,
+        "band": "Top",
+        "bbox": [
+          449.0,
+          342.0,
+          578.0,
+          371.0
+        ]
+      },
+      {
+        "text": "+$3kcientretiner",
+        "conf": 0.793,
+        "band": "Top",
+        "bbox": [
+          452.0,
+          362.0,
+          532.0,
+          384.0
+        ]
+      },
+      {
+        "text": "+$4.4kfromtrading",
+        "conf": 0.948,
+        "band": "Top",
+        "bbox": [
+          455.0,
+          376.0,
+          533.0,
+          396.0
+        ]
+      },
+      {
+        "text": "$4ketnercentgtdelyt",
+        "conf": 0.669,
+        "band": "Middle",
+        "bbox": [
+          459.0,
+          406.0,
+          661.0,
+          443.0
+        ]
+      },
+      {
+        "text": "would've been$14k）",
+        "conf": 0.773,
+        "band": "Middle",
+        "bbox": [
+          461.0,
+          429.0,
+          558.0,
+          457.0
+        ]
+      },
+      {
+        "text": "AutmeEgdne",
+        "conf": 0.625,
+        "band": "Middle",
+        "bbox": [
+          463.0,
+          445.0,
+          673.0,
+          488.0
+        ]
+      },
+      {
+        "text": "no,desithepiein",
+        "conf": 0.721,
+        "band": "Middle",
+        "bbox": [
+          466.0,
+          472.0,
+          572.0,
+          502.0
+        ]
+      },
+      {
+        "text": "Lunchinprlsttpitenef",
+        "conf": 0.666,
+        "band": "Middle",
+        "bbox": [
+          470.0,
+          487.0,
+          675.0,
+          530.0
+        ]
+      },
+      {
+        "text": "teams bcm leveragingA)",
+        "conf": 0.794,
+        "band": "Middle",
+        "bbox": [
+          474.0,
+          527.0,
+          590.0,
+          560.0
+        ]
+      },
+      {
+        "text": "mycompanies:",
+        "conf": 0.853,
+        "band": "Middle",
+        "bbox": [
+          479.0,
+          562.0,
+          541.0,
+          589.0
+        ]
+      },
+      {
+        "text": "1acUp",
+        "conf": 0.66,
+        "band": "Middle",
+        "bbox": [
+          478.0,
+          557.0,
+          667.0,
+          606.0
+        ]
+      },
+      {
+        "text": "launches",
+        "conf": 0.974,
+        "band": "Middle",
+        "bbox": [
+          483.0,
+          592.0,
+          543.0,
+          617.0
+        ]
+      },
+      {
+        "text": "2BACXSssg",
+        "conf": 0.686,
+        "band": "Middle",
+        "bbox": [
+          482.0,
+          581.0,
+          679.0,
+          635.0
+        ]
+      },
+      {
+        "text": "almost",
+        "conf": 0.999,
+        "band": "Middle",
+        "bbox": [
+          129.0,
+          793.0,
+          317.0,
+          845.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_53.00s.jpg": {
+    "text": "Top: Shrinkme into thece / strblngfron0 | Middle: Tather Acoes / Foninreenut, / Then",
+    "boxes": [
+      {
+        "text": "Shrinkme into thece",
+        "conf": 0.94,
+        "band": "Top",
+        "bbox": [
+          73.0,
+          256.0,
+          326.0,
+          281.0
+        ]
+      },
+      {
+        "text": "strblngfron0",
+        "conf": 0.618,
+        "band": "Top",
+        "bbox": [
+          44.0,
+          370.0,
+          139.0,
+          402.0
+        ]
+      },
+      {
+        "text": "Tather Acoes",
+        "conf": 0.576,
+        "band": "Middle",
+        "bbox": [
+          51.0,
+          441.0,
+          127.0,
+          467.0
+        ]
+      },
+      {
+        "text": "Foninreenut,",
+        "conf": 0.692,
+        "band": "Middle",
+        "bbox": [
+          159.0,
+          516.0,
+          208.0,
+          532.0
+        ]
+      },
+      {
+        "text": "Then",
+        "conf": 0.994,
+        "band": "Middle",
+        "bbox": [
+          121.0,
+          785.0,
+          271.0,
+          852.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_54.00s.jpg": {
+    "text": "Top: Carribean Island / $800/mo / FORS3.000AMONTH / CARIBBEAN ISLAND | Middle: Full Moon Boat / Tour $30 / WALKMAXI / builds / Margarita Island / 7:45AM / Venezuela | Bottom: mer2026AccouttyUpd / Hggr / movedto2bedaptbythebeahfo$550/mo / helped3abandeedpuppiesgetadopted / hcmePrresi$9.4-10.4k / +$4.4kfromtrading / +S3kclentretingr / Potyfr / 4krrtttdd / woudebn$1ak) / An / nw.2desinthe pipine / Lanchn2peruithenfn / topmy3seg / esyp / ems bcTm lev",
+    "boxes": [
+      {
+        "text": "Carribean Island",
+        "conf": 0.966,
+        "band": "Top",
+        "bbox": [
+          520.0,
+          41.0,
+          705.0,
+          66.0
+        ]
+      },
+      {
+        "text": "$800/mo",
+        "conf": 0.991,
+        "band": "Top",
+        "bbox": [
+          598.0,
+          67.0,
+          710.0,
+          94.0
+        ]
+      },
+      {
+        "text": "FORS3.000AMONTH",
+        "conf": 0.853,
+        "band": "Top",
+        "bbox": [
+          44.0,
+          323.0,
+          197.0,
+          344.0
+        ]
+      },
+      {
+        "text": "CARIBBEAN ISLAND",
+        "conf": 0.964,
+        "band": "Top",
+        "bbox": [
+          535.0,
+          345.0,
+          666.0,
+          365.0
+        ]
+      },
+      {
+        "text": "Full Moon Boat",
+        "conf": 0.966,
+        "band": "Middle",
+        "bbox": [
+          497.0,
+          475.0,
+          697.0,
+          504.0
+        ]
+      },
+      {
+        "text": "Tour $30",
+        "conf": 0.946,
+        "band": "Middle",
+        "bbox": [
+          538.0,
+          501.0,
+          664.0,
+          531.0
+        ]
+      },
+      {
+        "text": "WALKMAXI",
+        "conf": 0.994,
+        "band": "Middle",
+        "bbox": [
+          72.0,
+          776.0,
+          170.0,
+          795.0
+        ]
+      },
+      {
+        "text": "builds",
+        "conf": 0.995,
+        "band": "Middle",
+        "bbox": [
+          179.0,
+          789.0,
+          349.0,
+          848.0
+        ]
+      },
+      {
+        "text": "Margarita Island",
+        "conf": 0.947,
+        "band": "Middle",
+        "bbox": [
+          520.0,
+          788.0,
+          682.0,
+          813.0
+        ]
+      },
+      {
+        "text": "7:45AM",
+        "conf": 0.986,
+        "band": "Middle",
+        "bbox": [
+          80.0,
+          803.0,
+          161.0,
+          823.0
+        ]
+      },
+      {
+        "text": "Venezuela",
+        "conf": 0.99,
+        "band": "Middle",
+        "bbox": [
+          546.0,
+          808.0,
+          655.0,
+          832.0
+        ]
+      },
+      {
+        "text": "mer2026AccouttyUpd",
+        "conf": 0.722,
+        "band": "Bottom",
+        "bbox": [
+          524.0,
+          934.0,
+          627.0,
+          949.0
+        ]
+      },
+      {
+        "text": "Hggr",
+        "conf": 0.601,
+        "band": "Bottom",
+        "bbox": [
+          508.0,
+          945.0,
+          682.0,
+          961.0
+        ]
+      },
+      {
+        "text": "movedto2bedaptbythebeahfo$550/mo",
+        "conf": 0.774,
+        "band": "Bottom",
+        "bbox": [
+          512.0,
+          965.0,
+          651.0,
+          980.0
+        ]
+      },
+      {
+        "text": "helped3abandeedpuppiesgetadopted",
+        "conf": 0.709,
+        "band": "Bottom",
+        "bbox": [
+          509.0,
+          975.0,
+          639.0,
+          992.0
+        ]
+      },
+      {
+        "text": "hcmePrresi$9.4-10.4k",
+        "conf": 0.751,
+        "band": "Bottom",
+        "bbox": [
+          511.0,
+          994.0,
+          617.0,
+          1011.0
+        ]
+      },
+      {
+        "text": "+$4.4kfromtrading",
+        "conf": 0.835,
+        "band": "Bottom",
+        "bbox": [
+          510.0,
+          1015.0,
+          570.0,
+          1028.0
+        ]
+      },
+      {
+        "text": "+S3kclentretingr",
+        "conf": 0.824,
+        "band": "Bottom",
+        "bbox": [
+          511.0,
+          1006.0,
+          571.0,
+          1019.0
+        ]
+      },
+      {
+        "text": "Potyfr",
+        "conf": 0.613,
+        "band": "Bottom",
+        "bbox": [
+          509.0,
+          1022.0,
+          623.0,
+          1042.0
+        ]
+      },
+      {
+        "text": "4krrtttdd",
+        "conf": 0.639,
+        "band": "Bottom",
+        "bbox": [
+          507.0,
+          1043.0,
+          680.0,
+          1061.0
+        ]
+      },
+      {
+        "text": "woudebn$1ak)",
+        "conf": 0.727,
+        "band": "Bottom",
+        "bbox": [
+          510.0,
+          1056.0,
+          583.0,
+          1069.0
+        ]
+      },
+      {
+        "text": "An",
+        "conf": 0.679,
+        "band": "Bottom",
+        "bbox": [
+          507.0,
+          1072.0,
+          686.0,
+          1090.0
+        ]
+      },
+      {
+        "text": "nw.2desinthe pipine",
+        "conf": 0.697,
+        "band": "Bottom",
+        "bbox": [
+          509.0,
+          1086.0,
+          590.0,
+          1099.0
+        ]
+      },
+      {
+        "text": "Lanchn2peruithenfn",
+        "conf": 0.638,
+        "band": "Bottom",
+        "bbox": [
+          509.0,
+          1104.0,
+          680.0,
+          1120.0
+        ]
+      },
+      {
+        "text": "topmy3seg",
+        "conf": 0.665,
+        "band": "Bottom",
+        "bbox": [
+          510.0,
+          1113.0,
+          583.0,
+          1129.0
+        ]
+      },
+      {
+        "text": "esyp",
+        "conf": 0.607,
+        "band": "Bottom",
+        "bbox": [
+          580.0,
+          1115.0,
+          685.0,
+          1131.0
+        ]
+      },
+      {
+        "text": "ems bcTm levergingAl)",
+        "conf": 0.736,
+        "band": "Bottom",
+        "bbox": [
+          513.0,
+          1126.0,
+          594.0,
+          1140.0
+        ]
+      },
+      {
+        "text": "aueduoolus",
+        "conf": 0.649,
+        "band": "Bottom",
+        "bbox": [
+          509.0,
+          1144.0,
+          558.0,
+          1160.0
+        ]
+      },
+      {
+        "text": "1)mpactecer&UGCingp",
+        "conf": 0.578,
+        "band": "Bottom",
+        "bbox": [
+          510.0,
+          1152.0,
+          664.0,
+          1171.0
+        ]
+      },
+      {
+        "text": "3SIGLSASechEDVty",
+        "conf": 0.663,
+        "band": "Bottom",
+        "bbox": [
+          508.0,
+          1183.0,
+          625.0,
+          1199.0
+        ]
+      },
+      {
+        "text": "2]LAC",
+        "conf": 0.694,
+        "band": "Bottom",
+        "bbox": [
+          510.0,
+          1174.0,
+          670.0,
+          1189.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_55.00s.jpg": {
+    "text": "Middle: because beforerendering",
+    "boxes": [
+      {
+        "text": "because beforerendering",
+        "conf": 0.969,
+        "band": "Middle",
+        "bbox": [
+          76.0,
+          560.0,
+          232.0,
+          580.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_56.00s.jpg": {
+    "text": "Middle: it gives mea",
+    "boxes": [
+      {
+        "text": "it gives mea",
+        "conf": 0.925,
+        "band": "Middle",
+        "bbox": [
+          113.0,
+          556.0,
+          192.0,
+          580.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_57.00s.jpg": {
+    "text": "Middle: complete storyboard.",
+    "boxes": [
+      {
+        "text": "complete storyboard.",
+        "conf": 0.962,
+        "band": "Middle",
+        "bbox": [
+          87.0,
+          555.0,
+          219.0,
+          578.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_58.00s.jpg": {
+    "text": "Middle: this",
+    "boxes": [
+      {
+        "text": "this",
+        "conf": 0.988,
+        "band": "Middle",
+        "bbox": [
+          224.0,
+          788.0,
+          335.0,
+          860.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_59.00s.jpg": {
+    "text": "Middle: part that matters",
+    "boxes": [
+      {
+        "text": "part that matters",
+        "conf": 0.996,
+        "band": "Middle",
+        "bbox": [
+          116.0,
+          785.0,
+          597.0,
+          857.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_60.00s.jpg": {
+    "text": "Top: VicAlGrowth/Reels / Share / Reel one·Claude's cut / Status / Inedit / Format / Pause-and-playbreakdlown / Owner / Vic | Middle: edits anything",
+    "boxes": [
+      {
+        "text": "VicAlGrowth/Reels",
+        "conf": 0.964,
+        "band": "Top",
+        "bbox": [
+          85.0,
+          193.0,
+          286.0,
+          216.0
+        ]
+      },
+      {
+        "text": "Share",
+        "conf": 0.983,
+        "band": "Top",
+        "bbox": [
+          573.0,
+          192.0,
+          640.0,
+          218.0
+        ]
+      },
+      {
+        "text": "Reel one·Claude's cut",
+        "conf": 0.958,
+        "band": "Top",
+        "bbox": [
+          90.0,
+          245.0,
+          428.0,
+          283.0
+        ]
+      },
+      {
+        "text": "Status",
+        "conf": 0.989,
+        "band": "Top",
+        "bbox": [
+          89.0,
+          297.0,
+          157.0,
+          317.0
+        ]
+      },
+      {
+        "text": "Inedit",
+        "conf": 0.912,
+        "band": "Top",
+        "bbox": [
+          198.0,
+          296.0,
+          263.0,
+          319.0
+        ]
+      },
+      {
+        "text": "Format",
+        "conf": 0.994,
+        "band": "Top",
+        "bbox": [
+          88.0,
+          327.0,
+          167.0,
+          347.0
+        ]
+      },
+      {
+        "text": "Pause-and-playbreakdlown",
+        "conf": 0.965,
+        "band": "Top",
+        "bbox": [
+          191.0,
+          327.0,
+          461.0,
+          349.0
+        ]
+      },
+      {
+        "text": "Owner",
+        "conf": 0.917,
+        "band": "Top",
+        "bbox": [
+          88.0,
+          354.0,
+          162.0,
+          377.0
+        ]
+      },
+      {
+        "text": "Vic",
+        "conf": 0.961,
+        "band": "Top",
+        "bbox": [
+          191.0,
+          354.0,
+          228.0,
+          376.0
+        ]
+      },
+      {
+        "text": "edits anything",
+        "conf": 0.993,
+        "band": "Middle",
+        "bbox": [
+          169.0,
+          786.0,
+          551.0,
+          858.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_61.00s.jpg": {
+    "text": "Top: VicAlGrowth/Reels / Share / Status / Inedlit / Format / Pause-and-playbreakdown / Owner / Vic / Storyboard | Middle: a / storyboard",
+    "boxes": [
+      {
+        "text": "VicAlGrowth/Reels",
+        "conf": 0.969,
+        "band": "Top",
+        "bbox": [
+          80.0,
+          184.0,
+          285.0,
+          208.0
+        ]
+      },
+      {
+        "text": "Share",
+        "conf": 0.981,
+        "band": "Top",
+        "bbox": [
+          580.0,
+          185.0,
+          647.0,
+          209.0
+        ]
+      },
+      {
+        "text": "Status",
+        "conf": 0.992,
+        "band": "Top",
+        "bbox": [
+          84.0,
+          242.0,
+          154.0,
+          262.0
+        ]
+      },
+      {
+        "text": "Inedlit",
+        "conf": 0.91,
+        "band": "Top",
+        "bbox": [
+          195.0,
+          241.0,
+          261.0,
+          264.0
+        ]
+      },
+      {
+        "text": "Format",
+        "conf": 0.994,
+        "band": "Top",
+        "bbox": [
+          82.0,
+          269.0,
+          166.0,
+          295.0
+        ]
+      },
+      {
+        "text": "Pause-and-playbreakdown",
+        "conf": 0.972,
+        "band": "Top",
+        "bbox": [
+          188.0,
+          270.0,
+          464.0,
+          296.0
+        ]
+      },
+      {
+        "text": "Owner",
+        "conf": 0.958,
+        "band": "Top",
+        "bbox": [
+          85.0,
+          301.0,
+          158.0,
+          322.0
+        ]
+      },
+      {
+        "text": "Vic",
+        "conf": 0.977,
+        "band": "Top",
+        "bbox": [
+          187.0,
+          298.0,
+          226.0,
+          324.0
+        ]
+      },
+      {
+        "text": "Storyboard",
+        "conf": 0.989,
+        "band": "Top",
+        "bbox": [
+          84.0,
+          340.0,
+          233.0,
+          366.0
+        ]
+      },
+      {
+        "text": "a",
+        "conf": 0.99,
+        "band": "Middle",
+        "bbox": [
+          175.0,
+          808.0,
+          217.0,
+          840.0
+        ]
+      },
+      {
+        "text": "storyboard",
+        "conf": 0.977,
+        "band": "Middle",
+        "bbox": [
+          202.0,
+          798.0,
+          537.0,
+          855.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_62.00s.jpg": {
+    "text": "Top: VicAlGrowth/Reels / Share / n.leoaA.oe / #Freeze / Vicsays / Onscreen / 1 / 2.7 / Textbehindyour / Cutout,wordsbehind / head... / head | Middle: agree",
+    "boxes": [
+      {
+        "text": "VicAlGrowth/Reels",
+        "conf": 0.969,
+        "band": "Top",
+        "bbox": [
+          76.0,
+          177.0,
+          285.0,
+          199.0
+        ]
+      },
+      {
+        "text": "Share",
+        "conf": 0.978,
+        "band": "Top",
+        "bbox": [
+          586.0,
+          177.0,
+          652.0,
+          200.0
+        ]
+      },
+      {
+        "text": "n.leoaA.oe",
+        "conf": 0.614,
+        "band": "Top",
+        "bbox": [
+          79.0,
+          210.0,
+          231.0,
+          229.0
+        ]
+      },
+      {
+        "text": "#Freeze",
+        "conf": 0.989,
+        "band": "Top",
+        "bbox": [
+          87.0,
+          247.0,
+          203.0,
+          269.0
+        ]
+      },
+      {
+        "text": "Vicsays",
+        "conf": 0.991,
+        "band": "Top",
+        "bbox": [
+          194.0,
+          246.0,
+          300.0,
+          270.0
+        ]
+      },
+      {
+        "text": "Onscreen",
+        "conf": 0.994,
+        "band": "Top",
+        "bbox": [
+          414.0,
+          246.0,
+          522.0,
+          270.0
+        ]
+      },
+      {
+        "text": "1",
+        "conf": 0.995,
+        "band": "Top",
+        "bbox": [
+          89.0,
+          291.0,
+          101.0,
+          304.0
+        ]
+      },
+      {
+        "text": "2.7",
+        "conf": 0.999,
+        "band": "Top",
+        "bbox": [
+          123.0,
+          287.0,
+          158.0,
+          309.0
+        ]
+      },
+      {
+        "text": "Textbehindyour",
+        "conf": 0.988,
+        "band": "Top",
+        "bbox": [
+          211.0,
+          285.0,
+          385.0,
+          311.0
+        ]
+      },
+      {
+        "text": "Cutout,wordsbehind",
+        "conf": 0.977,
+        "band": "Top",
+        "bbox": [
+          414.0,
+          286.0,
+          633.0,
+          309.0
+        ]
+      },
+      {
+        "text": "head...",
+        "conf": 0.967,
+        "band": "Top",
+        "bbox": [
+          210.0,
+          309.0,
+          281.0,
+          336.0
+        ]
+      },
+      {
+        "text": "head",
+        "conf": 0.987,
+        "band": "Top",
+        "bbox": [
+          414.0,
+          313.0,
+          468.0,
+          334.0
+        ]
+      },
+      {
+        "text": "agree",
+        "conf": 0.996,
+        "band": "Middle",
+        "bbox": [
+          185.0,
+          798.0,
+          350.0,
+          858.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_63.00s.jpg": {
+    "text": "Top: VicAlGrowth/Reels / Share / #Freeze Vicsays / Onscreen / 1 / 2.7 / Textbehindyour / Cutout,wordsbehind / head... / head / 2 / 4.7 / Captions.Whisper / Wordtimingstrip / times. | Middle: video f / first",
+    "boxes": [
+      {
+        "text": "VicAlGrowth/Reels",
+        "conf": 0.97,
+        "band": "Top",
+        "bbox": [
+          71.0,
+          169.0,
+          284.0,
+          191.0
+        ]
+      },
+      {
+        "text": "Share",
+        "conf": 0.962,
+        "band": "Top",
+        "bbox": [
+          590.0,
+          166.0,
+          661.0,
+          194.0
+        ]
+      },
+      {
+        "text": "#Freeze Vicsays",
+        "conf": 0.965,
+        "band": "Top",
+        "bbox": [
+          81.0,
+          205.0,
+          298.0,
+          232.0
+        ]
+      },
+      {
+        "text": "Onscreen",
+        "conf": 0.993,
+        "band": "Top",
+        "bbox": [
+          417.0,
+          208.0,
+          526.0,
+          230.0
+        ]
+      },
+      {
+        "text": "1",
+        "conf": 0.998,
+        "band": "Top",
+        "bbox": [
+          85.0,
+          251.0,
+          97.0,
+          265.0
+        ]
+      },
+      {
+        "text": "2.7",
+        "conf": 0.999,
+        "band": "Top",
+        "bbox": [
+          119.0,
+          248.0,
+          156.0,
+          270.0
+        ]
+      },
+      {
+        "text": "Textbehindyour",
+        "conf": 0.993,
+        "band": "Top",
+        "bbox": [
+          209.0,
+          246.0,
+          388.0,
+          271.0
+        ]
+      },
+      {
+        "text": "Cutout,wordsbehind",
+        "conf": 0.958,
+        "band": "Top",
+        "bbox": [
+          417.0,
+          248.0,
+          639.0,
+          270.0
+        ]
+      },
+      {
+        "text": "head...",
+        "conf": 0.988,
+        "band": "Top",
+        "bbox": [
+          208.0,
+          271.0,
+          283.0,
+          298.0
+        ]
+      },
+      {
+        "text": "head",
+        "conf": 0.991,
+        "band": "Top",
+        "bbox": [
+          416.0,
+          275.0,
+          471.0,
+          296.0
+        ]
+      },
+      {
+        "text": "2",
+        "conf": 0.999,
+        "band": "Top",
+        "bbox": [
+          86.0,
+          316.0,
+          102.0,
+          336.0
+        ]
+      },
+      {
+        "text": "4.7",
+        "conf": 0.998,
+        "band": "Top",
+        "bbox": [
+          119.0,
+          315.0,
+          157.0,
+          338.0
+        ]
+      },
+      {
+        "text": "Captions.Whisper",
+        "conf": 0.986,
+        "band": "Top",
+        "bbox": [
+          210.0,
+          313.0,
+          408.0,
+          339.0
+        ]
+      },
+      {
+        "text": "Wordtimingstrip",
+        "conf": 0.992,
+        "band": "Top",
+        "bbox": [
+          408.0,
+          313.0,
+          596.0,
+          340.0
+        ]
+      },
+      {
+        "text": "times.",
+        "conf": 0.988,
+        "band": "Top",
+        "bbox": [
+          210.0,
+          341.0,
+          274.0,
+          362.0
+        ]
+      },
+      {
+        "text": "video f",
+        "conf": 0.936,
+        "band": "Middle",
+        "bbox": [
+          211.0,
+          789.0,
+          405.0,
+          847.0
+        ]
+      },
+      {
+        "text": "first",
+        "conf": 0.997,
+        "band": "Middle",
+        "bbox": [
+          375.0,
+          786.0,
+          504.0,
+          850.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_64.00s.jpg": {
+    "text": "Top: REELS EVERY DAY | Middle: editing",
+    "boxes": [
+      {
+        "text": "REELS EVERY DAY",
+        "conf": 0.938,
+        "band": "Top",
+        "bbox": [
+          197.0,
+          186.0,
+          538.0,
+          215.0
+        ]
+      },
+      {
+        "text": "editing",
+        "conf": 0.978,
+        "band": "Middle",
+        "bbox": [
+          187.0,
+          784.0,
+          381.0,
+          859.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_65.00s.jpg": {
+    "text": "Top: REELS EVERYDAY / 20 | Middle: 20 / reels",
+    "boxes": [
+      {
+        "text": "REELS EVERYDAY",
+        "conf": 0.954,
+        "band": "Top",
+        "bbox": [
+          195.0,
+          183.0,
+          542.0,
+          212.0
+        ]
+      },
+      {
+        "text": "20",
+        "conf": 0.995,
+        "band": "Top",
+        "bbox": [
+          227.0,
+          225.0,
+          484.0,
+          383.0
+        ]
+      },
+      {
+        "text": "20",
+        "conf": 0.999,
+        "band": "Middle",
+        "bbox": [
+          244.0,
+          785.0,
+          353.0,
+          848.0
+        ]
+      },
+      {
+        "text": "reels",
+        "conf": 0.988,
+        "band": "Middle",
+        "bbox": [
+          324.0,
+          789.0,
+          488.0,
+          847.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_66.00s.jpg": {
+    "text": "[none]",
+    "boxes": [],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_67.00s.jpg": {
+    "text": "Top: TYPE THIS BELOW / GROW | Middle: and I'll send",
+    "boxes": [
+      {
+        "text": "TYPE THIS BELOW",
+        "conf": 0.954,
+        "band": "Top",
+        "bbox": [
+          221.0,
+          133.0,
+          520.0,
+          159.0
+        ]
+      },
+      {
+        "text": "GROW",
+        "conf": 0.991,
+        "band": "Top",
+        "bbox": [
+          116.0,
+          186.0,
+          632.0,
+          312.0
+        ]
+      },
+      {
+        "text": "and I'll send",
+        "conf": 0.927,
+        "band": "Middle",
+        "bbox": [
+          191.0,
+          781.0,
+          531.0,
+          859.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  },
+  "frames/frame_68.00s.jpg": {
+    "text": "Top: TYPETHIS BELOW / GROW | Middle: from this",
+    "boxes": [
+      {
+        "text": "TYPETHIS BELOW",
+        "conf": 0.967,
+        "band": "Top",
+        "bbox": [
+          232.0,
+          170.0,
+          504.0,
+          192.0
+        ]
+      },
+      {
+        "text": "GROW",
+        "conf": 0.993,
+        "band": "Top",
+        "bbox": [
+          133.0,
+          219.0,
+          601.0,
+          336.0
+        ]
+      },
+      {
+        "text": "from this",
+        "conf": 0.995,
+        "band": "Middle",
+        "bbox": [
+          157.0,
+          787.0,
+          401.0,
+          846.0
+        ]
+      }
+    ],
+    "width": 720,
+    "height": 1280
+  }
+}

@@ -16,3 +16,13 @@
 - `fonts/marathi font/Sumana/OFL.txt` (`4459 B`)
 - `fonts/marathi font/Teko/OFL.txt` (`4479 B`)
 - `fonts/marathi font/Teko/README.txt` (`2152 B`)
+
+## Assets Used in Renders
+| project | asset | source_origin | supplied_by | license_or_subscription | proof_file | cleared |
+|---|---|---|---|---|---|---|
+| `trade-with-edge-v7_draft` | `All Editing Pack/Paper Bg/Paper Animation/Paper Tear Overlays/Paper Tear Overlays/Paper Tear 14.mp4` | `universal_resources` (https://drive.google.com/drive/folders/1hRPVbFSnMZCZP-z-0xTSnV-TYITWkL16?usp=sharing) | All Editing Pack Drive / Unverified Pack | `UNKNOWN` | `pending` | `no` |
+| `trade-with-edge-v7_draft` | `All Editing Pack/Paper Bg/Paper Animation/Paper Tear Overlays/Paper Tear Overlays/Paper Tear 15.mp4` | `universal_resources` (https://drive.google.com/drive/folders/1hRPVbFSnMZCZP-z-0xTSnV-TYITWkL16?usp=sharing) | All Editing Pack Drive / Unverified Pack | `UNKNOWN` | `pending` | `no` |
+| `trade-with-edge-v7_draft` | `new sound effect/mixkit-in-and-out-zoom-sound-2622.wav` | `universal_resources` (https://drive.google.com/drive/folders/1hRPVbFSnMZCZP-z-0xTSnV-TYITWkL16?usp=sharing) | All Editing Pack Drive / Unverified Pack | `UNKNOWN` | `pending` | `no` |
+| `trade-with-edge-v7_draft` | `All Editing Pack/Editing SFX/fast-whoosh 2.mp3` | `universal_resources` (https://drive.google.com/drive/folders/1hRPVbFSnMZCZP-z-0xTSnV-TYITWkL16?usp=sharing) | All Editing Pack Drive / Unverified Pack | `UNKNOWN` | `pending` | `no` |
+| `trade-with-edge-v7_draft` | `new sound effect/mixkit-hard-pop-click-2364.wav` | `universal_resources` (https://drive.google.com/drive/folders/1hRPVbFSnMZCZP-z-0xTSnV-TYITWkL16?usp=sharing) | All Editing Pack Drive / Unverified Pack | `UNKNOWN` | `pending` | `no` |
+| `trade-with-edge-v7_draft` | `new sound effect/Podcast Background Music While Talking Interview - Free Music to use, No Copyright - TALK#1.mp3` | `universal_resources` (https://drive.google.com/drive/folders/1hRPVbFSnMZCZP-z-0xTSnV-TYITWkL16?usp=sharing) | All Editing Pack Drive / Unverified Pack | `UNKNOWN` | `pending` | `no` |

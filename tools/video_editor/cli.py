@@ -321,8 +321,11 @@ def cmd_render(args: argparse.Namespace) -> int:
     from .stock_finder import verify_project_sources, write_license_ledger
     from .workflow_gates import check_storyboard_gate
 
-    if (project_dir / "03_blueprint" / "storyboard.md").is_file() and not getattr(args, "skip_storyboard_gate", False):
-        check_storyboard_gate(project_dir)
+    if (
+        ((project_dir / "03_blueprint" / "storyboard.md").is_file() or (cfg.repo_root / "03_blueprint" / "storyboard.md").is_file())
+        and not getattr(args, "skip_storyboard_gate", False)
+    ):
+        check_storyboard_gate(project_dir, repo_root=cfg.repo_root)
 
     broll_violations = validate_broll_render_gates(blueprint, manifest)
     src_check = verify_project_sources(project_dir, manifest, cfg)

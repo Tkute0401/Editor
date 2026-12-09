@@ -859,6 +859,18 @@ def check_flash_white_recovery(
     }
 
 
+def _hex_hue_deg(hex_color: str) -> float:
+    s = (hex_color or "#84CC16").lstrip("#")
+    r, g, b = int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16)
+    hsv = cv2.cvtColor(np.array([[[b, g, r]]], dtype=np.uint8), cv2.COLOR_BGR2HSV)
+    return float(hsv[0, 0, 0]) * 2.0
+
+
+def _circ_hue_dist_deg(h1: float, h2: float) -> float:
+    d = abs(h1 - h2) % 360.0
+    return 360.0 - d if d > 180.0 else d
+
+
 def check_glow_burst_halo(
     mp4_path: Path,
     blueprint: EditBlueprint,
@@ -866,14 +878,27 @@ def check_glow_burst_halo(
     cut_overlaps: list[float] | None = None,
     max_halo_edge_spike: float = 0.035,
     max_clip_frac: float = 0.05,
+    max_hue_shift_deg: float = 25.0,
+    accent_hex: str | None = None,
 ) -> dict[str, Any]:
     """
-    Phase 0 glow_burst screen-blend QA gate:
+    Phase 0/1(a) glow_burst screen-blend QA gate:
     Verify every `glow_burst` cut peak stays <=0.20s, has no posterized halo edge spike,
-    and avoids severe highlight clipping (`>=253` luma < 5%).
+    avoids severe highlight clipping (`>=253` luma < 5%), and keeps chromatic hue shift
+    < `25` degrees outside brand accent / warm-white neutral (prevents YUV magenta wash).
     """
     if not mp4_path.is_file() or not blueprint.cuts:
         return {"passed": True, "checked_count": 0, "failing_count": 0, "samples": []}
+
+    eff_accent = accent_hex
+    if not eff_accent:
+        try:
+            proj_guess = mp4_path.parent.parent
+            if (proj_guess / "01_input").is_dir():
+                eff_accent = load_brand_kit(proj_guess).accent
+        except Exception:
+            eff_accent = None
+    accent_hue = _hex_hue_deg(eff_accent or "#84CC16")
 
     cap = cv2.VideoCapture(str(mp4_path))
     if not cap.isOpened():
@@ -900,7 +925,7 @@ def check_glow_burst_halo(
         cap.release()
         return {"passed": True, "checked_count": 0, "failing_count": 0, "samples": []}
 
-    def _frame_stats(t_sec: float) -> tuple[float, float, float] | None:
+    def _frame_stats(t_sec: float) -> tuple[float, float, float, float, float] | None:
         fr = _read_frame_at_sec(cap, max(0.0, min(dur_v - 0.02, t_sec)), fps, tot)
         if fr is None:
             return None
@@ -909,7 +934,21 @@ def check_glow_burst_halo(
         edge_frac = float(np.mean(edges > 0))
         clip_frac = float(np.mean(gray >= 253))
         mean_luma = float(np.mean(gray))
-        return edge_frac, clip_frac, mean_luma
+        hsv = cv2.cvtColor(fr, cv2.COLOR_BGR2HSV)
+        s_ch = hsv[:, :, 1].astype(np.float32)
+        h_rad = (hsv[:, :, 0].astype(np.float32) * 2.0) * (np.pi / 180.0)
+        # Saturation-weighted circular mean hue across image (captures full-frame tint washes immediately)
+        w_s = np.where(s_ch >= 20.0, s_ch, 0.0)
+        tot_w = float(np.sum(w_s))
+        if tot_w > 1e-3:
+            mean_cos = float(np.sum(w_s * np.cos(h_rad)) / tot_w)
+            mean_sin = float(np.sum(w_s * np.sin(h_rad)) / tot_w)
+            mean_hue = float((np.degrees(np.arctan2(mean_sin, mean_cos)) + 360.0) % 360.0)
+            mean_sat = float(np.mean(s_ch) / 255.0)
+        else:
+            mean_hue = 42.0
+            mean_sat = float(np.mean(s_ch) / 255.0)
+        return edge_frac, clip_frac, mean_luma, mean_hue, mean_sat
 
     samples: list[dict[str, Any]] = []
     fails = 0
@@ -919,10 +958,18 @@ def check_glow_burst_halo(
         base_stats = _frame_stats(ref_t)
         if peak_stats is None or base_stats is None:
             continue
-        p_edge, p_clip, p_luma = peak_stats
-        b_edge, _b_clip, b_luma = base_stats
+        p_edge, p_clip, p_luma, p_hue, p_sat = peak_stats
+        b_edge, _b_clip, b_luma, b_hue, b_sat = base_stats
         edge_spike = round(max(0.0, p_edge - b_edge), 4)
-        ok = (edge_spike <= max_halo_edge_spike) and (p_clip <= max_clip_frac)
+        shift_vs_base = _circ_hue_dist_deg(p_hue, b_hue)
+        dist_accent = _circ_hue_dist_deg(p_hue, accent_hue)
+        # Warm-white neutral (achromatic / low-sat highlight <=0.18 or warm white hue 25..65 deg) is inside allowed family
+        is_warm_white = (p_sat <= 0.18) or (20.0 <= p_hue <= 68.0 and (p_sat - b_sat) <= 0.25)
+        if is_warm_white:
+            hue_outside = 0.0
+        else:
+            hue_outside = round(min(shift_vs_base, dist_accent), 2)
+        ok = (edge_spike <= max_halo_edge_spike) and (p_clip <= max_clip_frac) and (hue_outside < max_hue_shift_deg)
         if not ok:
             fails += 1
         samples.append(
@@ -934,6 +981,10 @@ def check_glow_burst_halo(
                 "base_edge_frac": round(b_edge, 4),
                 "clip_frac": round(p_clip, 4),
                 "luma_lift": round(p_luma - b_luma, 2),
+                "peak_hue_deg": round(p_hue, 1),
+                "base_hue_deg": round(b_hue, 1),
+                "accent_hue_deg": round(accent_hue, 1),
+                "hue_shift_outside_accent_deg": hue_outside,
                 "passed": ok,
             }
         )
@@ -943,6 +994,92 @@ def check_glow_burst_halo(
         "checked_count": len(samples),
         "failing_count": fails,
         "samples": samples,
+    }
+
+
+def check_layout_switch_face_framing(
+    mp4_path: Path,
+    blueprint: EditBlueprint,
+    cfg: EditorConfig,
+    *,
+    frame_window: int = 3,
+) -> dict[str, Any]:
+    """
+    Phase 1(d): At every layout change boundary (`split_top_graphic` <-> `full-frame`/`fullscreen`/`pip`),
+    sample `+/- frame_window` (default +/-3) rendered frames and verify via YuNet that the speaker face box
+    lies completely inside the active speaker panel without divider slicing or duplicate heads.
+    """
+    if not mp4_path.is_file() or not blueprint.brolls:
+        return {"passed": True, "checked_frames": 0, "failing_count": 0, "failures": []}
+
+    boundaries: list[float] = []
+    for br in blueprint.brolls:
+        boundaries.append(float(br.timeline_start))
+        boundaries.append(float(br.timeline_start + br.duration))
+    boundaries = sorted({round(t, 3) for t in boundaries if t > 0.05})
+    if not boundaries:
+        return {"passed": True, "checked_frames": 0, "failing_count": 0, "failures": []}
+
+    cap = cv2.VideoCapture(str(mp4_path))
+    if not cap.isOpened():
+        return {"passed": True, "checked_frames": 0, "failing_count": 0, "failures": []}
+    fps = float(cap.get(cv2.CAP_PROP_FPS) or blueprint.fps or 30.0)
+    tot = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or blueprint.width)
+    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or blueprint.height)
+    half_h = (h * 46 // 100) // 2 * 2
+
+    failures: list[dict[str, Any]] = []
+    checked = 0
+    for b_t in boundaries:
+        center_f = int(round(b_t * fps))
+        for df in range(-frame_window, frame_window + 1):
+            fidx = max(0, min(tot - 1, center_f + df))
+            t_cur = fidx / max(1.0, fps)
+            lay = resolve_timeline_layout_at(t_cur, blueprint)
+            if lay == "fullscreen":
+                continue
+            cap.set(cv2.CAP_PROP_POS_FRAMES, fidx)
+            ok, fr = cap.read()
+            if not ok or fr is None:
+                continue
+            checked += 1
+            st_y, faces = detect_faces_yunet(fr, cfg, score_threshold=0.60, allow_download=True)
+            panel_y1 = float(half_h) if lay == "split_top_graphic" else 0.0
+            panel_y2 = float(h)
+            if st_y != "ok" or not faces:
+                continue
+            # Check for sliced duplicate face across divider line OR clipped top/bottom inside speaker panel
+            in_panel_faces = [fb for fb in faces if (fb[1] + fb[3] * 0.5) >= panel_y1]
+            above_div_faces = [fb for fb in faces if lay == "split_top_graphic" and (fb[1] + fb[3] * 0.5) < panel_y1]
+            if lay == "split_top_graphic" and above_div_faces and in_panel_faces:
+                failures.append(
+                    {
+                        "timestamp": round(t_cur, 3),
+                        "layout": lay,
+                        "reason": "duplicate_or_sliced_head_at_divider",
+                        "faces": faces,
+                    }
+                )
+                continue
+            for fb in in_panel_faces:
+                fx, fy, fw, fh, _sc = fb
+                if fy < panel_y1 + 2.0 or (fy + fh) > panel_y2 - 2.0:
+                    failures.append(
+                        {
+                            "timestamp": round(t_cur, 3),
+                            "layout": lay,
+                            "reason": f"face_clipped_outside_panel(y={fy:.1f}..{fy+fh:.1f}, panel={panel_y1:.0f}..{panel_y2:.0f})",
+                            "faces": [fb],
+                        }
+                    )
+                    break
+    cap.release()
+    return {
+        "passed": len(failures) == 0,
+        "checked_frames": checked,
+        "failing_count": len(failures),
+        "failures": failures[:16],
     }
 
 
@@ -1448,14 +1585,22 @@ def run_scripted_qa(
         "detail": f"checked={fw_res.get('checked_count', 0)}, fails={fw_res.get('failing_count', 0)} ({fw_detail})",
     }
 
-    # 13. glow_burst screen-blend halo & clip check
+    # 13. glow_burst screen-blend halo, clip & hue-shift check
     gb_res = check_glow_burst_halo(mp4_path, blueprint)
     gb_detail = "none" if not gb_res.get("checked_count") else ", ".join(
-        f"cut_{s['cut_index']}@{s['t_cut']}s(edge_spike={s['halo_edge_spike']},clip={s['clip_frac']})" for s in gb_res.get("samples", [])
+        f"cut_{s['cut_index']}@{s['t_cut']}s(edge_spike={s['halo_edge_spike']},clip={s['clip_frac']},hue={s.get('hue_shift_outside_accent_deg', 0.0)}deg)"
+        for s in gb_res.get("samples", [])
     )
     checks["glow_burst_halo"] = {
         "passed": bool(gb_res.get("passed", True)),
         "detail": f"checked={gb_res.get('checked_count', 0)}, fails={gb_res.get('failing_count', 0)} ({gb_detail})",
+    }
+
+    # 14. Layout switch (+/-3 frames) speaker panel YuNet face framing check (Phase 1d)
+    lsf_res = check_layout_switch_face_framing(mp4_path, blueprint, cfg)
+    checks["layout_switch_framing"] = {
+        "passed": bool(lsf_res.get("passed", True)),
+        "detail": f"checked={lsf_res.get('checked_frames', 0)}, fails={lsf_res.get('failing_count', 0)}",
     }
 
     # 6. Card spacing & creative gates

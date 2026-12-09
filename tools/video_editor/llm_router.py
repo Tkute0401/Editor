@@ -682,7 +682,7 @@ def _invoke_single_candidate(
     system_prompt: str = "",
     image_paths: list[Path] | None = None,
     audio_path: Path | None = None,
-    language: str | None = "auto",
+    language: str | None = None,
     max_tokens: int = 1024,
     temperature: float = 0.2,
     max_retries: int = MAX_RETRIES,
@@ -829,8 +829,8 @@ def _invoke_single_candidate(
             "response_format": "verbose_json",
             "timestamp_granularities[]": ["word", "segment"],
         }
-        if language and language.strip().lower() not in {"", "auto"}:
-            form_data["language"] = language.strip()
+        if language and str(language).strip().lower() not in {"", "auto"}:
+            form_data["language"] = str(language).strip()
         if prompt:
             form_data["prompt"] = prompt
         ok, status, data, reason = _post_with_retries(
@@ -1069,7 +1069,7 @@ def call_role(
     system_prompt: str = "",
     image_paths: list[Path] | None = None,
     audio_path: Path | None = None,
-    language: str | None = "auto",
+    language: str | None = None,
     max_tokens: int = 1024,
     temperature: float = 0.2,
     model_override: tuple[str, str] | None = None,

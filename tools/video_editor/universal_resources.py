@@ -1218,3 +1218,58 @@ def sync_universal_resources_into_license_registry(cfg: EditorConfig, items: lis
         writer.writerow(existing_rows[p_key])
     atomic_write_text(reg_csv, buf.getvalue(), encoding="utf-8")
     return {"path": str(reg_csv), "total_rows": len(existing_rows), "base_rows": reg_res.get("total_assets", 0)}
+
+
+def record_universal_resources_provenance(
+    project_slug: str,
+    used_assets: list[dict[str, str]],
+    cfg: EditorConfig,
+) -> Path | None:
+    """
+    Phase 3: Ensure `05_research/UNIVERSAL_RESOURCES_PROVENANCE.md` has a structured table row
+    for every `universal_resources` asset actually used in a render (e.g., `v7_draft`).
+    """
+    if not used_assets:
+        return None
+    prov_md = cfg.repo_root / "05_research" / "UNIVERSAL_RESOURCES_PROVENANCE.md"
+    existing = prov_md.read_text(encoding="utf-8") if prov_md.is_file() else "# Universal Resources Provenance & License Posture\n"
+    section_hdr = "## Assets Used in Renders"
+    table_hdr = "| project | asset | source_origin | supplied_by | license_or_subscription | proof_file | cleared |"
+    table_sep = "|---|---|---|---|---|---|---|"
+
+    lines = existing.splitlines()
+    if section_hdr not in lines:
+        lines.extend(["", section_hdr, table_hdr, table_sep])
+    existing_body = "\n".join(lines)
+    cat_path = cfg.global_library_root / "effects_catalog.json"
+    cat_entries: dict[str, dict[str, Any]] = {}
+    if cat_path.is_file():
+        try:
+            cat_raw = json.loads(cat_path.read_text(encoding="utf-8"))
+            for k in ("transition_overlays", "sfx", "music"):
+                for ent in cat_raw.get(k, []):
+                    cat_entries[str(ent.get("id", "")).lower()] = ent
+                    cat_entries[str(ent.get("name", "")).lower()] = ent
+        except Exception:
+            pass
+
+    for ua in used_assets:
+        ref = str(ua.get("ref") or "").strip()
+        path_s = str(ua.get("path") or "").replace("\\", "/")
+        if "universal_resources" not in path_s.lower() and ref.lower() not in cat_entries:
+            continue
+        ent = cat_entries.get(ref.lower()) or {}
+        rel_disp = str(ent.get("rel_path") or path_s).replace("\\", "/")
+        if "_incoming/" in rel_disp:
+            rel_disp = rel_disp.split("_incoming/", 1)[1]
+        lic = str(ent.get("license") or "UNKNOWN")
+        clr = "yes" if bool(ent.get("cleared")) else "no"
+        row = (
+            f"| `{project_slug}` | `{rel_disp}` | `universal_resources` ({UNIVERSAL_RESOURCES_DRIVE_URL}) "
+            f"| All Editing Pack Drive / Unverified Pack | `{lic}` | `pending` | `{clr}` |"
+        )
+        if f"| `{project_slug}` | `{rel_disp}` |" not in existing_body:
+            lines.append(row)
+            existing_body += "\n" + row
+    atomic_write_text(prov_md, "\n".join(lines) + "\n", encoding="utf-8")
+    return prov_md
