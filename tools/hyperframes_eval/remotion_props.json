@@ -1,0 +1,11 @@
+{
+  "template": "title_card",
+  "headline": "Hook Cut | Auto Color",
+  "subtext": "Safe Captions \u00b7 5s 1080x1920 @ 30fps card",
+  "accentColor": "#22C55E",
+  "width": 1080,
+  "height": 1920,
+  "durationInFrames": 150,
+  "fps": 30,
+  "yAnchor": "top"
+}

@@ -1,0 +1,10 @@
+pydantic>=2.10.4
+python-dotenv>=1.0.1
+faster-whisper>=1.1.0
+gdown>=5.2.0
+instaloader>=4.16.1
+yt-dlp>=2025.1.26
+httpx>=0.28.1
+opencv-python-headless>=4.10.0.84
+Pillow>=11.1.0
+pytest>=8.3.4

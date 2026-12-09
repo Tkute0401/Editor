@@ -1,0 +1,11 @@
+Claude Code edited this whole reel. Someone sells the workflow for $97, and here it is free.
+
+Comment "GROW" and I'll send you the prompts, with the exact styling I used.
+
+It begins with a storyboard. Before Claude Code touches the footage, it lays the whole video out as a table: every line I say, what's on screen, and which tool makes it. I fix the plan, then Claude builds the edit from it.
+
+Whisper times every word, so captions, tool tags and the GitHub card land the moment I say them. A person cutout puts text behind my head, and HyperFrames turns each prompt into motion graphics: the prompt bar, a ring of my own reels, and a 3x3 wall.
+
+FFmpeg handles the colour: a warm look with a slider reveal, then a moody grade with curves, less saturation and a vignette. And instead of the recursive zoom, I threw the whole frame off screen.
+
+That's how I edit every reel on this page.

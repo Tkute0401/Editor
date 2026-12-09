@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1080, height=1920" />
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<title>Apple UI Toggles - HyperFrames Trial</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 1080px; height: 1920px; overflow: hidden;
+    background: #0F172A; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  #root {
+    width: 1080px; height: 1920px; position: relative;
+    background: radial-gradient(circle at 50% 25%, #1E293B 0%, #0F172A 72%);
+  }
+  /* Strictly inside Instagram 4:5 platform_safe_zone (x 60-960, y 285-1330) */
+  .card {
+    position: absolute; left: 80px; top: 380px; width: 860px;
+    background: rgba(248, 250, 252, 0.96); border-radius: 34px;
+    padding: 36px 40px;
+    box-shadow: 0 28px 60px rgba(0, 0, 0, 0.45);
+  }
+  .row {
+    display: flex; align-items: center; justify-content: space-between;
+    height: 104px; border-bottom: 2px solid #E2E8F0;
+  }
+  .row:last-child { border-bottom: none; }
+  .label { font-size: 38px; font-weight: 700; color: #0F172A; }
+  .switch {
+    width: 112px; height: 60px; border-radius: 999px; background: #CBD5E1;
+    position: relative; padding: 4px;
+  }
+  .knob {
+    width: 52px; height: 52px; border-radius: 50%; background: #FFFFFF;
+    box-shadow: 0 3px 8px rgba(0,0,0,0.22);
+    transform: translateX(0px);
+  }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="5" data-width="1080" data-height="1920">
+  <div class="card clip" id="card" data-start="0" data-duration="5" data-track-index="0">
+    <div class="row">
+      <div class="label">Hook Cut</div>
+      <div class="switch" id="sw1"><div class="knob" id="k1"></div></div>
+    </div>
+    <div class="row">
+      <div class="label">Auto Color</div>
+      <div class="switch" id="sw2"><div class="knob" id="k2"></div></div>
+    </div>
+    <div class="row">
+      <div class="label">Safe Captions</div>
+      <div class="switch" id="sw3"><div class="knob" id="k3"></div></div>
+    </div>
+  </div>
+</div>
+<script>
+  const tl = gsap.timeline({ paused: true });
+  tl.from("#card", { y: 40, opacity: 0, duration: 0.45, ease: "power3.out" }, 0.1);
+  tl.to("#sw1", { backgroundColor: "#22C55E", duration: 0.25 }, 0.9)
+    .to("#k1", { x: 52, duration: 0.25, ease: "back.out(1.7)" }, 0.9)
+    .to("#card", { scale: 1.015, duration: 0.1, yoyo: true, repeat: 1 }, 0.9);
+  tl.to("#sw2", { backgroundColor: "#22C55E", duration: 0.25 }, 2.1)
+    .to("#k2", { x: 52, duration: 0.25, ease: "back.out(1.7)" }, 2.1)
+    .to("#card", { scale: 1.015, duration: 0.1, yoyo: true, repeat: 1 }, 2.1);
+  tl.to("#sw3", { backgroundColor: "#22C55E", duration: 0.25 }, 3.3)
+    .to("#k3", { x: 52, duration: 0.25, ease: "back.out(1.7)" }, 3.3)
+    .to("#card", { scale: 1.015, duration: 0.1, yoyo: true, repeat: 1 }, 3.3);
+  window.__timelines["main"] = tl;
+  tl.seek(0);
+</script>
+</body>
+</html>

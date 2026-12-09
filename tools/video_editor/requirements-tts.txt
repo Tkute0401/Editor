@@ -1,0 +1,5 @@
+# Lazy/optional voiceover generation stack (~5.5 GB total incl. OpenBMB/VoxCPM2 weights)
+# Install ONLY when an editor requests local voiceover generation and >=15 GB free disk exists:
+torch==2.5.1
+soundfile==0.13.1
+voxcpm>=0.1.0
