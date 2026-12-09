@@ -1,0 +1,266 @@
+{
+  "cutout_benchmark": {
+    "model": "u2netp.onnx (onnxruntime CPU)",
+    "model_exists": true,
+    "input_size": 320,
+    "target_resolution": "1080x1920",
+    "avg_sec_per_frame": 0.3137,
+    "est_10s_300frames_sec": 94.12,
+    "practical_under_10min": true,
+    "rss_before_mb": 37.89,
+    "rss_after_mb": 569.84,
+    "peak_ram_mb": 595.62,
+    "peak_delta_mb": 557.73
+  },
+  "tier_a": [
+    {
+      "ok": true,
+      "effect": "golden_hour_slider",
+      "tier": "A",
+      "implementation": "ffmpeg",
+      "cost_class": "cheap",
+      "render_sec": 0.255,
+      "out_mp4": "05_research\\effects_eval\\tierA\\golden_hour_slider.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierA\\golden_hour_slider.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "moody_grade",
+      "tier": "A",
+      "implementation": "ffmpeg",
+      "cost_class": "cheap",
+      "render_sec": 0.229,
+      "out_mp4": "05_research\\effects_eval\\tierA\\moody_grade.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierA\\moody_grade.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "cinema_bars_grain",
+      "tier": "A",
+      "implementation": "ffmpeg",
+      "cost_class": "cheap",
+      "render_sec": 0.151,
+      "out_mp4": "05_research\\effects_eval\\tierA\\cinema_bars_grain.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierA\\cinema_bars_grain.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "rgb_glitch",
+      "tier": "A",
+      "implementation": "ffmpeg",
+      "cost_class": "cheap",
+      "render_sec": 0.168,
+      "out_mp4": "05_research\\effects_eval\\tierA\\rgb_glitch.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierA\\rgb_glitch.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "bw_beat",
+      "tier": "A",
+      "implementation": "ffmpeg",
+      "cost_class": "cheap",
+      "render_sec": 0.128,
+      "out_mp4": "05_research\\effects_eval\\tierA\\bw_beat.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierA\\bw_beat.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "punch_zoom",
+      "tier": "A",
+      "implementation": "ffmpeg",
+      "cost_class": "cheap",
+      "render_sec": 0.146,
+      "out_mp4": "05_research\\effects_eval\\tierA\\punch_zoom.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierA\\punch_zoom.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "whip_pan_blur",
+      "tier": "A",
+      "implementation": "ffmpeg",
+      "cost_class": "cheap",
+      "render_sec": 0.161,
+      "out_mp4": "05_research\\effects_eval\\tierA\\whip_pan_blur.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierA\\whip_pan_blur.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "light_leak",
+      "tier": "A",
+      "implementation": "ffmpeg",
+      "cost_class": "cheap",
+      "render_sec": 0.16,
+      "out_mp4": "05_research\\effects_eval\\tierA\\light_leak.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierA\\light_leak.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "spotlight",
+      "tier": "A",
+      "implementation": "ffmpeg",
+      "cost_class": "cheap",
+      "render_sec": 0.129,
+      "out_mp4": "05_research\\effects_eval\\tierA\\spotlight.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierA\\spotlight.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "word_slam",
+      "tier": "A",
+      "implementation": "ass",
+      "cost_class": "cheap",
+      "render_sec": 0.118,
+      "out_mp4": "05_research\\effects_eval\\tierA\\word_slam.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierA\\word_slam.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "before_after_slider",
+      "tier": "A",
+      "implementation": "ffmpeg",
+      "cost_class": "cheap",
+      "render_sec": 0.128,
+      "out_mp4": "05_research\\effects_eval\\tierA\\before_after_slider.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierA\\before_after_slider.jpg"
+    }
+  ],
+  "tier_b": [
+    {
+      "ok": true,
+      "effect": "prompt_bar",
+      "tier": "B",
+      "implementation": "ffmpeg",
+      "cost_class": "medium",
+      "render_sec": 2.036,
+      "out_mp4": "05_research\\effects_eval\\tierB\\prompt_bar.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierB\\prompt_bar.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "apple_toggles",
+      "tier": "B",
+      "implementation": "ffmpeg",
+      "cost_class": "medium",
+      "render_sec": 1.761,
+      "out_mp4": "05_research\\effects_eval\\tierB\\apple_toggles.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierB\\apple_toggles.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "checklist",
+      "tier": "B",
+      "implementation": "ffmpeg",
+      "cost_class": "medium",
+      "render_sec": 2.281,
+      "out_mp4": "05_research\\effects_eval\\tierB\\checklist.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierB\\checklist.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "glass_widgets",
+      "tier": "B",
+      "implementation": "ffmpeg",
+      "cost_class": "medium",
+      "render_sec": 2.253,
+      "out_mp4": "05_research\\effects_eval\\tierB\\glass_widgets.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierB\\glass_widgets.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "counter_card",
+      "tier": "B",
+      "implementation": "ffmpeg",
+      "cost_class": "medium",
+      "render_sec": 1.727,
+      "out_mp4": "05_research\\effects_eval\\tierB\\counter_card.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierB\\counter_card.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "tools_card",
+      "tier": "B",
+      "implementation": "ffmpeg",
+      "cost_class": "medium",
+      "render_sec": 2.095,
+      "out_mp4": "05_research\\effects_eval\\tierB\\tools_card.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierB\\tools_card.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "dm_cta",
+      "tier": "B",
+      "implementation": "ffmpeg",
+      "cost_class": "medium",
+      "render_sec": 2.373,
+      "out_mp4": "05_research\\effects_eval\\tierB\\dm_cta.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierB\\dm_cta.jpg"
+    }
+  ],
+  "tier_c": [
+    {
+      "ok": true,
+      "effect": "text_behind_head",
+      "tier": "C",
+      "implementation": "ffmpeg",
+      "cost_class": "heavy",
+      "render_sec": 3.816,
+      "out_mp4": "05_research\\effects_eval\\tierC\\text_behind_head.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierC\\text_behind_head.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "face_bubble",
+      "tier": "C",
+      "implementation": "ffmpeg",
+      "cost_class": "heavy",
+      "render_sec": 3.856,
+      "out_mp4": "05_research\\effects_eval\\tierC\\face_bubble.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierC\\face_bubble.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "clones",
+      "tier": "C",
+      "implementation": "ffmpeg",
+      "cost_class": "heavy",
+      "render_sec": 3.968,
+      "out_mp4": "05_research\\effects_eval\\tierC\\clones.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierC\\clones.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "sticker_freeze",
+      "tier": "C",
+      "implementation": "ffmpeg",
+      "cost_class": "heavy",
+      "render_sec": 4.078,
+      "out_mp4": "05_research\\effects_eval\\tierC\\sticker_freeze.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierC\\sticker_freeze.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "3x3_wall",
+      "tier": "C",
+      "implementation": "ffmpeg",
+      "cost_class": "heavy",
+      "render_sec": 3.897,
+      "out_mp4": "05_research\\effects_eval\\tierC\\3x3_wall.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierC\\3x3_wall.jpg"
+    },
+    {
+      "ok": true,
+      "effect": "orbit_ring",
+      "tier": "C",
+      "implementation": "ffmpeg",
+      "cost_class": "heavy",
+      "render_sec": 3.968,
+      "out_mp4": "05_research\\effects_eval\\tierC\\orbit_ring.mp4",
+      "frame_jpg": "05_research\\effects_eval\\tierC\\orbit_ring.jpg"
+    }
+  ],
+  "sheets": [
+    "05_research\\effects_eval\\tier_A_sheet.jpg",
+    "05_research\\effects_eval\\tier_B_sheet.jpg",
+    "05_research\\effects_eval\\tier_C_sheet.jpg"
+  ]
+}

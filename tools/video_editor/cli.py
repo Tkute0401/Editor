@@ -1,0 +1,926 @@
+"""CLI entrypoint for preflight, ingestion, analysis, stock sourcing, rendering, tweaks, and cleanup."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+from pathlib import Path
+
+from .config import EditorConfig, atomic_write_text, load_config, redact_secrets
+from .global_library import pull_global_asset, scan_global_library, search_global_library, stage_library_asset_to_project
+from .ingest import ingest_drive_url, ingest_local_path, ingest_reference_url
+from .media_analyzer import analyze_manifest
+from .preflight import run_interactive_env_setup, run_preflight, sync_video_editor_skills
+from .render_ffmpeg import cleanup_project, render_final_mp4
+from .schemas import CacheKey, EditBlueprint, EditCut, FormatType, ProjectManifest, TranscriptSegment, render_edit_summary
+from .stock_finder import fetch_stock_broll
+from .transcribe import transcribe_project_speech
+
+
+def _setup_logger(project_dir: Path) -> logging.Logger:
+    log_dir = project_dir / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    logger = logging.getLogger(f"video_editor.{project_dir.name}")
+    logger.setLevel(logging.INFO)
+    if not logger.handlers:
+        fh = logging.FileHandler(log_dir / "run.log", encoding="utf-8")
+        fh.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
+        logger.addHandler(fh)
+    return logger
+
+
+def _load_or_init_manifest(project_dir: Path, slug: str, target_format: FormatType) -> ProjectManifest:
+    mpath = project_dir / "02_index" / "manifest.json"
+    if mpath.exists():
+        return ProjectManifest.model_validate(json.loads(mpath.read_text(encoding="utf-8")))
+    return ProjectManifest(project_slug=slug, target_format=target_format)
+
+
+def _save_manifest(project_dir: Path, manifest: ProjectManifest) -> None:
+    atomic_write_text(project_dir / "02_index" / "manifest.json", manifest.model_dump_json(indent=2))
+
+
+def cmd_preflight(args: argparse.Namespace) -> int:
+    if args.sync_skills:
+        ok = sync_video_editor_skills()
+        print("Synced video-editor SKILL.md across skills/, agents/, and global config." if ok else "Canonical skills/video-editor/SKILL.md not found.")
+        if not ok:
+            return 1
+    if args.setup:
+        run_interactive_env_setup()
+    cfg = load_config()
+    report = run_preflight(cfg, with_voxcpm=args.with_voxcpm)
+    for line in report.info:
+        print(f"[INFO] {line}")
+    for line in report.warnings:
+        print(f"[WARN] {line}")
+    for line in report.errors:
+        print(f"[ERROR] {line}")
+    return 0 if report.ok else 1
+
+
+def cmd_ingest(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    project_dir.mkdir(parents=True, exist_ok=True)
+    logger = _setup_logger(project_dir)
+    manifest = _load_or_init_manifest(project_dir, args.project, args.format)
+
+    print(f"[Stage 1/4] Ingesting assets for '{args.project}'...")
+    for raw_dir in args.raw_dir or []:
+        ingest_local_path(Path(raw_dir), project_dir, "raw", manifest)
+    for broll_dir in args.broll_dir or []:
+        ingest_local_path(Path(broll_dir), project_dir, "broll_drive", manifest)
+    for url in args.drive_raw or []:
+        ingest_drive_url(url, project_dir, "raw", manifest, cfg)
+    for url in args.drive_broll or []:
+        ingest_drive_url(url, project_dir, "broll_drive", manifest, cfg)
+    for ref_local in args.reference or []:
+        ingest_local_path(Path(ref_local), project_dir, "reference", manifest)
+    for ref_url in args.ref_url or []:
+        ingest_reference_url(ref_url, project_dir, manifest, cfg)
+
+    _save_manifest(project_dir, manifest)
+    logger.info("Ingested %d total media items.", len(manifest.items))
+    print(f"Ingested complete: {len(manifest.items)} items saved in {project_dir / '02_index' / 'manifest.json'}")
+    return 0
+
+
+def cmd_analyze(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    manifest = _load_or_init_manifest(project_dir, args.project, args.format)
+
+    brief_text = Path(args.brief_file).read_text(encoding="utf-8") if args.brief_file else (args.brief or "")
+    ck_path = project_dir / "02_index" / "cache_key.json"
+    new_key = CacheKey.compute(brief_text, manifest.target_format, manifest.items)
+    if not args.force and ck_path.exists():
+        old_key = CacheKey.model_validate(json.loads(ck_path.read_text(encoding="utf-8")))
+        if old_key == new_key and (project_dir / "02_index" / "transcript.json").exists():
+            print("[Stage 1/4] Cache key unchanged; reusing existing contact sheets & transcript.")
+            return 0
+
+    print("[Stage 1/4] Probing media & building contact-sheet keyframes...")
+    analysis = analyze_manifest(manifest, project_dir, cfg)
+    _save_manifest(project_dir, manifest)
+    atomic_write_text(project_dir / "02_index" / "analysis.json", json.dumps(analysis, indent=2))
+
+    if args.srt:
+        from .transcribe import import_srt_to_transcript
+
+        segments = import_srt_to_transcript(Path(args.srt), project_dir)
+    else:
+        print(f"[Stage 1/4] Transcribing speech on {'CUDA' if run_preflight(cfg).cuda_available else f'CPU ({cfg.whisper_model_cpu} {cfg.whisper_compute_cpu})'}...")
+        segments = transcribe_project_speech(
+            manifest,
+            project_dir,
+            cfg,
+            language=args.language or None,
+            cleanup_with_llm=bool(getattr(args, "cleanup_hinglish", False)),
+        )
+    atomic_write_text(ck_path, new_key.model_dump_json(indent=2))
+    print(f"Indexed {len(manifest.items)} assets and {len(segments)} transcript segments.")
+    return 0
+
+
+def cmd_stock(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    manifest = _load_or_init_manifest(project_dir, args.project, args.format)
+    from .stock_finder import capture_url_screenshot, render_quote_screenshot
+
+    added_all = []
+    notes_all = []
+    if args.screenshot_url:
+        for url in args.screenshot_url:
+            added_all.append(capture_url_screenshot(url, project_dir, manifest, cfg))
+    if args.quote_card:
+        for qc in args.quote_card:
+            parts = qc.split("|", 2)
+            handle = parts[0].strip() if len(parts) >= 2 else "@editorial"
+            body = parts[1].strip() if len(parts) >= 2 else parts[0].strip()
+            title = parts[2].strip() if len(parts) == 3 else ""
+            added_all.append(render_quote_screenshot(title, body, handle, project_dir, manifest, cfg))
+    if args.query:
+        kinds = ("video", "image", "gif") if args.kind == "all" else tuple(k.strip() for k in args.kind.split(",") if k.strip())
+        added_q, notes_q = fetch_stock_broll(
+            args.query,
+            args.orientation,
+            project_dir,
+            manifest,
+            cfg,
+            max_per_query=args.limit,
+            media_kinds=kinds,
+            min_video_motion=args.min_motion,
+        )
+        added_all.extend(added_q)
+        notes_all.extend(notes_q)
+    if getattr(args, "from_beats", False):
+        from .broll_sourcing import source_broll_for_beats
+
+        t_path = project_dir / "02_index" / "transcript.json"
+        segments = [
+            TranscriptSegment.model_validate(item)
+            for item in (json.loads(t_path.read_text(encoding="utf-8")) if t_path.exists() else [])
+        ]
+        res_beats = source_broll_for_beats(
+            project_dir,
+            manifest,
+            segments,
+            cfg,
+            fetch_remote=not getattr(args, "no_remote", False),
+            max_per_query=args.limit,
+        )
+        print(json.dumps(res_beats, indent=2))
+        return 0
+    _save_manifest(project_dir, manifest)
+    for n in notes_all:
+        print(f"[INFO] {n}")
+    print(f"Added {len(added_all)} B-roll assets (videos/images/GIFs/screenshots).")
+    return 0
+
+
+def cmd_brand_audit(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    project_dir.mkdir(parents=True, exist_ok=True)
+    manifest = _load_or_init_manifest(project_dir, args.project, args.format)
+    from .brand_intel import run_brand_and_competitor_audit
+
+    brand_sources = list(args.brand_dir or []) + list(args.brand_url or [])
+    comp_sources = list(args.competitor_dir or []) + list(args.competitor_url or [])
+    export_paths = [Path(p) for p in (args.brand_export or [])]
+    res = run_brand_and_competitor_audit(
+        project_dir,
+        manifest,
+        cfg,
+        client_handle=args.client_handle or "",
+        brand_sources=brand_sources,
+        brand_export_paths=export_paths,
+        competitor_sources=comp_sources,
+        max_per_source=args.limit,
+        transcribe=not args.no_transcribe,
+    )
+    _save_manifest(project_dir, manifest)
+    for n in res.get("notes", []):
+        print(f"[INFO] {n}")
+    print(f"Brand & Competitor audit saved: {project_dir / res['summary_path']}")
+    return 0
+
+
+def cmd_render(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    manifest = _load_or_init_manifest(project_dir, args.project, "format_1_shorts")
+    bp_path = Path(args.blueprint) if args.blueprint else (project_dir / "03_blueprint" / "edit_blueprint.json")
+    blueprint = EditBlueprint.model_validate(json.loads(bp_path.read_text(encoding="utf-8")))
+
+    t_path = project_dir / "02_index" / "transcript.json"
+    segments = [
+        TranscriptSegment.model_validate(item)
+        for item in (json.loads(t_path.read_text(encoding="utf-8")) if t_path.exists() else [])
+    ]
+
+    if args.hook_only:
+        args.fast_preview = True
+        hook_cuts: list[EditCut] = []
+        acc = 0.0
+        for c in blueprint.cuts:
+            if acc >= 15.0:
+                break
+            rem = 15.0 - acc
+            dur = (c.source_end - c.source_start) / max(0.01, c.speed)
+            if dur > rem:
+                hook_cuts.append(c.model_copy(update={"source_end": round(c.source_start + rem * c.speed, 3)}))
+                acc = 15.0
+            else:
+                hook_cuts.append(c)
+                acc += dur
+        blueprint = blueprint.model_copy(
+            update={
+                "cuts": hook_cuts or blueprint.cuts[:1],
+                "brolls": [b for b in blueprint.brolls if b.timeline_start < 15.0],
+                "motion_cards": [m for m in blueprint.motion_cards if m.timeline_start < 15.0],
+                "sfx": [s for s in blueprint.sfx if s.timeline_at < 15.0],
+            }
+        )
+        print("[Stage 3/4] --hook-only active: slicing fast preview to first 15.0s...")
+
+    from .broll_sourcing import validate_broll_render_gates
+    from .stock_finder import verify_project_sources, write_license_ledger
+    from .workflow_gates import check_storyboard_gate
+
+    if (project_dir / "03_blueprint" / "storyboard.md").is_file() and not getattr(args, "skip_storyboard_gate", False):
+        check_storyboard_gate(project_dir)
+
+    broll_violations = validate_broll_render_gates(blueprint, manifest)
+    src_check = verify_project_sources(project_dir, manifest, cfg)
+    _, ledger_blockers = write_license_ledger(blueprint, manifest, project_dir, cfg)
+    all_blockers = broll_violations + list(src_check.get("errors") or []) + ledger_blockers
+    if all_blockers:
+        for v in all_blockers:
+            print(f"[ERROR] RENDER_BLOCKED: {v}", file=sys.stderr)
+        return 1
+
+    summary = render_edit_summary(blueprint, manifest)
+    from .global_library import audit_used_assets_for_risk
+
+    client_delivery = bool(getattr(args, "client_delivery", False))
+    risk_preview = audit_used_assets_for_risk(
+        blueprint,
+        manifest,
+        project_dir,
+        cfg,
+        write_report=True,
+        client_delivery=client_delivery,
+    )
+    if risk_preview["warnings"]:
+        summary += "\n## Asset License Warnings\n" + "\n".join(f"- **WARNING:** {w}" for w in risk_preview["warnings"]) + "\n"
+        for w in risk_preview["warnings"]:
+            print(f"[WARN] {w}")
+    if risk_preview.get("blocked"):
+        atomic_write_text(project_dir / "03_blueprint" / "edit_summary.md", summary)
+        bad = ", ".join(f"{a['role']}:{a['ref']}({a['license']})" for a in risk_preview.get("unknown_assets", []))
+        print(
+            f"[ERROR] RENDER_BLOCKED: CLIENT_DELIVERY_UNKNOWN_LICENSE: {bad}. Run `library --clear` or update LICENSE_REGISTRY.csv.",
+            file=sys.stderr,
+        )
+        return 1
+    atomic_write_text(project_dir / "03_blueprint" / "edit_summary.md", summary)
+    print(f"[Stage 3/4] Wrote human summary to {project_dir / '03_blueprint' / 'edit_summary.md'}")
+
+    from .planner import audit_beat_sheet_coverage, benchmark_references, review_blueprint_pacing, validate_creative_gates, write_reference_targets
+
+    write_reference_targets(project_dir, manifest, cfg=cfg)
+    review_res = review_blueprint_pacing(blueprint, benchmark_references(project_dir, manifest))
+    bs_warnings = audit_beat_sheet_coverage(project_dir, blueprint)
+    all_review_warnings = review_res["warnings"] + bs_warnings
+    if all_review_warnings:
+        print(f"[Edit Review] Warnings: {'; '.join(all_review_warnings)}")
+        if args.strict:
+            print("[ERROR] Render blocked by --strict Edit Review gate.", file=sys.stderr)
+            return 1
+    if args.strict:
+        from .captions import time_remap
+
+        cg_res = validate_creative_gates(blueprint, manifest, project_dir, time_remap(segments, blueprint.cuts))
+        if not cg_res["passed"]:
+            for err in cg_res["errors"]:
+                print(f"[ERROR] RENDER_BLOCKED: {err}", file=sys.stderr)
+            return 1
+
+    report = run_preflight(cfg)
+    if not report.remotion_ready and blueprint.motion_cards and not args.yes_ffmpeg_cards:
+        ans = input("Remotion unavailable -> fall back to stylized FFmpeg graphic cards? [Y/n]: ").strip().lower()
+        if ans and ans not in {"y", "yes"}:
+            print("Render cancelled so Remotion can be configured first.")
+            return 1
+
+    if args.fast_preview:
+        print("[Stage 4/4] Rendering fast 540x960@15fps draft_preview.mp4...")
+    else:
+        print("[Stage 4/4] Normalizing selected intervals and rendering final_ready.mp4...")
+    allow_unknown = bool(getattr(args, "allow_unknown_license", False)) and not client_delivery
+    metrics = render_final_mp4(
+        blueprint,
+        manifest,
+        segments,
+        project_dir,
+        cfg,
+        remotion_available=(False if args.fast_preview else report.remotion_ready),
+        fast_preview=args.fast_preview,
+        client_delivery=client_delivery,
+        enforce_creative_gates=bool(getattr(args, "strict", False)),
+        allow_unknown_license=allow_unknown,
+    )
+    print(json.dumps(metrics, indent=2))
+    return 0
+
+
+def cmd_library(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    if getattr(args, "clear", None):
+        from .global_library import clear_global_library_asset
+
+        try:
+            res = clear_global_library_asset(
+                args.clear,
+                license_kind=str(getattr(args, "license_kind", "") or ""),
+                source_url=str(getattr(args, "source_url", "") or ""),
+                proof_file=str(getattr(args, "proof", "") or ""),
+                cfg=cfg,
+            )
+            print(json.dumps(res, indent=2))
+            return 0
+        except Exception as exc:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+            return 1
+    if getattr(args, "intake_universal", False):
+        from .universal_resources import intake_universal_resources
+
+        res = intake_universal_resources(cfg)
+        print(json.dumps(res, indent=2))
+        return 0
+    if getattr(args, "audit_licenses", False):
+        from .global_library import generate_license_registry
+
+        res = generate_license_registry(cfg)
+        print(json.dumps(res, indent=2))
+        return 0
+    if args.pull:
+        pulled = pull_global_asset(args.pull, cfg)
+        print(f"Pulled/located global asset: {pulled}")
+        if args.project:
+            project_dir = cfg.projects_root / args.project
+            project_dir.mkdir(parents=True, exist_ok=True)
+            manifest = _load_or_init_manifest(project_dir, args.project, args.format)
+            added = stage_library_asset_to_project(args.pull, project_dir, manifest, cfg, category=args.category)
+            _save_manifest(project_dir, manifest)
+            print(f"Staged {len(added)} asset(s) into project '{args.project}' as category '{args.category}'.")
+        return 0
+
+    if args.search is not None:
+        hits = search_global_library(args.search, cfg, bucket=args.bucket)
+        print(json.dumps(hits, indent=2))
+        return 0
+
+    inv = scan_global_library(cfg)
+    summary: dict[str, int] = {}
+    for f in inv["local_files"]:
+        summary[f["bucket"]] = summary.get(f["bucket"], 0) + 1
+    remote_by_folder: dict[str, int] = {}
+    for r in inv["remote_catalog"]:
+        remote_by_folder[r["folder"]] = remote_by_folder.get(r["folder"], 0) + 1
+    print(json.dumps({"root": inv["root"], "local_counts": summary, "remote_catalog_counts": remote_by_folder}, indent=2))
+    return 0
+
+
+def cmd_plan(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    manifest = _load_or_init_manifest(project_dir, args.project, args.format)
+    from .broll_sourcing import validate_broll_render_gates
+    from .captions import time_remap
+    from .planner import (
+        audit_beat_sheet_coverage,
+        benchmark_references,
+        load_reference_targets,
+        review_blueprint_pacing,
+        scaffold_draft_blueprint,
+        validate_creative_gates,
+        write_reference_targets,
+    )
+
+    if args.review:
+        main_bp = project_dir / "03_blueprint" / "edit_blueprint.json"
+        draft_bp = project_dir / "03_blueprint" / "edit_blueprint.draft.json"
+        bp_file = main_bp if main_bp.exists() else draft_bp
+        if not bp_file.exists():
+            print(f"[ERROR] No blueprint found in {project_dir / '03_blueprint'}", file=sys.stderr)
+            return 1
+        bp = EditBlueprint.model_validate(json.loads(bp_file.read_text(encoding="utf-8")))
+        broll_violations = validate_broll_render_gates(bp, manifest)
+        if broll_violations:
+            for v in broll_violations:
+                print(f"[ERROR] RENDER_BLOCKED: {v}", file=sys.stderr)
+            return 1
+        write_reference_targets(project_dir, manifest, cfg=cfg)
+        targets = load_reference_targets(project_dir, manifest)
+        res = review_blueprint_pacing(bp, benchmark_references(project_dir, manifest))
+        bs_warnings = audit_beat_sheet_coverage(project_dir, bp)
+        t_path_rev = project_dir / "02_index" / "transcript.json"
+        segs_rev = [
+            TranscriptSegment.model_validate(item)
+            for item in (json.loads(t_path_rev.read_text(encoding="utf-8")) if t_path_rev.exists() else [])
+        ]
+        remapped_rev = time_remap(segs_rev, bp.cuts) if segs_rev else []
+        creative_gate = validate_creative_gates(bp, manifest, project_dir, remapped_words=remapped_rev, strict_anchors=True)
+        res["beat_sheet_warnings"] = bs_warnings
+        res["creative_gates"] = creative_gate
+        res["targets_source"] = targets.get("source")
+        res["passed"] = res["passed"] and not bs_warnings and creative_gate.get("passed", True)
+        print(json.dumps(res, indent=2))
+        return 0 if res["passed"] else 1
+
+    t_path = project_dir / "02_index" / "transcript.json"
+    segments = [
+        TranscriptSegment.model_validate(item)
+        for item in (json.loads(t_path.read_text(encoding="utf-8")) if t_path.exists() else [])
+    ]
+    bp, draft_path, words_path = scaffold_draft_blueprint(
+        project_dir,
+        manifest,
+        segments,
+        cfg,
+        min_pause_trim_sec=args.min_pause,
+        cold_open_hook=args.cold_open_hook,
+    )
+    if args.write:
+        main_bp = project_dir / "03_blueprint" / "edit_blueprint.json"
+        atomic_write_text(main_bp, bp.model_dump_json(indent=2))
+        print(f"Wrote edit_blueprint.json ({len(bp.cuts)} cuts) & {words_path}")
+    else:
+        print(f"Wrote draft blueprint: {draft_path} ({len(bp.cuts)} cuts) & word timeline: {words_path}")
+    return 0
+
+
+def cmd_cleanup(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    removed = cleanup_project(project_dir, cfg, keep_final=args.keep_final, purge_models=args.purge_models)
+    print(f"Cleanup complete. Removed {len(removed)} intermediate directories.")
+    return 0
+
+
+def cmd_smoke(args: argparse.Namespace) -> int:
+    from .smoke import run_smoke_project
+
+    cfg = load_config()
+    result = run_smoke_project(cfg, project_slug=args.project, clean=not args.keep)
+    print(json.dumps(result, indent=2))
+    return 0 if result.get("metrics", {}).get("verified") else 1
+
+
+def cmd_llm(args: argparse.Namespace) -> int:
+    from .llm_router import inspect_env_key_names, load_usage, ping_all_models
+
+    cfg = load_config()
+    if args.llm_action == "ping":
+        report = ping_all_models(cfg, force=bool(getattr(args, "force", False)))
+        print(json.dumps(report, indent=2))
+        return 0
+    if args.llm_action == "usage":
+        usage = load_usage(cfg)
+        usage["env_keys"] = inspect_env_key_names()
+        print(json.dumps(usage, indent=2))
+        return 0
+    return 1
+
+
+def cmd_sources(args: argparse.Namespace) -> int:
+    from .stock_finder import generate_manual_sourcing_sheet, verify_project_sources
+
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    manifest = _load_or_init_manifest(project_dir, args.project, "format_1_shorts")
+    if args.sources_action == "assist":
+        sheet = generate_manual_sourcing_sheet(project_dir, cfg)
+        print(json.dumps({"ok": True, "sheet_path": str(sheet)}, indent=2))
+        return 0
+    if args.sources_action == "verify":
+        res = verify_project_sources(project_dir, manifest, cfg)
+        print(json.dumps(res, indent=2))
+        return 0 if res.get("ok") else 1
+    return 1
+
+
+def cmd_review(args: argparse.Namespace) -> int:
+    from .review import run_creative_review
+
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    manifest = _load_or_init_manifest(project_dir, args.project, "format_1_shorts")
+    bp_file = project_dir / "03_blueprint" / "edit_blueprint.json"
+    if not bp_file.exists():
+        print(f"[ERROR] No edit_blueprint.json in {project_dir / '03_blueprint'}", file=sys.stderr)
+        return 1
+    bp = EditBlueprint.model_validate(json.loads(bp_file.read_text(encoding="utf-8")))
+    t_path = project_dir / "02_index" / "transcript.json"
+    segments = [
+        TranscriptSegment.model_validate(item)
+        for item in (json.loads(t_path.read_text(encoding="utf-8")) if t_path.exists() else [])
+    ]
+    out_mp4 = Path(args.mp4) if getattr(args, "mp4", "") else None
+    result = run_creative_review(
+        project_dir,
+        bp,
+        manifest,
+        cfg,
+        segments=segments,
+        mp4_path=out_mp4,
+        allow_remote_vision=not bool(getattr(args, "local_only", False)),
+    )
+    print(json.dumps(result, indent=2))
+    if getattr(args, "strict", False):
+        return 0 if result.get("verdict") == "PASS" else 1
+    return 0 if result.get("verdict") != "FAIL" else 1
+
+
+def cmd_graphic(args: argparse.Namespace) -> int:
+    from .graphics_broll import render_graphic_broll
+
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    manifest = _load_or_init_manifest(project_dir, args.project, "format_1_shorts")
+    res = render_graphic_broll(
+        args.template,
+        project_dir,
+        cfg,
+        seconds=args.seconds,
+        out_name=args.out,
+        layout=args.layout,
+        headline=args.headline,
+        icon_kind=args.icon_kind,
+        seed=args.seed,
+        supersample=args.supersample,
+        manifest=manifest,
+    )
+    print(json.dumps(res, indent=2))
+    return 0 if res.get("ok") else 1
+
+
+def cmd_ig(args: argparse.Namespace) -> int:
+    from .ig_fetch import fetch_ig_post, fetch_ig_profile, import_existing_ig_folder
+
+    cfg = load_config()
+    act = args.ig_action
+    if act == "post":
+        res = fetch_ig_post(
+            args.target,
+            purpose=args.purpose,
+            cfg=cfg,
+            client_slug=getattr(args, "client", None),
+            login=getattr(args, "login", None),
+            cookies=getattr(args, "cookies", None),
+            proxy=getattr(args, "proxy", None),
+            user_agent=getattr(args, "user_agent", None),
+            parallel=bool(getattr(args, "parallel", False)),
+        )
+        print(json.dumps(res, indent=2))
+        return 0 if res.get("ok") else 1
+    if act == "profile":
+        res = fetch_ig_profile(
+            args.handle,
+            purpose=args.purpose,
+            cfg=cfg,
+            max_posts=getattr(args, "max_posts", None),
+            client_slug=getattr(args, "client", None),
+            login=getattr(args, "login", None),
+            cookies=getattr(args, "cookies", None),
+            proxy=getattr(args, "proxy", None),
+            user_agent=getattr(args, "user_agent", None),
+            parallel=bool(getattr(args, "parallel", False)),
+        )
+        print(json.dumps(res, indent=2))
+        return 0 if res.get("ok") else 1
+    if act == "import-existing":
+        res = import_existing_ig_folder(
+            Path(args.folder),
+            client_slug=args.client,
+            owner=args.owner,
+            cfg=cfg,
+        )
+        print(json.dumps(res, indent=2))
+        return 0 if res.get("ok") else 1
+    return 1
+
+
+def cmd_client(args: argparse.Namespace) -> int:
+    from .client_library import build_client_brand_voice, index_client_library, search_client_library
+
+    cfg = load_config()
+    act = args.client_action
+    if act == "index":
+        res = index_client_library(args.client, cfg, local_only=bool(getattr(args, "local_only", False)))
+        print(json.dumps(res, indent=2))
+        return 0 if res.get("ok") else 1
+    if act == "voice":
+        res = build_client_brand_voice(args.client, cfg, local_only=bool(getattr(args, "local_only", False)))
+        print(json.dumps(res, indent=2))
+        return 0 if res.get("ok") else 1
+    if act == "search":
+        hits = search_client_library(args.query, args.client, cfg, orientation=getattr(args, "orientation", None))
+        print(json.dumps(hits, indent=2))
+        return 0
+    return 1
+
+
+def cmd_revise(args: argparse.Namespace) -> int:
+    from .workflow_gates import revise_project_from_notes
+
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    res = revise_project_from_notes(
+        project_dir,
+        args.notes,
+        cfg,
+        local_only=bool(getattr(args, "local_only", False)),
+        rerender=not bool(getattr(args, "no_render", False)),
+    )
+    print(json.dumps(res, indent=2))
+    return 0 if res.get("ok") else 1
+
+
+def cmd_effects(args: argparse.Namespace) -> int:
+    from .effects_engine import benchmark_cpu_cutout, load_effects_catalog, render_catalog_effect
+
+    cfg = load_config()
+    act = args.effects_action
+    if act == "list":
+        print(json.dumps(load_effects_catalog(), indent=2))
+        return 0
+    if act == "benchmark":
+        print(json.dumps(benchmark_cpu_cutout(cfg), indent=2))
+        return 0
+    if act == "render":
+        res = render_catalog_effect(
+            args.effect,
+            Path(args.input),
+            Path(args.out),
+            cfg,
+            facts_json=Path(args.facts) if getattr(args, "facts", None) else None,
+        )
+        print(json.dumps(res, indent=2))
+        return 0 if res.get("ok") else 1
+    return 1
+
+
+def cmd_ref_analyze(args: argparse.Namespace) -> int:
+    from .ref_analysis import analyze_reference_reel
+
+    cfg = load_config()
+    res = analyze_reference_reel(
+        Path(args.folder),
+        cfg,
+        local_only=bool(getattr(args, "local_only", False)),
+        funnel_url=getattr(args, "funnel_url", None),
+    )
+    print(json.dumps(res, indent=2))
+    return 0 if res.get("ok") else 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="video-editor", description="Digital Supremacy Local Video Editor CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_pre = sub.add_parser("preflight", help="Verify disk, FFmpeg, Whisper, Remotion, and SKILL.md parity")
+    p_pre.add_argument("--setup", action="store_true", help="Run interactive drive picker and create .env")
+    p_pre.add_argument("--with-voxcpm", action="store_true", help="Enforce >=15 GB VoxCPM disk gate")
+    p_pre.add_argument("--sync-skills", action="store_true", help="Copy skills/video-editor/SKILL.md to mirrors")
+    p_pre.set_defaults(func=cmd_preflight)
+
+    p_ing = sub.add_parser("ingest", help="Ingest raw footage, Drive links, local folders, and reference reels")
+    p_ing.add_argument("--project", required=True)
+    p_ing.add_argument("--format", default="format_1_shorts")
+    p_ing.add_argument("--raw-dir", action="append")
+    p_ing.add_argument("--broll-dir", action="append")
+    p_ing.add_argument("--drive-raw", action="append")
+    p_ing.add_argument("--drive-broll", action="append")
+    p_ing.add_argument("--reference", action="append")
+    p_ing.add_argument("--ref-url", action="append")
+    p_ing.set_defaults(func=cmd_ingest)
+
+    p_ana = sub.add_parser("analyze", help="Probe metadata, build contact sheets, and run Whisper transcription")
+    p_ana.add_argument("--project", required=True)
+    p_ana.add_argument("--format", default="format_1_shorts")
+    p_ana.add_argument("--brief", default="")
+    p_ana.add_argument("--brief-file")
+    p_ana.add_argument("--language", default="", help="Optional Whisper language code (e.g. mr, hi, en)")
+    p_ana.add_argument("--srt", default="", help="Import existing .srt file into 02_index/transcript.json")
+    p_ana.add_argument("--cleanup-hinglish", action="store_true", help="Run optional text_heavy Roman-Hinglish spelling cleanup + word alignment")
+    p_ana.add_argument("--force", action="store_true")
+    p_ana.set_defaults(func=cmd_analyze)
+
+    p_stk = sub.add_parser("stock", help="Fetch B-roll videos, images, GIFs, or webpage screenshots")
+    p_stk.add_argument("--project", required=True)
+    p_stk.add_argument("--format", default="format_1_shorts")
+    p_stk.add_argument("--orientation", choices=["portrait", "landscape"], default="portrait")
+    p_stk.add_argument("--kind", default="all", help="Media kinds: 'all' or comma-separated video,image,gif")
+    p_stk.add_argument("--query", action="append", default=[], help="Search keywords (repeatable)")
+    p_stk.add_argument("--screenshot-url", action="append", help="Public URL to capture via headless Edge/Chrome")
+    p_stk.add_argument("--quote-card", action="append", help="Offline social/article proof card: '@handle|Body|Optional Title'")
+    p_stk.add_argument("--limit", type=int, default=2)
+    p_stk.add_argument("--min-motion", type=float, default=0.25, help="Reject static/whiteboard videos below optical motion threshold")
+    p_stk.add_argument("--from-beats", action="store_true", help="Run beat sourcing plan, manual drop ingest, 3-frame scoring & shortlist")
+    p_stk.add_argument("--no-remote", action="store_true", help="Skip remote API fetching during --from-beats (manual/local only)")
+    p_stk.set_defaults(func=cmd_stock)
+
+    p_ren = sub.add_parser("render", help="Render final_ready.mp4 from edit_blueprint.json")
+    p_ren.add_argument("--project", required=True)
+    p_ren.add_argument("--blueprint")
+    p_ren.add_argument("--rerender-from-blueprint", "--tweak", dest="rerender", action="store_true")
+    p_ren.add_argument("--yes-ffmpeg-cards", action="store_true")
+    p_ren.add_argument("--fast-preview", action="store_true", help="Render fast 540x960@15fps draft_preview.mp4 without Remotion")
+    p_ren.add_argument("--hook-only", action="store_true", help="Render fast 15s hook-only draft_preview.mp4 for rapid approval")
+    p_ren.add_argument("--strict", action="store_true", help="Block render if Edit Review pacing or beat_sheet gate fails")
+    p_ren.add_argument("--client-delivery", action="store_true", help="Block render if any used asset has UNKNOWN or unverified license")
+    p_ren.add_argument("--allow-unknown-license", action="store_true", help="Allow registered universal_resources assets with UNKNOWN license (disabled under --client-delivery)")
+    p_ren.add_argument("--skip-storyboard-gate", dest="skip_storyboard_gate", action="store_true", help="Bypass 03_blueprint/storyboard.approved gate manually")
+    p_ren.set_defaults(func=cmd_render)
+
+    p_lib = sub.add_parser("library", help="Inspect, search, or pull universal assets from global_library")
+    p_lib.add_argument("--list", action="store_true", help="Show local & cataloged remote library summary")
+    p_lib.add_argument("--intake-universal", action="store_true", help="Safe intake + catalog of Universal Resources Drive folder via gdown")
+    p_lib.add_argument("--audit-licenses", action="store_true", help="Scan global_library and write LICENSE_REGISTRY.csv + flag commercial/ripped names")
+    p_lib.add_argument("--clear", help="Mark a local global_library file as cleared=true with license provenance")
+    p_lib.add_argument("--license-kind", help="License kind for --clear (e.g. cc0, cc_by, public_domain, royalty_free)")
+    p_lib.add_argument("--source-url", help="Official source URL for --clear")
+    p_lib.add_argument("--proof", help="Receipt/proof filename or URL for --clear")
+    p_lib.add_argument("--search", help="Keyword search across local and Drive catalog assets")
+    p_lib.add_argument("--bucket", help="Filter bucket/folder (sfx, overlays, music, packs, Motion Background)")
+    p_lib.add_argument("--pull", help="Pull exact/substring asset (cached forever) and optionally stage into --project")
+    p_lib.add_argument("--project", help="Optional target project slug to stage pulled asset into")
+    p_lib.add_argument("--format", default="format_1_shorts")
+    p_lib.add_argument("--category", default="broll_drive", choices=["broll_drive", "audio", "brand_kit"])
+    p_lib.set_defaults(func=cmd_library)
+
+    p_pln = sub.add_parser("plan", help="Scaffold deterministic surgical edit_blueprint.draft.json + timeline_words.txt")
+    p_pln.add_argument("--project", required=True)
+    p_pln.add_argument("--format", default="format_1_shorts")
+    p_pln.add_argument("--min-pause", type=float, default=0.35, help="Inter-word pause threshold (sec) for surgical splitting")
+    p_pln.add_argument("--cold-open-hook", action="store_true", help="Promote peak curiosity clause to 0.00s")
+    p_pln.add_argument("--write", action="store_true", help="Also write directly to 03_blueprint/edit_blueprint.json")
+    p_pln.add_argument("--review", action="store_true", help="Run pre-render Edit Review pacing/density gate on blueprint")
+    p_pln.set_defaults(func=cmd_plan)
+
+    p_cln = sub.add_parser("cleanup", help="Clean normalized proxies/temp while preserving manifest & final MP4")
+    p_cln.add_argument("--project", required=True)
+    p_cln.add_argument("--keep-final", action="store_true", default=True)
+    p_cln.add_argument("--purge-models", action="store_true")
+    p_cln.set_defaults(func=cmd_cleanup)
+
+    p_brd = sub.add_parser("brand-audit", help="Analyze client IG account posts + competitors for Brand Voice & Differentiation")
+    p_brd.add_argument("--project", required=True)
+    p_brd.add_argument("--format", default="format_1_shorts")
+    p_brd.add_argument("--client-handle", default="")
+    p_brd.add_argument("--brand-dir", action="append", help="Local folder/file of client IG Reels/posts")
+    p_brd.add_argument("--brand-url", action="append", help="Public client IG handle or post/reel URL")
+    p_brd.add_argument("--brand-export", action="append", help="Official Meta IG Data Export JSON (`posts_1.json`/`reels.json`)")
+    p_brd.add_argument("--competitor-dir", action="append", help="Local folder/file of competitor Reels/posts")
+    p_brd.add_argument("--competitor-url", action="append", help="Public competitor IG handle or post/reel URL")
+    p_brd.add_argument("--limit", type=int, default=6)
+    p_brd.add_argument("--no-transcribe", action="store_true", help="Skip Whisper pass on client/competitor clips")
+    p_brd.set_defaults(func=cmd_brand_audit)
+
+    p_smk = sub.add_parser("smoke", help="Create and render a 10-second synthetic baseline smoke project")
+    p_smk.add_argument("--project", default="smoke-baseline", help="Smoke project slug")
+    p_smk.add_argument("--keep", action="store_true", help="Keep existing smoke project files instead of clean rebuild")
+    p_smk.set_defaults(func=cmd_smoke)
+
+    p_llm = sub.add_parser("llm", help="Inspect free-tier LLM router health and daily usage")
+    llm_sub = p_llm.add_subparsers(dest="llm_action", required=True)
+    p_llm_ping = llm_sub.add_parser("ping", help="Ping allowlisted free-tier models (24h cached; OpenRouter 1/day; paid_only skipped 7d)")
+    p_llm_ping.add_argument("--force", action="store_true", help="Bypass 24h cache (still respects OpenRouter 1/day and paid_only 7d skip)")
+    p_llm_ping.set_defaults(func=cmd_llm)
+    p_llm_usage = llm_sub.add_parser("usage", help="Show daily persisted LLM usage counters and configured key names")
+    p_llm_usage.set_defaults(func=cmd_llm)
+
+    p_src = sub.add_parser("sources", help="Manual B-roll sourcing checklist and strict license verification")
+    src_sub = p_src.add_subparsers(dest="sources_action", required=True)
+    p_src_assist = src_sub.add_parser("assist", help="Write 05_research/MANUAL_SOURCING_SHEET.md from beat plan and enabled sources")
+    p_src_assist.add_argument("--project", required=True)
+    p_src_assist.set_defaults(func=cmd_sources)
+    p_src_verify = src_sub.add_parser("verify", help="Verify broll_stock files against sources.csv, enabled sources, proof, watermark_free, and licensed_to")
+    p_src_verify.add_argument("--project", required=True)
+    p_src_verify.set_defaults(func=cmd_sources)
+
+    p_gfx = sub.add_parser("graphic", help="Render seeded motion-graphic B-roll template via Pillow+numpy -> FFmpeg")
+    p_gfx.add_argument("--template", required=True)
+    p_gfx.add_argument("--project", required=True)
+    p_gfx.add_argument("--seconds", type=float, default=4.0)
+    p_gfx.add_argument("--out", default="")
+    p_gfx.add_argument("--layout", default="fullscreen", choices=["fullscreen", "split_top_graphic", "pip_graphic"])
+    p_gfx.add_argument("--headline", default="")
+    p_gfx.add_argument("--icon-kind", default="bolt", choices=["coin", "shield", "magnifier", "arrow", "bolt"])
+    p_gfx.add_argument("--seed", type=int, default=42)
+    p_gfx.add_argument("--supersample", type=float, default=1.5)
+    p_gfx.set_defaults(func=cmd_graphic)
+
+    p_rev = sub.add_parser("review", help="Run 8 scripted QA checks + sequential vision reviewers -> 04_output/REVIEW.md")
+    p_rev.add_argument("--project", required=True)
+    p_rev.add_argument("--mp4", default="", help="Optional path to rendered MP4 (defaults to 04_output/final_ready.mp4)")
+    p_rev.add_argument("--local-only", action="store_true", help="Skip remote router vision calls (records NOT REVIEWED)")
+    p_rev.add_argument("--strict", action="store_true", help="Exit non-zero unless overall verdict is PASS")
+    p_rev.set_defaults(func=cmd_review)
+
+    p_ig = sub.add_parser("ig", help="Policy-enforced anonymous Instagram intake and existing download import")
+    ig_sub = p_ig.add_subparsers(dest="ig_action", required=True)
+
+    p_ig_post = ig_sub.add_parser("post", help="Fetch single public post/reel anonymously (uses instaloader -- -shortcode rules)")
+    p_ig_post.add_argument("target", help="Instagram post/reel URL or shortcode")
+    p_ig_post.add_argument("--purpose", required=True, choices=["analysis", "client_own"])
+    p_ig_post.add_argument("--client", default=None)
+    p_ig_post.add_argument("--login", default=None)
+    p_ig_post.add_argument("--cookies", default=None)
+    p_ig_post.add_argument("--proxy", default=None)
+    p_ig_post.add_argument("--user-agent", dest="user_agent", default=None)
+    p_ig_post.add_argument("--parallel", action="store_true")
+    p_ig_post.set_defaults(func=cmd_ig)
+
+    p_ig_prof = ig_sub.add_parser("profile", help="Fetch sequential profile sample (analysis_sample<=12/24h or client_own)")
+    p_ig_prof.add_argument("handle", help="Instagram handle (without @)")
+    p_ig_prof.add_argument("--purpose", required=True, choices=["client_own", "analysis_sample"])
+    p_ig_prof.add_argument("--max-posts", dest="max_posts", type=int, default=None)
+    p_ig_prof.add_argument("--client", default=None)
+    p_ig_prof.add_argument("--login", default=None)
+    p_ig_prof.add_argument("--cookies", default=None)
+    p_ig_prof.add_argument("--proxy", default=None)
+    p_ig_prof.add_argument("--user-agent", dest="user_agent", default=None)
+    p_ig_prof.add_argument("--parallel", action="store_true")
+    p_ig_prof.set_defaults(func=cmd_ig)
+
+    p_ig_imp = ig_sub.add_parser("import-existing", help="Import existing Instaloader folder cleanly without modifying source")
+    p_ig_imp.add_argument("folder", help="Path to existing downloaded folder")
+    p_ig_imp.add_argument("--client", required=True)
+    p_ig_imp.add_argument("--owner", required=True, choices=["client", "third_party"])
+    p_ig_imp.set_defaults(func=cmd_ig)
+
+    p_cl = sub.add_parser("client", help="Index, tag, search, and extract brand voice for client media libraries")
+    cl_sub = p_cl.add_subparsers(dest="client_action", required=True)
+    p_cl_idx = cl_sub.add_parser("index", help="Analyze & tag client videos via router vision (1 call/clip)")
+    p_cl_idx.add_argument("--client", required=True)
+    p_cl_idx.add_argument("--local-only", action="store_true")
+    p_cl_idx.set_defaults(func=cmd_client)
+    p_cl_v = cl_sub.add_parser("voice", help="Generate clients/<slug>/brand_voice.md via text_heavy")
+    p_cl_v.add_argument("--client", required=True)
+    p_cl_v.add_argument("--local-only", action="store_true")
+    p_cl_v.set_defaults(func=cmd_client)
+    p_cl_s = cl_sub.add_parser("search", help="Keyword search over clients/<slug>/client_library.json")
+    p_cl_s.add_argument("--client", required=True)
+    p_cl_s.add_argument("--query", required=True)
+    p_cl_s.add_argument("--orientation", default=None)
+    p_cl_s.set_defaults(func=cmd_client)
+
+    p_rev_edit = sub.add_parser("revise", help="Translate plain-language notes -> blueprint diff, apply, re-render, log to lessons.md")
+    p_rev_edit.add_argument("--project", required=True)
+    p_rev_edit.add_argument("--notes", required=True)
+    p_rev_edit.add_argument("--local-only", action="store_true")
+    p_rev_edit.add_argument("--no-render", action="store_true")
+    p_rev_edit.set_defaults(func=cmd_revise)
+
+    p_fx = sub.add_parser("effects", help="Inspect, benchmark, or test-render catalog effects")
+    fx_sub = p_fx.add_subparsers(dest="effects_action", required=True)
+    fx_sub.add_parser("list", help="Print effects catalog").set_defaults(func=cmd_effects)
+    fx_sub.add_parser("benchmark", help="Benchmark CPU person cutout sec/frame & RAM").set_defaults(func=cmd_effects)
+    p_fx_r = fx_sub.add_parser("render", help="Render single catalog effect")
+    p_fx_r.add_argument("--effect", required=True)
+    p_fx_r.add_argument("--input", required=True)
+    p_fx_r.add_argument("--out", required=True)
+    p_fx_r.add_argument("--facts", default=None)
+    p_fx_r.set_defaults(func=cmd_effects)
+
+    p_ra = sub.add_parser("ref-analyze", help="Generate REFERENCE_ANALYSIS.md & FUNNEL_NOTES.md for downloaded IG reference folder")
+    p_ra.add_argument("--folder", required=True)
+    p_ra.add_argument("--funnel-url", default=None)
+    p_ra.add_argument("--local-only", action="store_true")
+    p_ra.set_defaults(func=cmd_ref_analyze)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return args.func(args)
+    except Exception as exc:
+        cfg = load_config()
+        safe_msg = redact_secrets(str(exc), cfg)
+        print(f"[ERROR] {safe_msg}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

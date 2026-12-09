@@ -1,0 +1,73 @@
+{
+  "schema_version": 2,
+  "rules": {
+    "sub_beat_min_sec": 2.0,
+    "sub_beat_max_sec": 4.0,
+    "max_fullscreen_graphic_sec": 2.8,
+    "min_speaker_visible_pct": 40.0,
+    "flat_hold_window_sec": 3.0
+  },
+  "catalog": [
+    {
+      "concept_class": "price_move",
+      "keywords": ["price", "move", "momentum", "trend", "rally", "drop", "shift"],
+      "templates": ["candles_draw", "ticker_counter"],
+      "preferred_layouts": ["fullscreen", "split_top_graphic"],
+      "requires_fact_for": ["ticker_counter"]
+    },
+    {
+      "concept_class": "institutional",
+      "keywords": ["institutional", "institutions", "footprints", "participation", "smart money", "banks", "funds"],
+      "templates": ["flow_diagram"],
+      "preferred_layouts": ["fullscreen", "split_top_graphic"]
+    },
+    {
+      "concept_class": "order_flow",
+      "keywords": ["order flow", "order", "flow", "buying", "selling", "activity", "volume", "bid", "ask"],
+      "templates": ["order_flow_ladder", "breakout_volume"],
+      "preferred_layouts": ["fullscreen", "split_top_graphic"]
+    },
+    {
+      "concept_class": "key_levels",
+      "keywords": ["level", "levels", "liquidity", "zone", "support", "resistance", "breakout"],
+      "templates": ["liquidity_zone", "breakout_volume"],
+      "preferred_layouts": ["fullscreen", "pip_graphic"]
+    },
+    {
+      "concept_class": "study_charts",
+      "keywords": ["chart", "study", "analyze", "explore", "pattern", "behaviors", "concept", "concepts"],
+      "templates": ["scanner_line", "candles_draw"],
+      "preferred_layouts": ["split_top_graphic", "fullscreen"]
+    },
+    {
+      "concept_class": "heatmap_data",
+      "keywords": ["heatmap", "orderbook density", "liquidity heatmap", "depth map"],
+      "templates": ["heatmap_grid"],
+      "preferred_layouts": ["split_top_graphic", "fullscreen"]
+    },
+    {
+      "concept_class": "list_items",
+      "keywords": ["steps", "practical", "example", "checklist", "framework", "terms", "points"],
+      "templates": ["checklist_reveal", "kinetic_text_bg"],
+      "preferred_layouts": ["split_top_graphic", "pip_graphic"]
+    },
+    {
+      "concept_class": "protection_risk",
+      "keywords": ["risk", "protect", "shield", "safe", "guard", "edge"],
+      "templates": ["icon_pop"],
+      "preferred_layouts": ["pip_graphic", "split_top_graphic"]
+    },
+    {
+      "concept_class": "cta_action",
+      "keywords": ["click", "button", "choose", "join", "master", "class", "free", "abhi", "niche"],
+      "templates": ["kinetic_text_bg", "icon_pop", "checklist_reveal"],
+      "preferred_layouts": ["split_top_graphic", "fullscreen"]
+    }
+  ],
+  "speaker_variations": [
+    "punch_in",
+    "alternate_crop",
+    "split_top_graphic",
+    "kinetic_text_bg"
+  ]
+}

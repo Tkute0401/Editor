@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "daily_caps": {
+    "groq": 500,
+    "gemini": 250,
+    "openrouter": 40,
+    "cloudflare": 120
+  },
+  "roles": {
+    "stt": [
+      {
+        "provider": "groq",
+        "model": "whisper-large-v3"
+      },
+      {
+        "provider": "groq",
+        "model": "whisper-large-v3-turbo"
+      }
+    ],
+    "text_fast": [
+      {
+        "provider": "groq",
+        "model": "openai/gpt-oss-20b"
+      },
+      {
+        "provider": "cloudflare",
+        "model": "@cf/meta/llama-3.1-8b-instruct"
+      }
+    ],
+    "text_heavy": [
+      {
+        "provider": "groq",
+        "model": "openai/gpt-oss-120b"
+      },
+      {
+        "provider": "gemini",
+        "model": "gemini-3.8-flash"
+      },
+      {
+        "provider": "gemini",
+        "model": "gemini-3.5-flash-lite"
+      }
+    ],
+    "vision": [
+      {
+        "provider": "gemini",
+        "model": "gemini-3.8-flash"
+      },
+      {
+        "provider": "gemini",
+        "model": "gemini-3.5-flash"
+      },
+      {
+        "provider": "gemini",
+        "model": "gemini-3.5-flash-lite"
+      },
+      {
+        "provider": "gemini",
+        "model": "gemini-flash-latest"
+      },
+      {
+        "provider": "openrouter",
+        "model": "google/gemma-4-31b-it:free"
+      },
+      {
+        "provider": "openrouter",
+        "model": "nvidia/nemotron-3.5-super-vl:free"
+      },
+      {
+        "provider": "cloudflare",
+        "model": "@cf/meta/llama-3.2-11b-vision-instruct"
+      }
+    ],
+    "image_gen": [
+      {
+        "provider": "gemini",
+        "model": "gemini-3.1-flash-image"
+      },
+      {
+        "provider": "gemini",
+        "model": "gemini-3.1-flash-lite-image"
+      },
+      {
+        "provider": "gemini",
+        "model": "gemini-2.5-flash-image"
+      },
+      {
+        "provider": "cloudflare",
+        "model": "@cf/black-forest-labs/flux-1-schnell"
+      }
+    ]
+  }
+}

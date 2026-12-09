@@ -1,0 +1,38 @@
+{
+  "allow_login": false,
+  "allow_cookies": false,
+  "allow_proxies": false,
+  "allow_vpn": false,
+  "allow_custom_user_agent": false,
+  "allow_parallel_downloads": false,
+  "sequential_only": true,
+  "max_connection_attempts": 1,
+  "abort_on_status_codes": [401, 403, 429],
+  "loop_retry_on_rate_limit": false,
+  "analysis_sample": {
+    "max_posts_per_profile": 12,
+    "max_profiles_per_run": 1,
+    "cooldown_hours_per_handle": 24,
+    "keep_metadata_json": true,
+    "no_metadata_json": false,
+    "usage": "analysis_only"
+  },
+  "client_own": {
+    "requires_rights_file": true,
+    "rights_key": "rights_confirmed: true",
+    "use_fast_update": true,
+    "usage": "usable"
+  },
+  "third_party_usage": "analysis_only",
+  "block_patterns": [
+    "429",
+    "401",
+    "403",
+    "login",
+    "login_required",
+    "checkpoint",
+    "challenge_required",
+    "rate limit",
+    "please wait a few minutes"
+  ]
+}

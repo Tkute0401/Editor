@@ -1,0 +1,40 @@
+{
+  "version": "1.0",
+  "typography": {
+    "max_fonts": 2,
+    "headline_font": "Inter, Segoe UI, sans-serif",
+    "mono_font": "JetBrains Mono, Consolas, monospace",
+    "min_contrast_ratio": 4.5,
+    "headline_min_pct_height": 0.05,
+    "subtext_min_pct_height": 0.03
+  },
+  "palette": {
+    "accent_primary": "#F59E0B",
+    "accent_secondary": "#2563EB",
+    "neutral_dark": "#0F172A",
+    "neutral_light": "#F8FAFC",
+    "usage_rules": {
+      "accent_primary": "Key numbers, stats, and highlight pills",
+      "accent_secondary": "Chapter tags, secondary badges, and data borders",
+      "neutral_dark": "Card glass/slate backgrounds and dark-on-light text",
+      "neutral_light": "Primary headlines and light-on-dark subtext"
+    }
+  },
+  "motion": {
+    "enter_sec": 0.25,
+    "out_sec": 0.20,
+    "spring": { "damping": 14, "stiffness": 190 },
+    "max_animated_elements_per_card": 2,
+    "stagger_frames": 4
+  },
+  "safe_zones": {
+    "16:9": { "top_pct": 0.06, "bottom_pct": 0.10, "left_pct": 0.05, "right_pct": 0.14 },
+    "9:16": { "top_pct": 0.12, "bottom_pct": 0.22, "left_pct": 0.06, "right_pct": 0.16 }
+  },
+  "bans": [
+    "excessive_drop_shadow",
+    "emoji_spam",
+    "more_than_2_animated_elements",
+    "shaking_zoom_eval_frame"
+  ]
+}
