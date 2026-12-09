@@ -93,6 +93,15 @@ def validate_blueprint_effects(
         re.sub(r"[^\w]+", "", str(getattr(w, "word", "")).lower())
         for w in (remapped_words or [])
     }
+    if len(blueprint.effects) > 8:
+        errors.append(f"EFFECT_RESTRAINT_MAX_8: {len(blueprint.effects)} catalog effects exceeds 8-effect cap.")
+
+    grade_fx = {e.effect_name for e in blueprint.effects if e.effect_name in {"moody_grade", "golden_hour_slider"}}
+    if {"moody_grade", "golden_hour_slider"}.issubset(grade_fx):
+        errors.append("EFFECT_GRADE_CONFLICT: Use moody_grade OR golden_hour_slider, never both.")
+
+    counts: dict[str, int] = {}
+    pz_anchors: list[str] = []
     for eff in blueprint.effects:
         spec = get_catalog_effect(eff.effect_name)
         if spec is None:
@@ -100,6 +109,17 @@ def validate_blueprint_effects(
             continue
         if spec.get("status") == "not_practical":
             errors.append(f"CATALOG_EFFECT_NOT_PRACTICAL: '{eff.effect_name}' is marked NOT PRACTICAL ON THIS MACHINE.")
+        counts[eff.effect_name] = counts.get(eff.effect_name, 0) + 1
+        if eff.effect_name == "punch_zoom":
+            if counts[eff.effect_name] > 2:
+                errors.append("EFFECT_RESTRAINT_REPEAT: 'punch_zoom' allowed at most 2 times on stressed words.")
+            anc_k = re.sub(r"[^\w]+", "", (eff.anchor_word or "").lower())
+            if anc_k and anc_k in pz_anchors:
+                errors.append(f"EFFECT_RESTRAINT_REPEAT: duplicate punch_zoom on anchor '{eff.anchor_word}'.")
+            elif anc_k:
+                pz_anchors.append(anc_k)
+        elif counts[eff.effect_name] > 1:
+            errors.append(f"EFFECT_RESTRAINT_REPEAT: catalog effect '{eff.effect_name}' repeated (no repeats allowed).")
         if spec.get("anchor_type") == "word":
             if not (eff.anchor_word or "").strip():
                 errors.append(f"EFFECT_ANCHOR_MISSING: Word-anchored effect '{eff.effect_name}' requires anchor_word from transcript.")
@@ -110,20 +130,117 @@ def validate_blueprint_effects(
     return errors
 
 
+def validate_card_phrase_mappings(
+    blueprint: EditBlueprint,
+    brand_kit: BrandKitConfig,
+    remapped_words: list[Any] | None = None,
+    total_dur: float | None = None,
+) -> list[str]:
+    """
+    Phase 1(b): Validate motion cards align cleanly to spoken phrases via `brand_kit.card_phrase_mappings`:
+    - Each card starts within +/-0.30s of its anchored spoken word when `remapped_words` contains the anchor.
+    - Mapped card text matches its spoken phrase rule in `brand.json`.
+    - Spoken CTA ('click ... join') holds >=2.0s and ends >=0.30s before reel end.
+    """
+    if not remapped_words or not blueprint.motion_cards:
+        return []
+    errors: list[str] = []
+    dur_total = total_dur if total_dur is not None else sum((c.source_end - c.source_start) / max(0.01, c.speed) for c in blueprint.cuts)
+    norm_words = [
+        (re.sub(r"[^\w]+", "", str(getattr(w, "word", "")).lower()), float(getattr(w, "out_start", 0.0)), float(getattr(w, "out_end", 0.0)))
+        for w in remapped_words
+    ]
+    mappings = list(getattr(brand_kit, "card_phrase_mappings", []) or [])
+
+    def _find_phrase_time(phrase: str, approx_t: float | None = None) -> float | None:
+        toks = [re.sub(r"[^\w]+", "", p.lower()) for p in phrase.split() if re.sub(r"[^\w]+", "", p.lower())]
+        if not toks:
+            return None
+        hits: list[float] = []
+        for i in range(len(norm_words) - len(toks) + 1):
+            if [nw[0] for nw in norm_words[i : i + len(toks)]] == toks:
+                hits.append(norm_words[i][1])
+        if not hits:
+            return None
+        if approx_t is None:
+            return hits[0]
+        return min(hits, key=lambda t: abs(t - approx_t))
+
+    for mc in blueprint.motion_cards:
+        anc = (mc.anchor_phrase or "").strip()
+        if anc:
+            anch_t = _find_phrase_time(anc, mc.timeline_start)
+            if anch_t is not None and abs(mc.timeline_start - anch_t) > 0.305:
+                errors.append(
+                    f"CARD_ANCHOR_OFFSET: Card '{mc.headline}' starts at {mc.timeline_start:.2f}s vs anchor '{anc}' @{anch_t:.2f}s (> +/-0.30s)."
+                )
+        win_spoken = " ".join(
+            nw[0] for nw in norm_words if (mc.timeline_start - 0.6) <= nw[1] <= (mc.timeline_start + mc.duration + 0.6)
+        )
+        anc_low = anc.lower()
+        matched_mps = [
+            mp
+            for mp in mappings
+            if str(mp.get("anchor_contains") or "").strip()
+            and str(mp.get("anchor_contains")).strip().lower().split()[0] in anc_low.split()
+        ]
+        if not matched_mps:
+            matched_mps = [
+                mp
+                for mp in mappings
+                if str(mp.get("anchor_contains") or "").strip()
+                and str(mp.get("anchor_contains")).strip().lower() in win_spoken
+            ]
+        for mp in matched_mps:
+            pat = str(mp.get("anchor_contains") or "").strip().lower()
+            exp_hl = str(mp.get("headline") or "").strip()
+            role = str(mp.get("role") or "").strip().lower()
+            if not pat or not exp_hl:
+                continue
+            if exp_hl.lower() not in (mc.headline or "").lower():
+                errors.append(
+                    f"CARD_PHRASE_MISMATCH: Spoken phrase '{pat}' requires card headline '{exp_hl}' per brand.json mapping (got '{mc.headline}')."
+                )
+            if role == "cta":
+                if mc.duration < 2.0 - 1e-3:
+                    errors.append(
+                        f"CTA_DURATION_TOO_SHORT: CTA card '{mc.headline}' lasts {mc.duration:.2f}s (< 2.0s minimum)."
+                    )
+                if (mc.timeline_start + mc.duration) > (dur_total - 0.30 + 1e-3):
+                    errors.append(
+                        f"CTA_ENDS_TOO_LATE: CTA card '{mc.headline}' ends at {mc.timeline_start + mc.duration:.2f}s "
+                        f"(must end >=0.30s before {dur_total:.2f}s end)."
+                    )
+    # Also ensure spoken 'click ... join' CTA phrase has an anchored CTA card (>=2.0s, ends >=0.30s before end)
+    click_hits = [nw[1] for nw in norm_words if nw[0] == "click" and nw[1] >= dur_total * 0.5]
+    join_hits = [nw[1] for nw in norm_words if nw[0] == "join" and nw[1] >= dur_total * 0.5]
+    if click_hits and join_hits:
+        t_click = click_hits[0]
+        if not any(abs(mc.timeline_start - t_click) <= 0.305 and mc.duration >= 2.0 - 1e-3 for mc in blueprint.motion_cards):
+            errors.append(
+                f"CTA_ANCHOR_MISSING: Spoken CTA 'click ... join' @{t_click:.2f}s has no card starting within +/-0.30s and holding >=2.0s."
+            )
+    return errors
+
+
 def write_storyboard_md(
     project_dir: Path,
     blueprint: EditBlueprint,
     manifest: ProjectManifest,
     remapped_words: list[Any],
+    *,
+    repo_root: Path | None = None,
 ) -> Path:
     """Write `03_blueprint/storyboard.md` table BEFORE build and enforce storyboard.approved gate."""
+    fx_summary = ", ".join(f"{e.effect_name}@{e.timeline_at:.2f}s(anchor={e.anchor_word or '-'})" for e in blueprint.effects) or "none"
     lines = [
         f"# Storyboard — `{blueprint.project_slug}`",
         "",
         f"> Build stops until `03_blueprint/storyboard.approved` exists.",
+        f"> **Catalog Effects ({len(blueprint.effects)}/8 max)**: {fx_summary} | **Grade**: `{blueprint.unified_grade}` | **Cards**: `FREE MASTERCLASS`, `CLICK BELOW TO JOIN`",
         "",
-        "| # | time | what is said | what is on screen | which catalog effect or footage makes it | anchor word |",
-        "|---:|---|---|---|---|---|",
+        "| # | time | spoken line | on screen | catalog effect | anchor word | cost class |",
+        "|---:|---|---|---|---|---|---|",
     ]
     idx_map = manifest.by_id()
     cursor = 0.0
@@ -137,37 +254,62 @@ def write_storyboard_md(
         active_brolls = [
             b for b in blueprint.brolls if b.timeline_start < t_hi and (b.timeline_start + b.duration) > t_lo
         ]
-        active_fx = [
-            e for e in blueprint.effects if t_lo <= e.timeline_at <= t_hi
+        active_cards = [
+            m for m in blueprint.motion_cards if m.timeline_start < t_hi and (m.timeline_start + m.duration) > t_lo
         ]
-        on_screen = f"Speaker ({raw_name})"
+        active_pops = [
+            k for k in getattr(blueprint, "keyword_pops", []) if k.timeline_start < t_hi and (k.timeline_start + k.duration) > t_lo
+        ]
+        active_fx = [
+            e for e in blueprint.effects if t_lo - 0.15 <= e.timeline_at <= t_hi + 0.15
+        ]
+        on_screen_parts = [f"Speaker ({raw_name})"]
         if active_brolls:
-            on_screen += f" + B-roll {active_brolls[0].placement} ({active_brolls[0].clip_id})"
+            on_screen_parts.append(f"B-roll {active_brolls[0].placement} ({active_brolls[0].clip_id})")
+        if active_cards:
+            on_screen_parts.append(f"Card [{active_cards[0].headline}]")
+        if active_pops:
+            on_screen_parts.append(f"Kinetic [{active_pops[0].small_line} / {active_pops[0].accent_line}]")
+        on_screen = " + ".join(on_screen_parts)
+
         fx_maker = active_fx[0].effect_name if active_fx else (cut.transition_preset or "cut")
+        spec = get_catalog_effect(fx_maker) if active_fx else None
+        cost_cls = str((spec or {}).get("cost_class") or ("cheap" if not active_cards else "medium"))
         anc = (
             active_fx[0].anchor_word
             if active_fx and active_fx[0].anchor_word
-            else (said.split()[0] if said != "(visual beat)" else "")
+            else (
+                active_cards[0].anchor_phrase
+                if active_cards and active_cards[0].anchor_phrase
+                else (active_pops[0].anchor_phrase if active_pops and active_pops[0].anchor_phrase else (said.split()[0] if said != "(visual beat)" else ""))
+            )
         )
         lines.append(
-            f"| {idx} | {t_lo:.2f}s–{t_hi:.2f}s | {said.replace('|', '/')} | {on_screen.replace('|', '/')} | `{fx_maker}` | `{anc}` |"
+            f"| {idx} | {t_lo:.2f}s–{t_hi:.2f}s | {said.replace('|', '/')} | {on_screen.replace('|', '/')} | `{fx_maker}` | `{anc}` | `{cost_cls}` |"
         )
         cursor = t_hi
 
+    content = "\n".join(lines) + "\n"
     out_md = project_dir / "03_blueprint" / "storyboard.md"
-    atomic_write_text(out_md, "\n".join(lines) + "\n", encoding="utf-8")
+    atomic_write_text(out_md, content, encoding="utf-8")
+    if repo_root is not None:
+        atomic_write_text(repo_root / "03_blueprint" / "storyboard.md", content, encoding="utf-8")
     return out_md
 
 
-def check_storyboard_gate(project_dir: Path) -> None:
+def check_storyboard_gate(project_dir: Path, repo_root: Path | None = None) -> None:
     """Block build when storyboard.approved has not been confirmed after storyboard.md."""
     sb_md = project_dir / "03_blueprint" / "storyboard.md"
     sb_ok = project_dir / "03_blueprint" / "storyboard.approved"
-    if not sb_md.is_file():
+    root_md = (repo_root / "03_blueprint" / "storyboard.md") if repo_root is not None else None
+    root_ok = (repo_root / "03_blueprint" / "storyboard.approved") if repo_root is not None else None
+    has_md = sb_md.is_file() or bool(root_md and root_md.is_file())
+    has_ok = sb_ok.is_file() or bool(root_ok and root_ok.is_file())
+    if not has_md:
         raise ValueError(
             "STORYBOARD_GATE_BLOCKED: Missing 03_blueprint/storyboard.md. Generate storyboard first and wait for 03_blueprint/storyboard.approved."
         )
-    if not sb_ok.is_file():
+    if not has_ok:
         raise ValueError(
             "STORYBOARD_GATE_BLOCKED: 03_blueprint/storyboard.approved not found. Review 03_blueprint/storyboard.md and create storyboard.approved to proceed."
         )

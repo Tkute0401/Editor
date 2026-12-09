@@ -729,8 +729,11 @@ def transcribe_project_speech(
     if not targets:
         return []
 
-    lang = (language or "auto").strip() or "auto"
-    prompt = build_hinglish_prompt(project_dir) if lang.lower() in {"hi", "hinglish"} else ""
+    lang = (language or "").strip() or None
+    if lang and lang.lower() == "auto":
+        lang = None
+    hinglish_prompt = build_hinglish_prompt(project_dir)
+    prompt = hinglish_prompt if (lang in {"hi", "ur"}) else ""
     scratch_flac = project_dir / "temp" / "whisper_flac"
 
     all_segments: list[TranscriptSegment] = []
@@ -755,6 +758,12 @@ def transcribe_project_speech(
                 groq_ok = False
                 break
             raw_data = res["data"]
+            det_lang = str(raw_data.get("language") or "").strip().lower()
+            if lang is None and det_lang in {"hi", "hindi", "ur", "urdu"} and not prompt:
+                # Auto-detected Hindi/Hinglish speech -> re-transcribe cleanly with Roman-Hinglish vocabulary prompt
+                res_hi = call_role("stt", prompt=hinglish_prompt, audio_path=chunk_path, language="hi", cfg=cfg)
+                if res_hi.get("ok") and isinstance(res_hi.get("data"), dict):
+                    raw_data = res_hi["data"]
             raw_groq_records.append(
                 {
                     "clip_id": item.clip_id,

@@ -403,7 +403,8 @@ def resolve_timeline_layout_at(t_out: float, blueprint: EditBlueprint | None) ->
     if blueprint is None:
         return "full-frame"
     for br in reversed(blueprint.brolls):
-        if br.timeline_start <= t_out <= (br.timeline_start + br.duration):
+        br_end = max(br.timeline_start, br.timeline_start + br.duration - 1e-4)
+        if br.timeline_start <= t_out < br_end:
             eff = br.usage_mode if br.usage_mode != "auto" else br.placement
             if eff in {"fullscreen", "parallax_25d", "screen_zoom", "framed_landscape"}:
                 return "fullscreen"
@@ -426,7 +427,8 @@ def active_graphic_content_rects_at(
         return rects
     is_port = out_h > out_w
     for br in blueprint.brolls:
-        if br.timeline_start <= t_out <= (br.timeline_start + br.duration):
+        br_end = max(br.timeline_start, br.timeline_start + br.duration - 1e-4)
+        if br.timeline_start <= t_out < br_end:
             eff = br.usage_mode if br.usage_mode != "auto" else br.placement
             if eff in {"split_top_graphic", "split_top"}:
                 half_h = (out_h * 46 // 100) // 2 * 2
@@ -450,7 +452,8 @@ def active_graphic_content_rects_at(
                     mx = float(out_w) * 0.5
                     rects.append((mx - pip_w * 0.5 - 6.0, ty - 6.0, mx + pip_w * 0.5 + 6.0, ty + pip_h + 12.0))
     for mc in blueprint.motion_cards:
-        if mc.timeline_start <= t_out <= (mc.timeline_start + mc.duration):
+        mc_end = max(mc.timeline_start, mc.timeline_start + mc.duration - 1e-4)
+        if mc.timeline_start <= t_out < mc_end:
             yb = float(int(out_h * 0.11))
             box_h = 118.0 if mc.subtext else 86.0
             rects.append((64.0, yb - 4.0, float(out_w - 64), yb + box_h + 10.0))
@@ -472,7 +475,8 @@ def _active_keyword_pop_reserved_rects_at(
     rects: list[tuple[float, float, float, float]] = []
     min_safe_top = int(round(out_h * 0.06))
     for kp in pops:
-        if kp.timeline_start <= t_out <= (kp.timeline_start + kp.duration):
+        kp_end = max(kp.timeline_start, kp.timeline_start + kp.duration - 1e-4)
+        if kp.timeline_start <= t_out < kp_end:
             yt = max(min_safe_top, int(round(out_h * min(0.18, float(kp.y_pct)))))
             box = estimate_keyword_pop_bbox(kp.small_line, kp.accent_line, cx, float(yt), small_sz, large_sz, out_w)
             rects.append((box[0] - 8.0, box[1] - 8.0, box[2] + 8.0, box[3] + 8.0))
@@ -830,6 +834,110 @@ def ensure_clip_mic_boxes(
                 pass
 
 
+def _cut_at_timeline_t(
+    t_out: float,
+    blueprint: EditBlueprint,
+    cut_overlaps: list[float] | None = None,
+) -> tuple[EditCut | None, float]:
+    cursor = 0.0
+    for c_idx, c in enumerate(blueprint.cuts):
+        dur = (c.source_end - c.source_start) / max(0.01, c.speed)
+        ov = cut_overlaps[c_idx] if cut_overlaps and c_idx < len(cut_overlaps) else 0.0
+        end_c = cursor + dur
+        if t_out <= end_c + 1e-4 or c_idx == len(blueprint.cuts) - 1:
+            return c, max(0.0, t_out - cursor)
+        cursor += max(0.05, dur - ov)
+    return None, 0.0
+
+
+def _split_window_bounds_at(t_out: float, blueprint: EditBlueprint) -> tuple[float, float]:
+    for b in blueprint.brolls:
+        eff = b.usage_mode if b.usage_mode != "auto" else b.placement
+        if eff in {"split_top_graphic", "split_top"} and (b.timeline_start - 1e-4) <= t_out <= (b.timeline_start + b.duration + 1e-4):
+            return float(b.timeline_start), float(b.timeline_start + b.duration)
+    return float(t_out), float(t_out)
+
+
+def compute_split_bot_y(
+    t_start: float,
+    t_end: float,
+    blueprint: EditBlueprint | None,
+    manifest: ProjectManifest | None,
+    face_tracks_by_clip: dict[str, dict[str, Any]] | None,
+    out_w: int,
+    out_h: int,
+    *,
+    cut_overlaps: list[float] | None = None,
+    fallback_face_cy: float = 0.40,
+) -> int:
+    """
+    Compute speaker bottom-panel crop `bot_y` for `split_top_graphic` over `[t_start, t_end]`
+    using tracked YuNet face boxes so head + hair stay strictly below the divider bar + caption lane.
+    """
+    half_h = (out_h * 46 // 100) // 2 * 2
+    bot_h = out_h - half_h
+    default_y = min(out_h - bot_h, max(0, int(round(fallback_face_cy * out_h - bot_h * 0.36))))
+    default_y = (default_y // 2) * 2
+    if blueprint is None or not face_tracks_by_clip:
+        return default_y
+
+    idx_items = manifest.by_id() if manifest is not None else {}
+    head_tops: list[float] = []
+    cap_head_tops: list[float] = []
+    chin_bots: list[float] = []
+    ideals: list[float] = []
+    t = t_start
+    while t <= t_end + 1e-4:
+        tt = min(t, t_end)
+        chosen_cut, cut_local_t = _cut_at_timeline_t(tt, blueprint, cut_overlaps)
+        if chosen_cut is not None:
+            track = face_tracks_by_clip.get(chosen_cut.clip_id)
+            if isinstance(track, dict) and track.get("samples"):
+                t_src = chosen_cut.source_start + cut_local_t * chosen_cut.speed
+                box = sample_raw_face_at(track, t_src).get("box")
+                if box is not None:
+                    src_w = float(track.get("width") or out_w)
+                    src_h = float(track.get("height") or out_h)
+                    scale = max(out_w / src_w, out_h / src_h)
+                    scaled_h = src_h * scale
+                    raw_item = idx_items.get(chosen_cut.clip_id)
+                    fcy = float(raw_item.face_center_y) if (raw_item and raw_item.face_center_y) else fallback_face_cy
+                    if chosen_cut.crop_mode == "face_focus":
+                        crop_y = min(scaled_h - out_h, max(0.0, fcy * scaled_h - out_h * 0.35))
+                    else:
+                        crop_y = (scaled_h - out_h) * 0.5
+                    fy = float(box[1]) * scale - crop_y
+                    fh = float(box[3]) * scale
+                    if chosen_cut.zoom_punch in {"punch_in", "smooth_push", "pull_back"}:
+                        cy_box = fy + fh * 0.5
+                        fh_z = fh * 1.15
+                        fy_z = (cy_box - out_h * 0.5) * 1.15 + out_h * 0.5 - fh_z * 0.5
+                        fy = min(fy, fy_z)
+                        fh = max(fy + fh, fy_z + fh_z) - fy
+                    head_tops.append(fy - max(42.0, fh * 0.28))
+                    # Extra headroom so split_below_divider caption (~112px) clears 36px-expanded face box cleanly (>=60px)
+                    cap_head_tops.append(fy - (0.08 * fh + 36.0 + 164.0))
+                    chin_bots.append(fy + fh + max(24.0, fh * 0.22))
+                    ideals.append((fy + fh * 0.42) - bot_h * 0.36)
+        t += 0.1
+
+    if not head_tops:
+        return default_y
+    min_head = min(head_tops)
+    min_cap_head = min(cap_head_tops)
+    max_chin = max(chin_bots)
+    bot_y = int(round(sum(ideals) / len(ideals)))
+    hi_allowed = int(math.floor(min_head))
+    lo_allowed = int(math.ceil(max_chin - bot_h))
+    if lo_allowed <= hi_allowed:
+        target_hi = max(lo_allowed, int(math.floor(min_cap_head)))
+        bot_y = max(lo_allowed, min(target_hi, hi_allowed, bot_y))
+    else:
+        bot_y = hi_allowed
+    bot_y = min(out_h - bot_h, max(0, bot_y))
+    return (bot_y // 2) * 2
+
+
 def resolve_timeline_mic_box_at(
     t_out: float,
     blueprint: EditBlueprint | None,
@@ -899,8 +1007,18 @@ def resolve_timeline_mic_box_at(
         y2 = max(y2, ny_c + mh_z * 0.5)
     if layout == "split_top_graphic":
         half_h = (out_h * 46 // 100) // 2 * 2
-        bot_h = out_h - half_h
-        bot_y = min(out_h - bot_h, max(0, int(round(face_cy * out_h - bot_h * 0.36))))
+        sp_s, sp_e = _split_window_bounds_at(t_out, blueprint)
+        bot_y = compute_split_bot_y(
+            sp_s,
+            sp_e,
+            blueprint,
+            manifest,
+            face_tracks_by_clip,
+            out_w,
+            out_h,
+            cut_overlaps=cut_overlaps,
+            fallback_face_cy=face_cy,
+        )
         y1 = float(half_h) + (y1 - float(bot_y))
         y2 = float(half_h) + (y2 - float(bot_y))
     return expand_protected_mic_box(x1, y1, x2, y2, out_w, out_h, margin_px=margin_px)
@@ -989,8 +1107,18 @@ def resolve_timeline_protected_face_at(
 
     if layout == "split_top_graphic":
         half_h = (out_h * 46 // 100) // 2 * 2
-        bot_h = out_h - half_h
-        bot_y = min(out_h - bot_h, max(0, int(round(face_cy * out_h - bot_h * 0.36))))
+        sp_s, sp_e = _split_window_bounds_at(t_out, blueprint)
+        bot_y = compute_split_bot_y(
+            sp_s,
+            sp_e,
+            blueprint,
+            manifest,
+            face_tracks_by_clip,
+            out_w,
+            out_h,
+            cut_overlaps=cut_overlaps,
+            fallback_face_cy=face_cy,
+        )
         fy = float(half_h) + (fy - float(bot_y))
 
     prot = expand_protected_face_box(fx, fy, fw, fh, out_w, out_h, margin_px=margin_px)
@@ -1028,9 +1156,12 @@ def _candidate_lanes_for_layout(
             ("broll_lower_third", y_low),
         ]
     if layout == "split_top_graphic":
-        split_max_y = float(out_h - 190) if is_port else float(out_h - int(round(out_h * 0.06)))
+        # Phase 1(c): Always prefer below-divider lane when clear of face; face-to-mic lane is ONLY for full-frame shots;
+        # never push split captions down into Reels UI area (y > reel_y_max = 1560).
+        split_max_y = reel_y_max
         cands: list[tuple[str, float]] = [
             ("split_below_divider", round(half_h + 24.0, 1)),
+            ("split_below_divider_tight", round(half_h + 12.0, 1)),
         ]
         if content_rects:
             chart_contents_in_panel = [r[3] for r in content_rects if r[3] < half_h - 4.0]
@@ -1038,12 +1169,6 @@ def _candidate_lanes_for_layout(
                 c_bot = max(chart_contents_in_panel)
                 if (half_h - c_bot) >= (box_h + 48.0):
                     cands.append(("split_strip_above_divider", round(c_bot + 24.0, 1)))
-        if mic_prot_box is not None:
-            my1, my2 = float(mic_prot_box[1]), float(mic_prot_box[3])
-            if (my1 - py2) >= (box_h + 24.0):
-                cands.append(("split_between_face_mic", round(py2 + max(12.0, (my1 - py2 - box_h) * 0.5), 1)))
-            if (my2 + 12.0 + box_h) <= split_max_y:
-                cands.append(("split_below_mic", round(my2 + 12.0, 1)))
         if (py2 + 36.0 + box_h) <= split_max_y:
             cands.append(("split_below_face", round(py2 + 36.0, 1)))
         elif (py2 + 24.0 + box_h) <= split_max_y:
@@ -1110,13 +1235,19 @@ def _union_face_boxes_over_span(
     if blueprint is None or not face_tracks_by_clip:
         return resolve_timeline_layout_at(0.5 * (t_start + t_end), blueprint), [], False
 
+    from collections import Counter
+
     boxes: list[tuple[float, float, float, float]] = []
     layouts_seen: list[str] = []
     had_missing = False
-    t = t_start
-    while t <= t_end + 1e-4:
+    span = max(0.0, t_end - t_start)
+    pad = min(0.04, span * 0.2)
+    sample_start = t_start + pad
+    sample_end = t_end - pad
+    t = sample_start
+    while t <= sample_end + 1e-4:
         res = resolve_timeline_protected_face_at(
-            min(t, t_end),
+            min(t, sample_end),
             blueprint,
             manifest,
             face_tracks_by_clip,
@@ -1134,12 +1265,10 @@ def _union_face_boxes_over_span(
                 if last_known_prot is not None:
                     boxes.append(last_known_prot)
         t += 0.1
-    if "split_top_graphic" in layouts_seen:
-        dom = "split_top_graphic"
-    elif layouts_seen and all(l == "fullscreen" for l in layouts_seen):
-        dom = "fullscreen"
+    if layouts_seen:
+        dom = Counter(layouts_seen).most_common(1)[0][0]
     else:
-        dom = layouts_seen[len(layouts_seen) // 2] if layouts_seen else "full-frame"
+        dom = "full-frame"
     return dom, boxes, had_missing
 
 
@@ -1308,9 +1437,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     def _collect_protected_content_over_span(rs: float, re_t: float) -> list[tuple[float, float, float, float]]:
         rects: list[tuple[float, float, float, float]] = []
-        t = rs
-        while t <= re_t + 1e-4:
-            tt = min(t, re_t)
+        pad = min(0.04, max(0.0, re_t - rs) * 0.2)
+        s0, s1 = rs + pad, re_t - pad
+        t = s0
+        while t <= s1 + 1e-4:
+            tt = min(t, s1)
             rects.extend(active_graphic_content_rects_at(tt, blueprint, width, height))
             rects.extend(
                 _active_keyword_pop_reserved_rects_at(tt, blueprint, keyword_pops, cx, kp_small_sz, kp_large_sz, width, height)
@@ -1334,9 +1465,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if blueprint is None:
             return {"full-frame"}
         seen: set[str] = set()
-        t = rs
-        while t <= re_t + 1e-4:
-            seen.add(resolve_timeline_layout_at(min(t, re_t), blueprint))
+        pad = min(0.04, max(0.0, re_t - rs) * 0.2)
+        s0, s1 = rs + pad, re_t - pad
+        t = s0
+        while t <= s1 + 1e-4:
+            seen.add(resolve_timeline_layout_at(min(t, s1), blueprint))
             t += 0.1
         return seen
 
@@ -1366,7 +1499,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         cands = _candidate_lanes_for_layout(dom_l, u_p, c_rects, bh_m, width, height, mic_prot_box=u_m)
         if "fullscreen" in _span_layouts(rs, re_t) and dom_l != "fullscreen":
             cands.extend(_candidate_lanes_for_layout("fullscreen", u_p, c_rects, bh_m, width, height, mic_prot_box=u_m))
-        split_y_lim = float(height - 190) if (dom_l == "split_top_graphic" and height > width) else reel_y_max
+        split_y_lim = reel_y_max
         for _ln, ly in cands:
             cb = estimate_caption_bbox(ptext, cx, ly, font_size, outline_px, safe_x0, safe_x1)
             fc = 999.0 if not f_boxes else min(box_edge_clearance(cb, fb) for fb in f_boxes)
@@ -1505,6 +1638,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             allow_prev = (
                 (p_lname != "full_above_head" or dom_layout == "full-frame")
                 and not (dom_layout == "split_top_graphic" and p_lname.startswith("full_"))
+                and not (dom_layout != "split_top_graphic" and p_lname.startswith("split_"))
                 and not (dom_layout == "fullscreen" and not p_lname.startswith("broll_"))
                 and not (dom_layout != "fullscreen" and p_lname.startswith("broll_"))
             )
@@ -1521,19 +1655,28 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             return eff_y, f_clr, c_clr, m_clr, cbox
 
         # Evaluate previous lane first for <= 1 change per 2.0s unless forced by face/content/mic intersection or Reels bottom band
-        eff_y_max = float(height - 190) if (dom_layout == "split_top_graphic" and height > width) else reel_y_max
+        eff_y_max = reel_y_max
         # Force re-pick if current mic clearance is below 6px buffer (handles zoom/compression jitter safely)
         if prev_lane is not None:
             p_lname, p_ly = prev_lane[1], prev_lane[2]
-            if any(c[0] == p_lname for c in cands):
+            if any(c[0] == p_lname for c in cands) and not (dom_layout == "split_top_graphic" and not p_lname.startswith("split_below_divider")):
                 eff_y, pf, pc, pm, pbox = _eval_cand(p_lname, p_ly)
                 if pf >= 36.0 and pc >= 24.0 and pm >= 8.0 and pbox[3] <= reel_y_max and (p_layout == dom_layout or (rs - last_lane_change_t) < 2.0):
                     return dom_layout, p_lname, eff_y, pf, pc, pm, pbox
 
         best_choice: tuple[str, float, float, float, float, tuple[float, float, float, float]] | None = None
-        for req_face_clr in (36.0, 24.0):
-            # Prefer lanes inside strict IG Reels ceiling (reel_y_max <= 1560) before split-panel chin fallback (<= 1730)
-            for lim_y in ((reel_y_max, eff_y_max) if eff_y_max > reel_y_max else (reel_y_max,)):
+        if dom_layout == "split_top_graphic":
+            # Prefer split_below_divider whenever it satisfies >=24px face clearance before considering lower lanes
+            for lname, ly_top in cands:
+                if not lname.startswith("split_below_divider"):
+                    continue
+                eff_y, f_clr, c_clr, m_clr, cbox = _eval_cand(lname, ly_top)
+                if f_clr >= 24.0 and c_clr >= 24.0 and m_clr >= 8.0 and cbox[3] <= reel_y_max:
+                    if prev_lane is not None and prev_lane[1] != lname:
+                        last_lane_change_t = rs
+                    return dom_layout, lname, eff_y, f_clr, c_clr, m_clr, cbox
+        for lim_y in ((reel_y_max, eff_y_max) if eff_y_max > reel_y_max else (reel_y_max,)):
+            for req_face_clr in (36.0, 24.0):
                 for lname, ly_top in cands:
                     eff_y, f_clr, c_clr, m_clr, cbox = _eval_cand(lname, ly_top)
                     if f_clr >= req_face_clr and c_clr >= 24.0 and m_clr >= 8.0 and cbox[3] <= lim_y:

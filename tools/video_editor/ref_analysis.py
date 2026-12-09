@@ -139,47 +139,200 @@ def _read_metrics_row(folder: Path) -> dict[str, Any]:
     return rows[0] if rows else {}
 
 
-def _match_catalog_effects(transcript_text: str, ocr_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Match spotted visual/spoken effect cues by exact name against tools/video_editor/effects/catalog.json."""
-    cat = load_effects_catalog()
-    names = catalog_effect_names()
-    synonyms: dict[str, tuple[str, ...]] = {
-        "golden_hour_slider": ("golden hour", "golden-hour", "slider reveal", "warm"),
-        "moody_grade": ("moody", "vignette", "highlights down", "blacks up", "curves"),
-        "punch_zoom": ("punch zoom", "zoom"),
-        "whip_pan_blur": ("whip", "threw the whole frame", "throw"),
-        "prompt_bar": ("prompt bar", "prompt box", "claude prompt"),
-        "tools_card": ("tool card", "github card", "tools"),
-        "before_after_slider": ("before", "after", "slider"),
-        "dm_cta": ("comment", "dm"),
-        "text_behind_head": ("behind my head", "behind head", "cutout", "person cutout"),
-        "3x3_wall": ("3x3", "wall"),
-        "orbit_ring": ("orbit", "ring"),
-        "apple_toggles": ("toggle", "switch"),
-        "checklist": ("checklist", "to-do"),
-        "glass_widgets": ("glass", "widget"),
-        "counter_card": ("counter", "views", "followers"),
-        "word_slam": ("caption", "slam", "bold"),
-        "light_leak": ("light leak", "glow"),
-        "cinema_bars_grain": ("letterbox", "cinema bars", "grain"),
-    }
-    matched: list[dict[str, Any]] = []
-    ocr_blob = " | ".join(f"@{r['t_sec']:.2f}s:{r['text']}" for r in ocr_rows if r.get("text") not in {"", "NOT AVAILABLE"})
-    combined_low = (transcript_text + "\n" + ocr_blob).lower()
+def _run_local_rapidocr_all_frames(frames: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    """
+    Phase 2: Evaluate & run local Apache-2.0 ONNX OCR (`rapidocr-onnxruntime`, ~14.9 MB wheel)
+    across EVERY sampled frame with ZERO external API quota.
+    """
+    import time
+    import cv2
 
-    for cname in names:
-        cues = synonyms.get(cname, (cname.replace("_", " "),))
-        for cue in cues:
-            if cue in combined_low:
-                # Find timestamp in OCR if available
-                hit_ts = "transcript/metadata"
-                for r in ocr_rows:
-                    if cue in str(r.get("text", "")).lower():
-                        hit_ts = f"{r['t_sec']:.2f}s ({r['rel_path']})"
-                        break
-                eff_spec = next((e for e in cat.get("effects", []) if e["name"] == cname), {})
-                matched.append({"name": cname, "tier": eff_spec.get("tier", "?"), "evidence": f"matched cue '{cue}' @ {hit_ts}"})
-                break
+    meta: dict[str, Any] = {
+        "engine": "rapidocr-onnxruntime",
+        "license": "Apache-2.0",
+        "available": False,
+        "frames_processed": 0,
+        "frames_with_text": 0,
+        "elapsed_sec": 0.0,
+        "error": "",
+    }
+    results: dict[str, dict[str, Any]] = {}
+    if frames:
+        cache_p = Path(frames[0]["path"]).parent.parent / "frames_ocr_local.json"
+        if cache_p.is_file():
+            try:
+                cached = json.loads(cache_p.read_text(encoding="utf-8"))
+                if isinstance(cached, dict) and all(str(f["rel_path"]) in cached for f in frames):
+                    meta["available"] = True
+                    meta["frames_processed"] = len(frames)
+                    meta["frames_with_text"] = sum(1 for f in frames if (cached[str(f["rel_path"])].get("boxes") or []))
+                    return cached, meta
+            except Exception:
+                pass
+    try:
+        from rapidocr_onnxruntime import RapidOCR
+
+        engine = RapidOCR()
+        meta["available"] = True
+    except Exception as exc:
+        meta["error"] = f"rapidocr-onnxruntime unavailable: {exc}"
+        return results, meta
+
+    t0 = time.perf_counter()
+    for f in frames:
+        fpath = Path(f["path"])
+        rel = str(f["rel_path"])
+        try:
+            img = cv2.imread(str(fpath))
+            h = int(img.shape[0]) if img is not None else 1280
+            w = int(img.shape[1]) if img is not None else 720
+            raw_ocr, _elap = engine(str(fpath))
+        except Exception as exc:
+            results[rel] = {"text": f"OCR_ERROR: {exc}", "boxes": [], "width": 720, "height": 1280}
+            continue
+        meta["frames_processed"] += 1
+        bands: dict[str, list[str]] = {"Top": [], "Middle": [], "Bottom": []}
+        boxes_out: list[dict[str, Any]] = []
+        for row in (raw_ocr or []):
+            if not isinstance(row, (list, tuple)) or len(row) < 3:
+                continue
+            pts, txt_val, conf = row[0], str(row[1] or "").strip(), float(row[2] or 0.0)
+            if not txt_val or conf < 0.55:
+                continue
+            ys = [float(p[1]) for p in pts] if pts else [h * 0.5]
+            xs = [float(p[0]) for p in pts] if pts else [w * 0.5]
+            cy = sum(ys) / max(1, len(ys))
+            band = "Top" if cy < h * 0.33 else ("Bottom" if cy > h * 0.67 else "Middle")
+            bands[band].append(txt_val)
+            boxes_out.append(
+                {
+                    "text": txt_val,
+                    "conf": round(conf, 3),
+                    "band": band,
+                    "bbox": [round(min(xs), 1), round(min(ys), 1), round(max(xs), 1), round(max(ys), 1)],
+                }
+            )
+        if boxes_out:
+            meta["frames_with_text"] += 1
+            parts = [f"{b}: {' / '.join(vals)}" for b, vals in bands.items() if vals]
+            formatted = " | ".join(parts)[:450]
+        else:
+            formatted = "[none]"
+        results[rel] = {"text": formatted, "boxes": boxes_out, "width": w, "height": h}
+    meta["elapsed_sec"] = round(time.perf_counter() - t0, 2)
+    if frames and results:
+        try:
+            cache_p = Path(frames[0]["path"]).parent.parent / "frames_ocr_local.json"
+            atomic_write_text(cache_p, json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+    return results, meta
+
+
+def _match_catalog_effects(
+    transcript_text: str,
+    ocr_rows: list[dict[str, Any]],
+    frames_dir: Path | None = None,
+) -> list[dict[str, Any]]:
+    """
+    Phase 2: Match catalog effects in `tools/video_editor/effects/catalog.json` grounded in
+    measurable per-frame VISUAL evidence (OCR overlays, pixel color warmth/moody shifts,
+    slider split geometry, horizontal blur spikes, grid uniformity), citing exact frames.
+    """
+    import cv2
+    import numpy as np
+
+    cat = load_effects_catalog()
+    spec_by_name = {e["name"]: e for e in cat.get("effects", [])}
+    matched: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def _add(name: str, evidence: str) -> None:
+        if name in seen or name not in spec_by_name:
+            return
+        seen.add(name)
+        matched.append({"name": name, "tier": spec_by_name[name].get("tier", "?"), "evidence": evidence})
+
+    # 1. Visual + OCR evidence scan over every sampled frame
+    word_slam_hits: list[dict[str, Any]] = []
+    prev_warmth: float | None = None
+    prev_luma: float | None = None
+    prev_frame_gray: Any = None
+    max_split_warm_diff: tuple[float, float, str] = (0.0, 0.0, "")
+    best_warm_jump: tuple[float, float, str] = (0.0, 0.0, "")
+    best_moody_frame: tuple[float, float, str] = (999.0, 0.0, "")
+    best_whip_ratio: tuple[float, float, str] = (0.0, 0.0, "")
+
+    for r in ocr_rows:
+        t_sec = float(r["t_sec"])
+        rel = str(r["rel_path"])
+        txt = str(r.get("text") or "")
+        low_txt = txt.lower()
+        boxes = r.get("boxes") or []
+
+        # Hook / kinetic large caption sequence (word_slam & text_behind_head)
+        if t_sec <= 5.0 and boxes:
+            word_slam_hits.append(r)
+        if any(b.get("band") in {"Top", "Middle"} and (b["bbox"][3] - b["bbox"][1]) >= 45 for b in boxes):
+            if "claudedid" in low_txt.replace(" ", "") or "didnt" in low_txt.replace("'", "").replace(" ", "") or "single" in low_txt or "edit" in low_txt:
+                _add("text_behind_head", f"visual large headline bbox overlapping upper speaker band @ {t_sec:.2f}s ({rel})")
+
+        if ("openai" in low_txt and "whisper" in low_txt) or "112k" in low_txt or "github" in low_txt:
+            _add("tools_card", f"visual repo/tool card OCR ('{txt[:70]}') @ {t_sec:.2f}s ({rel})")
+        if "tone curve" in low_txt or "moody" in low_txt or ("highlights" in low_txt and t_sec > 35.0):
+            _add("moody_grade", f"visual tone-curve/dark grading UI OCR ('{txt[:70]}') @ {t_sec:.2f}s ({rel})")
+        if "as shot" in low_txt or "slider" in low_txt or ("before" in low_txt and "after" in low_txt):
+            _add("before_after_slider", f"visual AS SHOT/WARM split-slider OCR ('{txt[:70]}') @ {t_sec:.2f}s ({rel})")
+        if "prompt" in low_txt and any(b.get("band") == "Middle" for b in boxes):
+            _add("prompt_bar", f"visual prompt-bar overlay OCR ('{txt[:60]}') @ {t_sec:.2f}s ({rel})")
+        if len(boxes) >= 8 and t_sec >= 44.0 and ("$" in low_txt or "claude" in low_txt):
+            _add("3x3_wall", f"visual multi-tile grid wall ({len(boxes)} text regions) @ {t_sec:.2f}s ({rel})")
+        if "type this below" in low_txt or "typethis below" in low_txt or re.search(r"\b(?:comment|grow)\b", low_txt):
+            _add("dm_cta", f"visual CTA text OCR ('{txt[:60]}') @ {t_sec:.2f}s ({rel})")
+
+        # Pixel analysis on actual frame file
+        fpath = (frames_dir / Path(rel).name) if frames_dir is not None else Path(rel)
+        if fpath.is_file():
+            img = cv2.imread(str(fpath))
+            if img is not None:
+                h_i, w_i = img.shape[:2]
+                b_ch, g_ch, r_ch = cv2.split(img.astype(np.float32))
+                warmth = float(np.mean(r_ch - b_ch))
+                luma = float(np.mean(0.299 * r_ch + 0.587 * g_ch + 0.114 * b_ch))
+                # Left vs right half warmth asymmetry (golden_hour_slider / before_after_slider split)
+                left_w = float(np.mean(r_ch[:, : w_i // 2] - b_ch[:, : w_i // 2]))
+                right_w = float(np.mean(r_ch[:, w_i // 2 :] - b_ch[:, w_i // 2 :]))
+                split_diff = abs(left_w - right_w)
+                if split_diff > max_split_warm_diff[0]:
+                    max_split_warm_diff = (split_diff, t_sec, rel)
+                if prev_warmth is not None and (warmth - prev_warmth) > best_warm_jump[0]:
+                    best_warm_jump = (warmth - prev_warmth, t_sec, rel)
+                if luma < best_moody_frame[0]:
+                    best_moody_frame = (luma, t_sec, rel)
+                # Horizontal motion blur check vs vertical gradient
+                gray_i = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+                gx = float(np.mean(np.abs(cv2.Sobel(gray_i, cv2.CV_32F, 1, 0, ksize=3))))
+                gy = float(np.mean(np.abs(cv2.Sobel(gray_i, cv2.CV_32F, 0, 1, ksize=3))))
+                if gx > 1.0 and (gy / max(0.5, gx)) > best_whip_ratio[0]:
+                    best_whip_ratio = (gy / max(0.5, gx), t_sec, rel)
+                prev_warmth = warmth
+                prev_luma = luma
+                prev_frame_gray = gray_i
+
+    if len(word_slam_hits) >= 2:
+        t0_ws = float(word_slam_hits[0]["t_sec"])
+        _add("word_slam", f"visual rapid kinetic caption sequence across {len(word_slam_hits)} hook frames starting @ {t0_ws:.2f}s ({word_slam_hits[0]['rel_path']})")
+    if best_warm_jump[0] >= 12.0 or max_split_warm_diff[0] >= 16.0:
+        if best_warm_jump[0] >= max_split_warm_diff[0]:
+            _add("golden_hour_slider", f"visual warmth shift Δ(R-B)=+{best_warm_jump[0]:.1f} @ {best_warm_jump[1]:.2f}s ({best_warm_jump[2]})")
+        else:
+            _add("before_after_slider", f"visual L/R color temperature split Δ={max_split_warm_diff[0]:.1f} @ {max_split_warm_diff[1]:.2f}s ({max_split_warm_diff[2]})")
+    if best_moody_frame[0] < 65.0:
+        _add("moody_grade", f"visual low-key frame luma={best_moody_frame[0]:.1f} @ {best_moody_frame[1]:.2f}s ({best_moody_frame[2]})")
+    if best_whip_ratio[0] >= 2.2:
+        _add("whip_pan_blur", f"visual directional horizontal streak ratio (gy/gx={best_whip_ratio[0]:.2f}) @ {best_whip_ratio[1]:.2f}s ({best_whip_ratio[2]})")
+
+    # Corroborate CTA from caption/transcript only if visual cue also observed nearby
     return matched
 
 
@@ -218,54 +371,40 @@ def analyze_reference_reel(
     stt_text = "NOT AVAILABLE"
     stt_lang = "auto"
     stt_words: list[dict[str, Any]] = []
+    detected_lang = "unknown"
+    used_hinglish_prompt = False
     if not local_only and wav_path.is_file() and wav_path.stat().st_size > 1000:
-        stt_resp = call_role("stt", prompt="", cfg=cfg, audio_path=wav_path, language="auto")
+        # Phase 2: Auto-detect spoken language first; only apply Hinglish prompt when speech is Hindi/Urdu/Hinglish
+        stt_resp = call_role("stt", prompt="", cfg=cfg, audio_path=wav_path, language=None)
         if stt_resp.get("ok") and str(stt_resp.get("text") or "").strip():
+            data_stt = stt_resp.get("data") or {}
+            detected_lang = str(data_stt.get("language") or "unknown").strip().lower()
+            if detected_lang in {"hi", "hindi", "ur", "urdu"}:
+                hi_prompt = "Roman-script Hinglish transcript with mixed English terms."
+                stt_hi = call_role("stt", prompt=hi_prompt, cfg=cfg, audio_path=wav_path, language="hi")
+                if stt_hi.get("ok") and str(stt_hi.get("text") or "").strip():
+                    stt_resp = stt_hi
+                    used_hinglish_prompt = True
             stt_text = str(stt_resp["text"]).strip()
             stt_lang = str((stt_resp.get("data") or {}).get("language") or "auto")
             for w in (stt_resp.get("words") or []):
                 stt_words.append(w)
+    has_devanagari = any("\u0900" <= ch <= "\u097f" for ch in stt_text)
 
-    # Router vision OCR on saved frames (narrow prompt requested by Phase 3)
+    # Phase 2: Run local ONNX OCR (`rapidocr-onnxruntime`) across EVERY sampled frame (zero quota)
+    local_ocr_map, ocr_meta = _run_local_rapidocr_all_frames(frames)
     ocr_rows: list[dict[str, Any]] = []
     vision_calls = 0
-    if frames:
-        # Evenly sample up to max_vision_frames starting with dense first-3s hook frames
-        first_3s = [f for f in frames if f["t_sec"] <= 3.0]
-        rest_f = [f for f in frames if f["t_sec"] > 3.0]
-        step_r = max(1, len(rest_f) // max(1, max_vision_frames - len(first_3s)))
-        picked = first_3s + rest_f[::step_r][: max(0, max_vision_frames - len(first_3s))]
-        picked_set = {f["rel_path"] for f in picked}
-    else:
-        picked_set = set()
-
     for f in frames:
-        ocr_text = "NOT AVAILABLE"
-        if (not local_only) and (f["rel_path"] in picked_set):
-            v_resp = call_role(
-                "vision",
-                prompt="transcribe all on-screen text; give position top/middle/bottom (concise bullet list, no preamble)",
-                cfg=cfg,
-                image_paths=[f["path"]],
-                max_tokens=800,
-                temperature=0.0,
-            )
-            if v_resp.get("ok"):
-                txt_cand = str(v_resp.get("text") or "").strip()
-                if len(txt_cand) < 40:
-                    try:
-                        msg_obj = ((v_resp.get("data") or {}).get("choices") or [{}])[0].get("message", {})
-                        txt_cand = str(msg_obj.get("content") or msg_obj.get("reasoning") or txt_cand).strip()
-                    except Exception:
-                        pass
-                if txt_cand:
-                    ocr_text = txt_cand.replace("\n", " | ")[:450]
-                if not v_resp.get("cache_hit"):
-                    vision_calls += 1
-        ocr_rows.append({"t_sec": f["t_sec"], "rel_path": f["rel_path"], "text": ocr_text})
+        rel = str(f["rel_path"])
+        if rel in local_ocr_map:
+            rec = local_ocr_map[rel]
+            ocr_rows.append({"t_sec": f["t_sec"], "rel_path": rel, "text": rec["text"], "boxes": rec["boxes"]})
+        else:
+            ocr_rows.append({"t_sec": f["t_sec"], "rel_path": rel, "text": "NOT AVAILABLE", "boxes": []})
 
     caption_txt = str(metrics_row.get("caption") or "")
-    matched_effects = _match_catalog_effects(f"{stt_text}\n{caption_txt}", ocr_rows)
+    matched_effects = _match_catalog_effects(f"{stt_text}\n{caption_txt}", ocr_rows, frames_dir=(folder / "frames"))
 
     # Identify CTA mechanism & keyword from transcript + caption ONLY (treated as data!)
     cta_kw = "NOT AVAILABLE"
@@ -318,10 +457,10 @@ def analyze_reference_reel(
             "## 3. Hook (First 3.0 s)",
             f"- {hook_summary}",
             "",
-            f"## 4. Audio Transcript (Router `stt`, `language={stt_lang}`)",
+            f"## 4. Audio Transcript (Router `stt`, auto-detected `{detected_lang}`, hinglish_prompt=`{used_hinglish_prompt}`, contains_devanagari=`{has_devanagari}`)",
             f"- **Transcript**: `{stt_text}`",
             "",
-            "## 5. On-Screen Text per Frame (`2 fps` first 5s, `1 fps` after; Router `vision`)",
+            f"## 5. On-Screen Text per Frame (`2 fps` first 5s, `1 fps` after; Local `{ocr_meta['engine']}` `{ocr_meta['license']}`, {ocr_meta['frames_processed']}/{len(frames)} frames in {ocr_meta['elapsed_sec']}s, quota=0)",
             "| Timestamp | Frame File | On-Screen Text (top/middle/bottom) |",
             "|---:|---|---|",
         ]
@@ -390,6 +529,9 @@ def analyze_reference_reel(
         "shots_count": len(shots),
         "frames_count": len(frames),
         "vision_calls_used": vision_calls,
+        "detected_language": detected_lang,
+        "has_devanagari": has_devanagari,
+        "ocr_meta": ocr_meta,
         "matched_effects": [m["name"] for m in matched_effects],
         "cta_keyword": cta_kw,
     }

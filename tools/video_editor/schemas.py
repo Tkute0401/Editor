@@ -137,8 +137,16 @@ class BrandKitConfig(BaseModel):
     platform_safe_zone: PlatformSafeZone = Field(default_factory=PlatformSafeZone)
     cta_style: Literal["comment_keyword", "link_in_bio", "dm_keyword", "click_below", "none"] = "none"
     cta_keyword: str = ""
+    draft_watermark: bool = False
+    draft_watermark_text: str = "DRAFT - UNCLEARED ASSETS"
     client_slug: str = ""
     is_trading_client: bool = False
+    card_phrase_mappings: list[dict[str, str]] = Field(
+        default_factory=lambda: [
+            {"anchor_contains": "free educational masterclass", "headline": "FREE MASTERCLASS", "subtext": "Live Chart Framework", "role": "mid"},
+            {"anchor_contains": "click", "headline": "CLICK BELOW TO JOIN", "subtext": "Free Educational Masterclass", "role": "cta"},
+        ]
+    )
     watermark_zones: list[str] = Field(default_factory=list)
     # Backwards-compatibility aliases with graphics_broll.py Supply Pass
     accent_color: str | None = Field(None, pattern=r"^#[0-9A-Fa-f]{6}$")
@@ -366,7 +374,7 @@ class EffectChoice(BaseModel):
     effect_name: str = Field(..., min_length=1, max_length=80)
     anchor_word: str = ""
     timeline_at: float = Field(0.0, ge=0.0)
-    duration: float = Field(1.0, gt=0.05, le=20.0)
+    duration: float = Field(1.0, gt=0.05, le=120.0)
     rationale: str = ""
     parameters: dict[str, Any] = Field(default_factory=dict)
 
@@ -385,6 +393,8 @@ class EditBlueprint(BaseModel):
     effects: list[EffectChoice] = Field(default_factory=list)
     cta_style: Literal["comment_keyword", "link_in_bio", "dm_keyword", "click_below", "none"] = "none"
     cta_keyword: str = ""
+    draft_watermark: bool = False
+    draft_watermark_text: str = "DRAFT - UNCLEARED ASSETS"
     sfx: list[SfxTrigger] = Field(default_factory=list)
     music_track: str | None = "ambient_bed"
     music_duck_db: float = Field(-18.0, ge=-36.0, le=-6.0)

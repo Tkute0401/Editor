@@ -424,12 +424,14 @@ def validate_creative_gates(
     }
     from .workflow_gates import (
         validate_blueprint_effects,
+        validate_card_phrase_mappings,
         validate_cta_ending,
         validate_platform_safe_zone,
         validate_real_numbers_and_trading_claims,
     )
 
     errors.extend(validate_blueprint_effects(blueprint, words if words else None))
+    errors.extend(validate_card_phrase_mappings(blueprint, bk, words if words else None, total_dur=total_dur))
     errors.extend(validate_real_numbers_and_trading_claims(project_dir, blueprint, bk))
     sz_res = validate_platform_safe_zone(blueprint, bk)
     errors.extend(sz_res["errors"])
@@ -1512,12 +1514,11 @@ def snap_layout_changes_to_phrases(
         p_end = ph[-1].out_end
         if idx_p + 1 < len(base_phrases):
             nxt_s = base_phrases[idx_p + 1][0].out_start
-            # Place boundary cleanly at p_end + small pause cushion (or p_end) before next phrase
-            gap = nxt_s - p_end
-            b_e = p_end + min(0.05, max(0.0, gap * 0.4))
+            # End strictly at p_end (<= next phrase start) so layout transitions never bleed 20ms into the next phrase
+            b_e = min(p_end, nxt_s)
             phrase_end_cands.append((round(b_e, 3), 0.0))
         else:
-            phrase_end_cands.append((round(p_end + 0.02, 3), 0.0))
+            phrase_end_cands.append((round(p_end, 3), 0.0))
 
     word_split_starts: list[tuple[float, float]] = []
     word_split_ends: list[tuple[float, float]] = []

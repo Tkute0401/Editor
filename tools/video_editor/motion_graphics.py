@@ -255,8 +255,11 @@ def render_pillow_motion_cards(
     cfg: EditorConfig,
     *,
     cards_subdir: str = "cards",
+    card_indices: list[int] | None = None,
 ) -> dict[int, Path]:
     """Render true multi-element spring & staggered VP9 alpha WebM overlays for every MotionOverlay card."""
+    import json
+
     ff = cfg.ffmpeg_bin
     if not blueprint.motion_cards or not ff:
         return {}
@@ -266,9 +269,30 @@ def render_pillow_motion_cards(
     out_map: dict[int, Path] = {}
     w, h, fps = blueprint.width, blueprint.height, blueprint.fps
 
-    for idx, card in enumerate(blueprint.motion_cards):
+    for seq_i, card in enumerate(blueprint.motion_cards):
+        idx = card_indices[seq_i] if (card_indices is not None and seq_i < len(card_indices)) else seq_i
         out_webm = cards_dir / f"card_{idx:03d}.webm"
         tmp_webm = out_webm.with_name(f"{out_webm.stem}.tmp.webm")
+        props_file = cards_dir / f"props_{idx:03d}.json"
+        props_payload = json.dumps(
+            {
+                "renderer": "pillow",
+                "template": card.template,
+                "headline": card.headline,
+                "subtext": card.subtext,
+                "accentColor": card.accent_color,
+                "width": w,
+                "height": h,
+                "durationInFrames": max(14, int(round(card.duration * fps))),
+                "fps": fps,
+                "yAnchor": card.y_anchor,
+                "badgeText": card.badge_text,
+            }
+        )
+        if out_webm.exists() and props_file.exists() and props_file.read_text(encoding="utf-8") == props_payload:
+            out_map[idx] = out_webm
+            continue
+        props_file.write_text(props_payload, encoding="utf-8")
         n_frames = max(14, int(round(card.duration * fps)))
         rgb = _hex_to_rgb(card.accent_color)
         r, g, b = rgb

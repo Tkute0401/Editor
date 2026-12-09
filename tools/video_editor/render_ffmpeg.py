@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
+import socket
 from pathlib import Path
 
 from .captions import (
     autofill_anchors_from_transcript,
     check_blueprint_sync_warnings,
+    compute_split_bot_y,
     format_timeline_words,
     generate_ass_subtitles,
     generate_srt_subtitles,
@@ -572,6 +575,7 @@ def normalize_selected_subclips(
                 src_rel,
             ]
 
+        norm_b_dur = max(broll.duration, math.ceil(broll.duration * blueprint.fps) / max(1, blueprint.fps))
         cmd = [
             str(ff),
             "-y",
@@ -582,7 +586,7 @@ def normalize_selected_subclips(
             "-vf",
             v_filter,
             "-t",
-            f"{broll.duration:.3f}",
+            f"{norm_b_dur:.3f}",
             "-c:v",
             "libx264",
             "-preset",
@@ -711,6 +715,10 @@ def render_remotion_cards(
         except Exception:
             browser_arg = []
 
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as _sock:
+            _sock.bind(("127.0.0.1", 0))
+            _rem_port = int(_sock.getsockname()[1])
+
         cmd = [
             str(cli_bin),
             "render",
@@ -721,13 +729,18 @@ def render_remotion_cards(
             "--codec=vp9",
             "--image-format=png",
             "--pixel-format=yuva420p",
-            "--concurrency=2",
+            "--concurrency=1",
+            f"--port={_rem_port}",
             "--muted",
             *browser_arg,
         ]
         res = run_subprocess(cmd, cwd=REMOTION_DIR, timeout_sec=180, cfg=cfg)
         if res.returncode != 0 or not tmp_webm.exists():
             tmp_webm.unlink(missing_ok=True)
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as _sock2:
+                _sock2.bind(("127.0.0.1", 0))
+                _rem_port2 = int(_sock2.getsockname()[1])
+            cmd = [a if not a.startswith("--port=") else f"--port={_rem_port2}" for a in cmd]
             res = run_subprocess(cmd, cwd=REMOTION_DIR, timeout_sec=180, cfg=cfg)
         if res.returncode == 0 and tmp_webm.exists():
             os.replace(tmp_webm, out_webm)
@@ -738,9 +751,15 @@ def render_remotion_cards(
                 from .motion_graphics import render_pillow_motion_cards
 
                 single_bp = blueprint.model_copy(update={"motion_cards": [card]})
-                pil_map = render_pillow_motion_cards(single_bp, project_dir, cfg)
-                if 0 in pil_map and pil_map[0].exists():
-                    out_map[idx] = pil_map[0]
+                pil_map = render_pillow_motion_cards(
+                    single_bp,
+                    project_dir,
+                    cfg,
+                    cards_subdir=cards_subdir,
+                    card_indices=[idx],
+                )
+                if idx in pil_map and pil_map[idx].exists():
+                    out_map[idx] = pil_map[idx]
             except Exception:
                 pass
     return out_map
@@ -1186,7 +1205,17 @@ def render_final_mp4(
             half_h = (blueprint.height * 46 // 100) // 2 * 2
             bot_h = blueprint.height - half_h
             fcy = face_cy if face_cy is not None else 0.40
-            bot_y = min(blueprint.height - bot_h, max(0, int(round(fcy * blueprint.height - bot_h * 0.36))))
+            bot_y = compute_split_bot_y(
+                broll.timeline_start,
+                end_t,
+                render_bp,
+                manifest,
+                face_tracks_by_clip if any_tracked_faces else None,
+                blueprint.width,
+                blueprint.height,
+                cut_overlaps=net_overlaps,
+                fallback_face_cy=fcy,
+            )
             div_col = brand_kit.accent or "#84CC16"
             filter_steps.append(f"{v_label}split=2[vsp_{b_idx}][vsb_{b_idx}]")
             filter_steps.append(f"[vsb_{b_idx}]crop={blueprint.width}:{bot_h}:0:{bot_y}[vbc_{b_idx}]")
@@ -1197,6 +1226,7 @@ def render_final_mp4(
             filter_steps.append(
                 f"[{next_idx}:v]scale={blueprint.width}:{half_h}:force_original_aspect_ratio=increase,"
                 f"crop={blueprint.width}:{half_h}:x='(iw-ow)/2':y='min(max(0,round(ih*0.16)),ih-oh)',"
+                f"tpad=stop_mode=clone:stop_duration=0.35,trim=duration={broll.duration + 0.05:.3f},"
                 f"drawbox=x=0:y={half_h - 6}:w={blueprint.width}:h=6:color={div_col}@0.95:t=fill,"
                 f"setpts=PTS-STARTPTS+{broll.timeline_start:.3f}/TB{shifted}"
             )
@@ -1385,26 +1415,35 @@ def render_final_mp4(
         )
         v_label = out_fw
 
+    _ac_hex = (brand_kit.accent or "#84CC16").lstrip("#")
+    _ac_r, _ac_g, _ac_b = (int(_ac_hex[0:2], 16) / 255.0, int(_ac_hex[2:4], 16) / 255.0, int(_ac_hex[4:6], 16) / 255.0)
+    _glow_r = round(0.65 * 1.0 + 0.35 * _ac_r, 3)
+    _glow_g = round(0.65 * 0.96 + 0.35 * _ac_g, 3)
+    _glow_b = round(0.65 * 0.84 + 0.35 * _ac_b, 3)
     for gb_idx, t_cut in enumerate(glow_burst_times[:6]):
-        # True screen-blend blurred optical bloom <=0.20s centered on cut (no curves clipping, no posterized halos)
+        # Phase 1(a): Process screen-blend bloom strictly inside rgb24 using warm-white + brand accent tint (zero YUV magenta wash)
         g_s = round(max(0.0, t_cut - 0.10), 3)
         g_e = round(g_s + 0.20, 3)
         d_in = round(max(0.02, t_cut - g_s), 3)
         d_out = round(max(0.02, g_e - t_cut), 3)
         vb_lbl = f"[vgbase{gb_idx}]"
+        vb_rgb = f"[vgbrgb{gb_idx}]"
         vg_lbl = f"[vgglow{gb_idx}]"
         vp_lbl = f"[vgbloom{gb_idx}]"
+        vm_rgb = f"[vgmix{gb_idx}]"
         out_gb = f"[vgb{gb_idx}]"
         filter_steps.append(f"{v_label}split=2{vb_lbl}{vg_lbl}")
+        filter_steps.append(f"{vb_lbl}format=rgb24{vb_rgb}")
         filter_steps.append(
-            f"{vg_lbl}gblur=sigma=28,colorchannelmixer=rr=0.88:gg=0.95:bb=0.72,"
+            f"{vg_lbl}format=rgb24,gblur=sigma=24,colorchannelmixer=rr={_glow_r:.3f}:gg={_glow_g:.3f}:bb={_glow_b:.3f},"
             f"fade=t=in:st={g_s:.3f}:d={d_in:.3f}:color=black,"
             f"fade=t=out:st={t_cut:.3f}:d={d_out:.3f}:color=black{vp_lbl}"
         )
         filter_steps.append(
-            f"{vb_lbl}{vp_lbl}blend=all_mode=screen:all_opacity=0.42:"
-            f"enable='between(t,{g_s:.3f},{g_e:.3f})'{out_gb}"
+            f"{vb_rgb}{vp_lbl}blend=all_mode=screen:all_opacity=0.38:"
+            f"enable='between(t,{g_s:.3f},{g_e:.3f})'{vm_rgb}"
         )
+        filter_steps.append(f"{vm_rgb}format=yuv420p{out_gb}")
         v_label = out_gb
 
     if blueprint.use_grain_overlay and "film_grain_subtle" in default_assets and default_assets["film_grain_subtle"].exists():
@@ -1529,6 +1568,17 @@ def render_final_mp4(
             f"drawtext=fontfile=temp/fonts/default_bold.ttf:text='{disc_txt}':fontcolor=#F8FAFC:fontsize={disc_fs}:x=(w-text_w)/2:y={disc_y}{out_disc}"
         )
         v_label = out_disc
+
+    # Phase 3 Draft Burn-In: small non-deliverable corner label whenever draft_watermark or uncleared assets allowed
+    if (getattr(blueprint, "draft_watermark", False) or allow_unknown_license) and (not client_delivery):
+        d_txt = _escape_drawtext(str(getattr(blueprint, "draft_watermark_text", "") or "DRAFT - UNCLEARED ASSETS"))
+        d_fs = 20 if blueprint.height > blueprint.width else 16
+        out_dw = "[vdraftwm]"
+        filter_steps.append(
+            f"{v_label}drawbox=x=24:y=24:w=360:h={d_fs + 16}:color=0x7F1D1D@0.85:t=fill,"
+            f"drawtext=fontfile=temp/fonts/default_bold.ttf:text='{d_txt}':fontcolor=#FEF2F2:fontsize={d_fs}:x=36:y=32{out_dw}"
+        )
+        v_label = out_dw
 
     # Audio mixing: Speech [0:a] + Studio/Organic SFX delays (with cooldown & tone shaping) + Ambient + Music + -14 LUFS
     music_src = resolve_music_path(blueprint.music_track, project_dir, cfg, allow_unknown_license=allow_unknown_license)
@@ -1690,6 +1740,26 @@ def render_final_mp4(
     metrics["transition_xfade_map"] = preset_xfade_log
     risk_audit = audit_used_assets_for_risk(render_bp, manifest, project_dir, cfg, write_report=True)
     metrics["license_ledger"] = str(ledger_path)
+    # Record any universal_resources asset used in this render into 05_research/UNIVERSAL_RESOURCES_PROVENANCE.md
+    if allow_unknown_license and not client_delivery:
+        from .universal_resources import record_universal_resources_provenance
+
+        used_ur: list[dict[str, str]] = []
+        for tr_ov in render_bp.transition_overlays:
+            p_tr = resolve_overlay_path(tr_ov.overlay_ref, project_dir, cfg, allow_unknown_license=True)
+            if p_tr and "universal_resources" in str(p_tr).lower():
+                used_ur.append({"ref": tr_ov.overlay_ref, "path": str(p_tr)})
+        for sx_it in render_bp.sfx:
+            p_sx = resolve_sfx_path(sx_it.sfx_name, project_dir, cfg, allow_unknown_license=True)
+            if p_sx and "universal_resources" in str(p_sx).lower():
+                used_ur.append({"ref": sx_it.sfx_name, "path": str(p_sx)})
+        if render_bp.music_track:
+            p_mu = resolve_music_path(render_bp.music_track, project_dir, cfg, allow_unknown_license=True)
+            if p_mu and "universal_resources" in str(p_mu).lower():
+                used_ur.append({"ref": render_bp.music_track, "path": str(p_mu)})
+        prov_written = record_universal_resources_provenance(render_bp.project_slug, used_ur, cfg)
+        if prov_written:
+            metrics["universal_resources_provenance"] = str(prov_written)
     for rw in risk_audit["warnings"]:
         print(f"[WARN] {rw}")
     metrics["asset_risk_warnings"] = risk_audit["warnings"]
@@ -1757,7 +1827,17 @@ def render_final_mp4(
                 short_sheet_out=project_dir / "05_research" / "caption_short_events_sheet.jpg",
             )
             metrics["caption_fragmentation_audit"] = frag_audit
-        from .review import check_transition_ghosting
+        from .review import check_glow_burst_halo, check_layout_switch_face_framing, check_transition_ghosting
+
+        gb_audit = check_glow_burst_halo(out_mp4, render_bp, cut_overlaps=cut_overlaps, accent_hex=brand_kit.accent)
+        metrics["glow_burst_halo_audit"] = gb_audit
+        if enforce_creative_gates and int(gb_audit.get("failing_count") or 0) > 0:
+            raise ValueError(f"RENDER_BLOCKED: GLOW_BURST_HUE_OR_HALO: {gb_audit.get('samples')}")
+
+        lsf_audit = check_layout_switch_face_framing(out_mp4, render_bp, cfg)
+        metrics["layout_switch_framing_audit"] = lsf_audit
+        if enforce_creative_gates and int(lsf_audit.get("failing_count") or 0) > 0:
+            raise ValueError(f"RENDER_BLOCKED: LAYOUT_SWITCH_FACE_CLIPPED: {lsf_audit.get('failures')}")
 
         ghost_audit = check_transition_ghosting(
             out_mp4,
