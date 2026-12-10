@@ -2,15 +2,28 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 from pathlib import Path
 from typing import Any
 
-from .captions import RemappedWord, autofill_anchors_from_transcript, check_blueprint_sync_warnings, format_timeline_words, time_remap
+from .captions import RemappedWord, autofill_anchors_from_transcript, check_blueprint_sync_warnings, find_phrase_time, format_timeline_words, time_remap
 from .config import TOOLS_DIR, EditorConfig, atomic_write_text
 from .global_library import resolve_music_path, scan_global_library
-from .schemas import BrandKitConfig, EditBlueprint, EditCut, MusicKeyframe, ProjectManifest, SfxTrigger, TranscriptSegment, WordTimestamp, load_brand_kit
+from .schemas import BrandKitConfig, BrollOverlay, EditBlueprint, EditCut, MotionOverlay, MusicKeyframe, ProjectManifest, SfxTrigger, TranscriptSegment, WordTimestamp, load_brand_kit
+
+
+def _call_with_target_format(fn: Any, *args: Any, target_format: str, **kwargs: Any) -> Any:
+    try:
+        sig = inspect.signature(fn)
+        if "target_format" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        ):
+            kwargs["target_format"] = target_format
+    except Exception:
+        pass
+    return fn(*args, **kwargs)
 
 _LEADING_FILLERS = frozenset({"so", "and", "uh", "um", "uhh", "umm", "basically", "actually", "literally"})
 _STOPWORDS = frozenset(
@@ -116,7 +129,7 @@ def _trim_clause_fillers_and_false_starts(clauses: list[list[WordTimestamp]]) ->
             false_start_signal = (len(overlap) >= 2) or (
                 len(overlap) >= 1 and (cur_had_filler or cur[-1].word.endswith(","))
             )
-            if (false_start_signal and len(cur) <= 7 and len(nxt) >= len(cur)) or cur_txt.startswith("literally every"):
+            if false_start_signal and len(cur) <= 7 and len(nxt) >= len(cur):
                 notes.append(f"Dropped redundant false start/repeat: '{' '.join(w.word for w in cur)}'")
                 dropped = True
         if not dropped:
@@ -211,29 +224,7 @@ def write_reference_targets(
             }
         )
     else:
-        # Check cached reference_motion from sibling workspace project (e.g. codehub-reel-v5) cleanly
         ref_bench = benchmark_references(project_dir, manifest)
-        if cfg is not None:
-            sib = cfg.projects_root / "codehub-reel-v5" / "02_index" / "motion_profile.json"
-            if sib.is_file():
-                try:
-                    mp = json.loads(sib.read_text(encoding="utf-8"))
-                    ref_m = mp.get("reference_motion") or {}
-                    cut_vals = [float(v.get("avg_cut_interval_sec") or 0.0) for v in ref_m.values() if float(v.get("avg_cut_interval_sec") or 0.0) > 0.2]
-                    tr_counts: dict[str, int] = {}
-                    for v in ref_m.values():
-                        for sh in (v.get("shots") or [])[1:]:
-                            t_in = str(sh.get("transition_in") or "cut")
-                            tr_counts[t_in] = tr_counts.get(t_in, 0) + 1
-                    if cut_vals:
-                        avg_s = round(sum(cut_vals) / len(cut_vals), 2)
-                        tot_t = max(1, sum(tr_counts.values()))
-                        targets["source"] = f"01_input/reference_empty -> reference_motion_fallback:codehub-reel-v5 ({len(cut_vals)} clips)"
-                        targets["avg_shot_len_sec"] = avg_s
-                        targets["max_visual_hold_sec"] = round(min(5.0 if is_shorts else 10.0, max(3.0, avg_s * 1.3)), 2)
-                        targets["transition_mix"] = {k: round(v / tot_t, 3) for k, v in sorted(tr_counts.items())}
-                except Exception:
-                    pass
         if targets["source"] == "target_look_default" and ref_bench.get("source") != "format_default":
             targets["source"] = str(ref_bench["source"])
             targets["avg_shot_len_sec"] = float(ref_bench["avg_shot_len_sec"])
@@ -372,14 +363,18 @@ def validate_creative_gates(
     if speaker_visible_pct < 40.0:
         errors.append(f"LOW_SPEAKER_VISIBILITY: {speaker_visible_pct:.1f}% < 40.0% minimum.")
 
-    # 3. Reel visual change cadence (every 3-5s max)
+    # 3. Visual change cadence guardrail (Shorts: 3-5s max; Long-form YT/Podcast/Faceless: 8-12s max)
     events = sorted(set(round(t, 2) for t in visual_events if 0.0 <= t <= total_dur + 0.01))
-    max_hold_limit = float(targets.get("max_visual_hold_sec") or 5.0)
     if is_shorts:
-        max_hold_limit = min(5.0, max(3.0, max_hold_limit))
+        max_hold_limit = min(5.0, max(3.0, float(targets.get("max_visual_hold_sec") or 5.0)))
+    else:
+        max_hold_limit = min(12.0, max(8.0, float(targets.get("max_visual_hold_sec") or 10.0)))
     max_gap = max((events[i + 1] - events[i] for i in range(len(events) - 1)), default=0.0)
-    if is_shorts and max_gap > max_hold_limit + 0.05:
-        errors.append(f"VISUAL_HOLD_TOO_LONG: {max_gap:.2f}s without visual change (reel max {max_hold_limit:.1f}s).")
+    if max_gap > max_hold_limit + 0.05:
+        errors.append(
+            f"VISUAL_HOLD_TOO_LONG: {max_gap:.2f}s without visual change "
+            f"({'reel' if is_shorts else 'long-form'} max {max_hold_limit:.1f}s)."
+        )
 
     # 4. Hook check within 1.0s: MUST have motion AND text unless creative_rationale explains static opener
     first_cut = blueprint.cuts[0]
@@ -467,11 +462,6 @@ def scaffold_draft_blueprint(
     write `02_index/timeline_words.txt`, and save `03_blueprint/edit_blueprint.draft.json`.
     """
     raw_items = [it for it in manifest.items if it.category == "raw" and it.media_kind == "video"]
-    if manifest.target_format in {"format_3_podcast", "format_4_faceless"}:
-        raise ValueError(
-            f"PHASE_B_UNIMPLEMENTED: '{manifest.target_format}' is reserved for Phase B and is not yet supported. "
-            "Use format_1_shorts or format_2_longform."
-        )
     if not raw_items:
         raise RuntimeError("Cannot scaffold blueprint: no raw video found in manifest.")
     main_raw = raw_items[0]
@@ -541,6 +531,8 @@ def scaffold_draft_blueprint(
 
         zoom_cycle = ("smooth_push", "punch_in", "handheld_drift", "punch_in")
         for idx, (st, en) in enumerate(windows):
+            prev_en = windows[idx - 1][1] if idx > 0 else st
+            is_topic_shift = idx > 0 and (st - prev_en) >= 1.8
             cuts.append(
                 EditCut(
                     clip_id=main_raw.clip_id,
@@ -549,7 +541,8 @@ def scaffold_draft_blueprint(
                     speed=1.0,
                     crop_mode="face_focus",
                     zoom_punch=zoom_cycle[idx % len(zoom_cycle)],
-                    transition_in=("whip" if idx in {4, 6} else "cut"),
+                    transition_in="cut",
+                    is_topic_change=is_topic_shift,
                     cam_grade=grade,  # type: ignore[arg-type]
                 )
             )
@@ -579,9 +572,9 @@ def scaffold_draft_blueprint(
             cand_bed = "tech_pulse_bed"
         elif st_intent == "storytelling_case_study" or (0.0 < st_bpm < 95.0):
             cand_bed = "cinematic_tension_bed"
-        if cand_bed and resolve_music_path(cand_bed, project_dir, cfg) is not None:
+        if cand_bed and _call_with_target_format(resolve_music_path, cand_bed, project_dir, cfg, target_format=manifest.target_format) is not None:
             music_track = cand_bed
-    if resolve_music_path(music_track, project_dir, cfg) is None:
+    if _call_with_target_format(resolve_music_path, music_track, project_dir, cfg, target_format=manifest.target_format) is None:
         music_track = "ambient_bed"
 
     keyframes = [
@@ -590,6 +583,20 @@ def scaffold_draft_blueprint(
         MusicKeyframe(timeline_at=round(max(0.5, total_dur - 4.0), 2), volume_db=-14.0),
     ]
 
+    def _pick_anchor_near(t_target: float) -> str | None:
+        if not remapped:
+            return None
+        cands = [
+            w
+            for w in remapped
+            if abs(w.out_start - t_target) <= 2.5 and len(re.sub(r"[^a-zA-Z0-9]+", "", w.word)) >= 3
+        ]
+        if not cands:
+            cands = [w for w in remapped if len(re.sub(r"[^a-zA-Z0-9]+", "", w.word)) >= 1] or remapped
+        safe_cands = [w for w in cands if w.out_start <= t_target + 0.75]
+        best = min(safe_cands if safe_cands else cands, key=lambda w: abs(w.out_start - t_target))
+        return re.sub(r"[^a-zA-Z0-9'-]+", "", best.word) or best.word
+
     # Restrained real transition SFX spaced >= 3.0s apart on cut boundaries
     sfx_list: list[SfxTrigger] = []
     sfx_cycle = ("swish", "whoosh", "whip_rl")
@@ -597,11 +604,13 @@ def scaffold_draft_blueprint(
     last_sfx_t = -99.0
     for idx, c in enumerate(cuts):
         if idx > 0 and (cursor - last_sfx_t) >= 3.2:
+            t_sfx = round(max(0.0, cursor - 0.12), 3)
             sfx_list.append(
                 SfxTrigger(
                     sfx_name=sfx_cycle[len(sfx_list) % len(sfx_cycle)],
-                    timeline_at=round(max(0.0, cursor - 0.12), 3),
+                    timeline_at=t_sfx,
                     volume_db=-13.0,
+                    anchor_phrase=_pick_anchor_near(t_sfx),
                 )
             )
             last_sfx_t = cursor
@@ -609,21 +618,29 @@ def scaffold_draft_blueprint(
 
     has_burned = any(it.has_burned_captions for it in raw_items)
     bk_cfg = load_brand_kit(project_dir)
+    is_shorts = manifest.target_format == "format_1_shorts"
+    if has_burned:
+        cap_style = "clean_minimal"
+    elif manifest.target_format in {"format_2_youtube", "format_3_podcast"}:
+        cap_style = "selective_emphasis"
+    else:
+        cap_style = "hormozi_pop"
+
     rationale = "Surgical word-gap & filler-trimmed scaffold"
     if cut_notes:
         rationale += ": " + "; ".join(cut_notes[:6])
     blueprint = EditBlueprint(
         project_slug=manifest.project_slug,
         target_format=manifest.target_format,
-        width=1080 if manifest.target_format == "format_1_shorts" else 1920,
-        height=1920 if manifest.target_format == "format_1_shorts" else 1080,
+        width=1080 if is_shorts else 1920,
+        height=1920 if is_shorts else 1080,
         fps=30,
         cuts=cuts,
         sfx=sfx_list,
         music_track=music_track,
-        music_duck_db=-18.5,
+        music_duck_db=-18.5 if manifest.target_format != "format_3_podcast" else -22.0,
         music_keyframes=keyframes,
-        caption_style="clean_minimal" if has_burned else "hormozi_pop",
+        caption_style=cap_style,  # type: ignore[arg-type]
         captions_on_broll_only=has_burned,
         unified_grade=grade,  # type: ignore[arg-type]
         cta_style=bk_cfg.cta_style,
@@ -641,9 +658,135 @@ def scaffold_draft_blueprint(
         lead_editor="hayden-hillier-smith",
         creative_rationale=rationale,
     )
+
+    # Auto-hydrate Tier 2 generated_* beats (and existing Tier 1 stock items) from build_beat_treatment_plan
+    hydrated_cards: list[MotionOverlay] = []
+    hydrated_brolls: list[BrollOverlay] = []
+    manifest_index = manifest.by_id()
+    if raw_segs and remapped:
+        try:
+            beat_plan = build_beat_treatment_plan(project_dir, manifest, segments, cfg, write_shortlist=False)
+            plans_list = list(beat_plan.get("plans") or [])
+        except Exception:
+            plans_list = []
+
+        _TPL_MAP: dict[str, str] = {
+            "candles_draw": "growth_bars_scene",
+            "liquidity_zone": "callout",
+            "breakout_volume": "growth_bars_scene",
+            "order_flow_ladder": "split_label",
+            "flow_diagram": "split_label",
+            "ticker_counter": "stat_card",
+            "saas_metric_card": "stat_card",
+            "heatmap_grid": "kinetic_slate",
+            "scanner_line": "terminal_toast",
+            "checklist_reveal": "numbered_card",
+            "icon_pop": "glow_statement",
+            "kinetic_text_bg": "kinetic_slate",
+            "docu_chapter_slate": "title_card",
+            "creator_callout_banner": "callout",
+            "comparison_split_card": "split_label",
+        }
+        last_card_end = 0.0
+        last_tpl_at: dict[str, float] = {}
+        cta_reserve_after = (total_dur - 2.8) if bk_cfg.cta_style != "none" else (total_dur - 0.1)
+        for p_item in plans_list:
+            ttype = str(p_item.get("treatment_type") or "")
+            anchor = str(p_item.get("anchor_phrase") or "").strip()
+            if not anchor:
+                continue
+            hit_t = find_phrase_time(remapped, anchor)
+            if hit_t is None:
+                continue
+            dur_p = max(1.2, min(3.2, float(p_item.get("duration_sec") or 2.0)))
+            if ttype == "licensed_stock":
+                cid_p = str(p_item.get("clip_id") or "")
+                if cid_p and cid_p in manifest_index:
+                    umode = str(p_item.get("usage_mode") or "fullscreen")
+                    if umode not in {"fullscreen", "framed_landscape", "overlay_texture", "pip", "split_top_graphic", "pip_graphic", "speaker_slide", "podcast_dual_cam", "dual_cam"}:
+                        umode = "fullscreen"
+                    if hit_t + dur_p <= total_dur - 0.1 and not any(
+                        hit_t < (b.timeline_start + b.duration) and (hit_t + dur_p) > b.timeline_start
+                        for b in hydrated_brolls
+                    ):
+                        hydrated_brolls.append(
+                            BrollOverlay(
+                                clip_id=cid_p,
+                                timeline_start=round(hit_t, 3),
+                                duration=round(min(2.6, dur_p), 2),
+                                placement=umode,  # type: ignore[arg-type]
+                                usage_mode=umode,  # type: ignore[arg-type]
+                                anchor_phrase=anchor,
+                            )
+                        )
+            elif ttype.startswith("generated_"):
+                gen_tpl = str(p_item.get("template") or "")
+                mc_tpl = _TPL_MAP.get(gen_tpl, "callout")
+                prev_tpl_t = last_tpl_at.get(mc_tpl, -999.0)
+                if (hit_t - prev_tpl_t) < 40.0:
+                    continue
+                if hit_t < last_card_end + 0.35:
+                    continue
+                if (hit_t + dur_p) > cta_reserve_after:
+                    continue
+                hl_txt = (anchor.upper() if len(anchor) >= 3 else "KEY POINT")[:40]
+                sub_txt = str(p_item.get("concept_class") or "Key Concept").replace("_", " ").title()[:80]
+                y_anch = "bottom" if manifest.target_format == "format_3_podcast" else "top"
+                hydrated_cards.append(
+                    MotionOverlay(
+                        template=mc_tpl,  # type: ignore[arg-type]
+                        timeline_start=round(hit_t, 3),
+                        duration=round(dur_p, 2),
+                        headline=hl_txt,
+                        subtext=sub_txt,
+                        accent_color=bk_cfg.accent,
+                        y_anchor=y_anch,  # type: ignore[arg-type]
+                        anchor_phrase=anchor,
+                    )
+                )
+                last_card_end = hit_t + dur_p
+                last_tpl_at[mc_tpl] = hit_t
+
+        # Podcast dual-cam layout when 2+ raw camera items exist in manifest
+        if manifest.target_format == "format_3_podcast" and len(raw_items) >= 2 and total_dur >= 6.0 and not hydrated_brolls:
+            cam2 = raw_items[1]
+            dur_cam = round(min(6.0, max(2.0, total_dur * 0.25)), 2)
+            if (total_dur - 0.1) >= 2.0 and dur_cam <= (total_dur - 0.1):
+                mid_t = round(total_dur * 0.30, 2)
+                raw_mid = remapped[min(len(remapped) - 1, len(remapped) // 3)].word
+                cand_mid = re.sub(r"[^a-zA-Z0-9'-]+", "", raw_mid)
+                anchor_mid: str | None = cand_mid if re.sub(r"[^a-zA-Z0-9]+", "", cand_mid) else None
+                if anchor_mid is None:
+                    picked = _pick_anchor_near(mid_t)
+                    if picked and re.sub(r"[^a-zA-Z0-9]+", "", picked):
+                        anchor_mid = picked
+                hit_mid = find_phrase_time(remapped, anchor_mid) if anchor_mid else None
+                if hit_mid is None:
+                    hit_mid = mid_t
+                if (hit_mid + dur_cam) > (total_dur - 0.1):
+                    hit_mid = max(0.0, round(total_dur - 0.1 - dur_cam, 3))
+                if (hit_mid + dur_cam) <= (total_dur - 0.1 + 1e-6):
+                    hydrated_brolls.append(
+                        BrollOverlay(
+                            clip_id=cam2.clip_id,
+                            timeline_start=round(hit_mid, 3),
+                            duration=dur_cam,
+                            placement="podcast_dual_cam",
+                            usage_mode="podcast_dual_cam",
+                            anchor_phrase=anchor_mid,
+                        )
+                    )
+
+    if hydrated_cards:
+        blueprint.motion_cards = hydrated_cards
+    if hydrated_brolls:
+        blueprint.brolls = hydrated_brolls
+
     from .workflow_gates import select_catalog_effects_for_blueprint, write_storyboard_md
 
-    fx_choices, fx_notes = select_catalog_effects_for_blueprint(blueprint, remapped, project_dir)
+    fx_choices, fx_notes = select_catalog_effects_for_blueprint(
+        blueprint, remapped, project_dir, target_format=manifest.target_format
+    )
     if fx_choices:
         blueprint.effects = fx_choices
         blueprint.creative_rationale = (blueprint.creative_rationale + " | " + "; ".join(fx_notes)).strip(" |")

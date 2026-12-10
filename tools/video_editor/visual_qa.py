@@ -37,15 +37,22 @@ def build_dense_storyboard(
 
     step_sec = max(0.5, 1.0 / max(0.25, fps_sample))
     n_frames = min(max_frames, max(2, int(math.ceil(dur / step_sec))))
-    if dur / n_frames > step_sec:
-        step_sec = dur / n_frames
+
+    t_lo = min(0.05, dur * 0.05)
+    t_hi = max(t_lo, dur - 0.05)
+    if n_frames <= 1:
+        timestamps = [round((t_lo + t_hi) * 0.5, 2)]
+    else:
+        timestamps = [
+            round(t_lo + (t_hi - t_lo) * (i / float(n_frames - 1)), 2)
+            for i in range(n_frames)
+        ]
 
     tmp_dir = out_sheet.parent / f"_dense_tmp_{mp4_path.stem}"
     tmp_dir.mkdir(parents=True, exist_ok=True)
     thumbs: list[tuple[float, Path]] = []
     try:
-        for i in range(n_frames):
-            ts = round(min(max(0.05, dur - 0.05), i * step_sec), 2)
+        for i, ts in enumerate(timestamps):
             p = tmp_dir / f"d_{i:03d}.jpg"
             cmd = [
                 str(ff),
@@ -105,10 +112,12 @@ def audit_rendered_video_frames(
     raw_ref_path: Path | None = None,
     *,
     sample_fps: float = 2.0,
+    max_samples: int = 400,
 ) -> dict[str, Any]:
     """
     Continuously audit rendered video frames for unnatural tint washes (pink/magenta fog),
     massive blank vertical voids on graphic scenes, and edge-clipped or oversized PIP boxes.
+    Strides evenly across full duration [0, dur] when video exceeds `max_samples`.
     """
     warnings: list[str] = []
     if not mp4_path.exists():
@@ -118,12 +127,14 @@ def audit_rendered_video_frames(
     base_sat: float | None = None
     if raw_ref_path and raw_ref_path.exists():
         rcap = cv2.VideoCapture(str(raw_ref_path))
+        r_total = max(1, int(rcap.get(cv2.CAP_PROP_FRAME_COUNT) or 60))
+        r_indices = sorted({min(r_total - 1, int(r_total * i / 4.0)) for i in range(4)})
         a_vals, s_vals = [], []
-        for idx in range(0, 60, 15):
+        for idx in r_indices:
             rcap.set(cv2.CAP_PROP_POS_FRAMES, idx)
             ok, rf = rcap.read()
-            if not ok:
-                break
+            if not ok or rf is None:
+                continue
             small = cv2.resize(rf, (180, 320))
             lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB)
             hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
@@ -138,37 +149,50 @@ def audit_rendered_video_frames(
     if not cap.isOpened():
         return {"visual_qa_passed": False, "visual_warnings": ["UNREADABLE_OUTPUT_VIDEO"]}
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     step = max(1, int(round(fps / max(0.5, sample_fps))))
 
-    frame_idx = 0
     tint_drift_frames = 0
     void_frames = 0
     checked = 0
 
-    while True:
-        ok, frame = cap.read()
-        if not ok:
-            break
-        if frame_idx % step == 0:
-            checked += 1
-            small = cv2.resize(frame, (180, 320))
-            lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB)
-            hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
-            mean_a = float(np.mean(lab[..., 1]))
-            mean_s = float(np.mean(hsv[..., 1]))
+    def _inspect_frame(frame: np.ndarray) -> None:
+        nonlocal checked, tint_drift_frames, void_frames
+        checked += 1
+        small = cv2.resize(frame, (180, 320))
+        lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB)
+        hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+        mean_a = float(np.mean(lab[..., 1]))
+        mean_s = float(np.mean(hsv[..., 1]))
 
-            # Pink/magenta tint wash pushes CIELAB a* positively toward magenta/red + alters chroma across whole frame
-            if base_a is not None and (mean_a - base_a) > 10.5 and mean_s > (base_sat or 40.0) + 12.0:
-                tint_drift_frames += 1
+        # Pink/magenta tint wash pushes CIELAB a* positively toward magenta/red + alters chroma across whole frame
+        if base_a is not None and (mean_a - base_a) > 10.5 and mean_s > (base_sat or 40.0) + 12.0:
+            tint_drift_frames += 1
 
-            # Check dead uniform voids (top 28% + bottom 28% virtually flat solid color)
-            gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-            top_std = float(np.std(gray[:90, :]))
-            bot_std = float(np.std(gray[230:, :]))
-            if top_std < 7.0 and bot_std < 7.0:
-                void_frames += 1
+        # Check dead uniform voids (top 28% + bottom 28% virtually flat solid color)
+        gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        top_std = float(np.std(gray[:90, :]))
+        bot_std = float(np.std(gray[230:, :]))
+        if top_std < 7.0 and bot_std < 7.0:
+            void_frames += 1
 
-        frame_idx += 1
+    if total_frames > 0 and max_samples > 0 and (total_frames / step) > max_samples:
+        indices = sorted({int(i) for i in np.linspace(0, total_frames - 1, num=max_samples, dtype=int)})
+        for fidx in indices:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, fidx)
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                continue
+            _inspect_frame(frame)
+    else:
+        frame_idx = 0
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            if frame_idx % step == 0:
+                _inspect_frame(frame)
+            frame_idx += 1
     cap.release()
 
     if checked > 0:

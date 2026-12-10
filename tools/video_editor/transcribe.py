@@ -54,13 +54,26 @@ def _load_brand_terms(project_dir: Path) -> list[str]:
     return deduped[:25]
 
 
-def build_hinglish_prompt(project_dir: Path) -> str:
-    """Build Roman-script Hinglish Whisper prompt including brand terms if present."""
-    base = (
-        "Transcribe in Roman-script Hinglish (Latin alphabet only, never Urdu/Arabic or Devanagari). "
-        "Examples: Kaise ho dosto, aaj hum market mein institutional footprints, order flow, "
-        "price levels, liquidity, aur risk management ke baare mein baat karenge."
-    )
+def build_hinglish_prompt(
+    project_dir: Path,
+    *,
+    domain: str | None = None,
+    is_trading_client: bool = False,
+) -> str:
+    """Build Roman-script Hinglish Whisper prompt (domain-neutral by default; trading vocab only when requested)."""
+    use_trading = bool(is_trading_client) or (str(domain or "").strip().lower() == "trading")
+    if use_trading:
+        base = (
+            "Transcribe in Roman-script Hinglish (Latin alphabet only, never Urdu/Arabic or Devanagari). "
+            "Examples: Kaise ho dosto, aaj hum market mein institutional footprints, order flow, "
+            "price levels, liquidity, aur risk management ke baare mein baat karenge."
+        )
+    else:
+        base = (
+            "Transcribe in Roman-script Hinglish (Latin alphabet only, never Urdu/Arabic or Devanagari). "
+            "Examples: Kaise ho dosto, aaj hum ek practical workflow, product design, "
+            "software tools, aur real-world creator strategy ke baare mein baat karenge."
+        )
     terms = _load_brand_terms(project_dir)
     if terms:
         base += " Brand terms: " + ", ".join(terms) + "."
@@ -285,25 +298,141 @@ def _parse_groq_verbose_json(
     return segments
 
 
+def _words_overlap_match(w_prev: WordTimestamp, w_curr: WordTimestamp, max_time_diff: float = 0.85) -> bool:
+    """Return True if two words across adjacent chunks match lexically (or phonetically) within timestamp tolerance."""
+    if abs(w_prev.start - w_curr.start) > max_time_diff and abs(w_prev.end - w_curr.end) > max_time_diff:
+        return False
+    t1 = _norm_tok_for_align(w_prev.word)
+    t2 = _norm_tok_for_align(w_curr.word)
+    if not t1 or not t2:
+        return w_prev.word.strip().lower() == w_curr.word.strip().lower()
+    if t1 == t2:
+        return True
+    return SequenceMatcher(None, t1, t2).ratio() >= 0.78
+
+
 def _merge_chunked_segments(chunk_results: list[tuple[float, list[TranscriptSegment]]]) -> list[TranscriptSegment]:
-    """Merge overlapping audio-chunk transcripts by timestamp, trimming 1s overlap cleanly."""
+    """Merge overlapping audio-chunk transcripts using word-level lexical + timestamp alignment."""
+    if not chunk_results:
+        return []
     if len(chunk_results) == 1:
         return chunk_results[0][1]
 
     merged: list[TranscriptSegment] = []
+    merged_words: list[WordTimestamp] = []
     last_end = -1.0
     seg_id = 1
+
     for idx, (offset, segs) in enumerate(chunk_results):
-        cutoff = (offset + 0.5) if idx > 0 else 0.0
-        for seg in segs:
-            kept_words = [w for w in seg.words if w.start >= max(cutoff, last_end - 0.03)]
-            if not kept_words and seg.words:
-                continue
-            if not kept_words and seg.end <= cutoff:
-                continue
-            st = kept_words[0].start if kept_words else max(seg.start, cutoff)
-            en = kept_words[-1].end if kept_words else seg.end
-            txt = " ".join(w.word for w in kept_words) if kept_words else seg.text
+        if not segs:
+            continue
+        if idx == 0:
+            for seg in segs:
+                kept = list(seg.words)
+                st = kept[0].start if kept else seg.start
+                en = kept[-1].end if kept else seg.end
+                merged.append(
+                    TranscriptSegment(
+                        id=seg_id,
+                        clip_id=seg.clip_id,
+                        start=round(st, 3),
+                        end=round(max(st + 0.02, en), 3),
+                        text=seg.text.strip() or " ".join(w.word for w in kept),
+                        words=kept,
+                    )
+                )
+                merged_words.extend(kept)
+                last_end = max(last_end, en)
+                seg_id += 1
+            continue
+
+        # Flatten words with segment origin so we can align across chunk overlap cleanly
+        flat_refs: list[tuple[int, WordTimestamp]] = []
+        for s_i, seg in enumerate(segs):
+            for w in seg.words:
+                flat_refs.append((s_i, w))
+
+        drop_flat_count = 0
+        if flat_refs and merged_words:
+            prev_tail = merged_words[-25:]
+            curr_head = [w for _, w in flat_refs[:30]]
+
+            best_k = 0
+            best_skip = 0
+            best_dt = float("inf")
+            for skip in range(min(3, len(curr_head))):
+                if curr_head[skip].start > last_end + 0.50:
+                    break
+                max_k = min(len(prev_tail), len(curr_head) - skip)
+                for k in range(max_k, 0, -1):
+                    matches = 0
+                    dt_sum = 0.0
+                    end_ok = True
+                    for m in range(k):
+                        wp = prev_tail[len(prev_tail) - k + m]
+                        wc = curr_head[skip + m]
+                        ok = _words_overlap_match(wp, wc)
+                        if ok:
+                            matches += 1
+                            dt_sum += abs(wp.start - wc.start)
+                        elif m == 0 or m == k - 1:
+                            end_ok = False
+                            break
+                    # Exact match for k=1..2; allow at most 1 internal variation for k>=3
+                    req_matches = k if k <= 2 else k - 1
+                    if end_ok and matches >= req_matches:
+                        avg_dt = dt_sum / max(1, matches)
+                        if k > best_k or (k == best_k and (skip < best_skip or avg_dt < best_dt)):
+                            best_k = k
+                            best_skip = skip
+                            best_dt = avg_dt
+                        break
+
+            if best_k > 0:
+                drop_flat_count = best_skip + best_k
+                # Also skip any residual immediate duplicate right after the matched window
+                while drop_flat_count < len(flat_refs):
+                    nxt = flat_refs[drop_flat_count][1]
+                    if nxt.start < last_end - 0.05 and _words_overlap_match(merged_words[-1], nxt):
+                        drop_flat_count += 1
+                    else:
+                        break
+            else:
+                # No lexical match found (e.g. silent gap or phrasing shift): drop only genuinely overlapped timestamps
+                while drop_flat_count < len(flat_refs):
+                    w = flat_refs[drop_flat_count][1]
+                    if w.end <= last_end + 0.02:
+                        drop_flat_count += 1
+                    elif w.start < last_end - 0.12 and w.start < offset + 0.5:
+                        drop_flat_count += 1
+                    else:
+                        break
+
+        # Map kept flat words back to per-segment word lists
+        kept_by_seg: dict[int, list[WordTimestamp]] = {}
+        for flat_idx in range(drop_flat_count, len(flat_refs)):
+            s_i, w = flat_refs[flat_idx]
+            kept_by_seg.setdefault(s_i, []).append(w)
+
+        for s_i, seg in enumerate(segs):
+            if seg.words:
+                kept_words = kept_by_seg.get(s_i, [])
+                if not kept_words:
+                    continue
+                st = kept_words[0].start
+                en = kept_words[-1].end
+                txt = " ".join(w.word for w in kept_words)
+            else:
+                # Wordless fallback segment
+                if seg.end <= last_end + 0.03:
+                    continue
+                if merged and _norm_tok_for_align(seg.text) and _norm_tok_for_align(seg.text) == _norm_tok_for_align(merged[-1].text) and seg.start < last_end + 0.5:
+                    continue
+                st = max(seg.start, last_end) if seg.start < last_end else seg.start
+                en = seg.end
+                txt = seg.text
+                kept_words = []
+
             merged.append(
                 TranscriptSegment(
                     id=seg_id,
@@ -314,6 +443,7 @@ def _merge_chunked_segments(chunk_results: list[tuple[float, list[TranscriptSegm
                     words=kept_words,
                 )
             )
+            merged_words.extend(kept_words)
             last_end = max(last_end, en)
             seg_id += 1
     return merged
@@ -715,6 +845,8 @@ def transcribe_project_speech(
     write_transcript: bool = True,
     language: str | None = None,
     cleanup_with_llm: bool = False,
+    domain: str | None = None,
+    is_trading_client: bool = False,
 ) -> list[TranscriptSegment]:
     """Transcribe selected manifest clips via Groq Whisper router first, then local faster-whisper."""
     os.environ["HF_HUB_DISABLE_SYMLINKS"] = "1"
@@ -732,8 +864,9 @@ def transcribe_project_speech(
     lang = (language or "").strip() or None
     if lang and lang.lower() == "auto":
         lang = None
-    hinglish_prompt = build_hinglish_prompt(project_dir)
-    prompt = hinglish_prompt if (lang in {"hi", "ur"}) else ""
+    hinglish_prompt = build_hinglish_prompt(project_dir, domain=domain, is_trading_client=is_trading_client)
+    used_hinglish_prompt = lang in {"hi", "ur"}
+    prompt = hinglish_prompt if used_hinglish_prompt else ""
     scratch_flac = project_dir / "temp" / "whisper_flac"
 
     all_segments: list[TranscriptSegment] = []
@@ -759,7 +892,7 @@ def transcribe_project_speech(
                 break
             raw_data = res["data"]
             det_lang = str(raw_data.get("language") or "").strip().lower()
-            if lang is None and det_lang in {"hi", "hindi", "ur", "urdu"} and not prompt:
+            if lang is None and det_lang in {"hi", "hindi", "ur", "urdu"} and not used_hinglish_prompt:
                 # Auto-detected Hindi/Hinglish speech -> re-transcribe cleanly with Roman-Hinglish vocabulary prompt
                 res_hi = call_role("stt", prompt=hinglish_prompt, audio_path=chunk_path, language="hi", cfg=cfg)
                 if res_hi.get("ok") and isinstance(res_hi.get("data"), dict):

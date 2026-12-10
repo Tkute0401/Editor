@@ -35,6 +35,15 @@ ALL_TEMPLATES: tuple[str, ...] = (
     "kinetic_text_bg",
 )
 
+GENERAL_TEMPLATES: tuple[str, ...] = (
+    "saas_metric_card",
+    "docu_chapter_slate",
+    "creator_callout_banner",
+    "comparison_split_card",
+)
+
+SUPPORTED_TEMPLATES: tuple[str, ...] = ALL_TEMPLATES + GENERAL_TEMPLATES
+
 LAYOUT_MODES: tuple[str, ...] = ("fullscreen", "split_top_graphic", "pip_graphic")
 
 SAFE_X_MIN = 60
@@ -44,6 +53,24 @@ SAFE_Y_MAX = 1330
 
 PIP_MIN_FINAL_TEXT_PX = 58  # ~3% of 1920h at final composite scale
 FULLSCREEN_MAX_SEC = 2.8
+
+
+def compute_safe_bounds(width: int = 1080, height: int = 1920) -> dict[str, int]:
+    """Adaptive safe-zone bounds for 9:16 portrait (1080x1920) and 16:9 landscape (1920x1080)."""
+    if width > height:
+        return {
+            "x_min": int(round(width * 0.05)),
+            "x_max": int(round(width * 0.95)),
+            "y_min": int(round(height * 0.08)),
+            "y_max": int(round(height * 0.88)),
+        }
+    return {
+        "x_min": int(round(width * (SAFE_X_MIN / 1080.0))),
+        "x_max": int(round(width * (SAFE_X_MAX / 1080.0))),
+        "y_min": int(round(height * (SAFE_Y_MIN / 1920.0))),
+        "y_max": int(round(height * (SAFE_Y_MAX / 1920.0))),
+    }
+
 
 # Every template explicitly declares its smallest canvas text px and whether it is eligible for small PiP.
 TEMPLATE_METADATA: dict[str, dict[str, Any]] = {
@@ -58,6 +85,10 @@ TEMPLATE_METADATA: dict[str, dict[str, Any]] = {
     "checklist_reveal": {"min_text_px": 28, "pip_ok": False, "pip_min_text_px": 0},
     "icon_pop": {"min_text_px": 44, "pip_ok": True, "pip_min_text_px": 156},
     "kinetic_text_bg": {"min_text_px": 44, "pip_ok": True, "pip_min_text_px": 156},
+    "saas_metric_card": {"min_text_px": 28, "pip_ok": True, "pip_min_text_px": 148},
+    "docu_chapter_slate": {"min_text_px": 30, "pip_ok": False, "pip_min_text_px": 0},
+    "creator_callout_banner": {"min_text_px": 30, "pip_ok": True, "pip_min_text_px": 144},
+    "comparison_split_card": {"min_text_px": 26, "pip_ok": False, "pip_min_text_px": 0},
 }
 
 
@@ -187,10 +218,14 @@ def _draw_safe_text(
     *,
     right_margin: int = 180,
     min_y: int = SAFE_Y_MIN,
+    canvas_w: int = 1080,
+    canvas_h: int = 1920,
 ) -> tuple[int, int, int, int]:
     """Clamp text origin cleanly inside safe zone and return measured bounding box `(x1, y1, x2, y2)`."""
-    cx = max(int(SAFE_X_MIN * ss), min(int((SAFE_X_MAX - right_margin + 55) * ss), int(x)))
-    cy = max(int(min_y * ss), min(int((SAFE_Y_MAX - 45) * ss), int(y)))
+    sb = compute_safe_bounds(canvas_w, canvas_h)
+    eff_min_y = min_y if canvas_w <= canvas_h else sb["y_min"]
+    cx = max(int(sb["x_min"] * ss), min(int((sb["x_max"] - right_margin + 55) * ss), int(x)))
+    cy = max(int(eff_min_y * ss), min(int((sb["y_max"] - 45) * ss), int(y)))
     draw.text((cx, cy), text, font=font, fill=fill)
     try:
         bb = draw.textbbox((cx, cy), text, font=font)
@@ -199,11 +234,42 @@ def _draw_safe_text(
         return (cx, cy, cx + len(text) * 20, cy + 40)
 
 
-def compute_template_zones(layout: str, ss: float = 1.0) -> dict[str, int]:
+def compute_template_zones(layout: str, ss: float = 1.0, *, width: int = 1080, height: int = 1920) -> dict[str, int]:
     """
     Single source of truth for reserved Title Zone (>=140px tall above plot area),
-    mandatory >=24px gap below title zone, and plot bounds in `(1080*ss, 1920*ss)` space.
+    mandatory >=24px gap below title zone, and plot bounds in `(width*ss, height*ss)` space.
     """
+    if width > height:
+        # 16:9 landscape adaptive zones
+        p_x0 = int(round(width * 0.05 * ss))
+        p_y0 = int(round(height * 0.08 * ss))
+        p_x1 = int(round(width * 0.95 * ss))
+        p_y1 = int(round(height * 0.90 * ss))
+        x0 = int(round(width * 0.08 * ss))
+        x1 = int(round(width * 0.92 * ss))
+        plot_x0 = int(round(width * 0.13 * ss))
+        plot_x1 = int(round(width * 0.90 * ss))
+        title_y0 = int(round(height * 0.10 * ss))
+        title_y1 = title_y0 + int(round(144 * ss))
+        plot_top = title_y1 + int(round(28 * ss))
+        min_safe_y = int(round(height * 0.08))
+        return {
+            "p_x0": p_x0,
+            "p_y0": p_y0,
+            "p_x1": p_x1,
+            "p_y1": p_y1,
+            "x0": x0,
+            "x1": x1,
+            "plot_x0": plot_x0,
+            "plot_x1": plot_x1,
+            "title_y0": title_y0,
+            "title_y1": title_y1,
+            "title_h": title_y1 - title_y0,
+            "plot_top": plot_top,
+            "gap": plot_top - title_y1,
+            "min_safe_y": min_safe_y,
+        }
+
     is_full = layout == "fullscreen"
     p_x0 = int((56 if is_full else 65) * ss)
     p_y0 = int((165 if is_full else 300) * ss)
@@ -260,9 +326,14 @@ def _make_base_grid(
     for gy in range(0, h, step):
         dr.line([(0, gy), (w, gy)], fill=grid_col, width=max(1, int(ss)))
     # Top accent hairline above panel
-    top_bar_y = int(146 * ss) if layout == "fullscreen" else int(270 * ss)
+    if w > h:
+        top_bar_y = int(round(h * 0.06))
+        bar_x0, bar_x1 = int(round(w * 0.05)), int(round(w * 0.95))
+    else:
+        top_bar_y = int(146 * ss) if layout == "fullscreen" else int(270 * ss)
+        bar_x0, bar_x1 = int(56 * ss), int(1024 * ss)
     if layout != "pip_graphic":
-        dr.rectangle([int(56 * ss), top_bar_y, int(1024 * ss), top_bar_y + max(3, int(4 * ss))], fill=accent_rgb)
+        dr.rectangle([bar_x0, top_bar_y, bar_x1, top_bar_y + max(3, int(4 * ss))], fill=accent_rgb)
     return im
 
 
@@ -352,6 +423,12 @@ def _render_pip_square_frame(
         cx, cy = w // 2, int(670 * ss)
         rad = int((180 + 40 * ease) * ss)
         dr.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=acc, outline=txt_col, width=max(4, int(10 * ss)))
+    elif template in {"saas_metric_card", "creator_callout_banner"}:
+        words_p = (headline or "CORE SIGNAL").upper().split()
+        l1 = words_p[0][:7] if words_p else "CORE"
+        l2 = words_p[1][:7] if len(words_p) > 1 else "SIGNAL"
+        dr.text((int(95 * ss), int(200 * ss)), l1, font=f_huge, fill=acc)
+        dr.text((int(95 * ss), int(560 * ss)), l2, font=f_huge, fill=txt_col)
     else:  # kinetic_text_bg
         words = (headline or "SMART EDGE").upper().split()
         l1 = words[0][:7] if words else "SMART"
@@ -388,6 +465,11 @@ def _render_frame_with_boxes(
     im = base_bg.copy()
     dr = ImageDraw.Draw(im)
     w, h = im.size
+    canvas_w = max(1, int(round(w / ss)))
+    canvas_h = max(1, int(round(h / ss)))
+    is_land = canvas_h < canvas_w
+    sb = compute_safe_bounds(canvas_w, canvas_h)
+    y_scale = (canvas_h / 1920.0) if is_land else 1.0
     acc = style["accent_rgb"]
     panel = style["panel_rgb"]
     txt_col = style["text_rgb"]
@@ -396,12 +478,18 @@ def _render_frame_with_boxes(
     cyan_col = (56, 189, 248)
 
     is_full = layout == "fullscreen"
-    z = compute_template_zones(layout, ss=ss)
+    z = compute_template_zones(layout, ss=ss, width=canvas_w, height=canvas_h)
     p_x0, p_y0, p_x1, p_y1 = z["p_x0"], z["p_y0"], z["p_x1"], z["p_y1"]
     x0, x1 = z["x0"], z["x1"]
     plot_x0, plot_x1 = z["plot_x0"], z["plot_x1"]
     title_y0, title_y1, plot_top = z["title_y0"], z["title_y1"], z["plot_top"]
     min_safe_y = z["min_safe_y"]
+
+    def _st(dx: int, dy: int, txt_s: str, fnt: Any, col: tuple[int, int, int], *, right_margin: int = 180) -> tuple[int, int, int, int]:
+        return _draw_safe_text(
+            dr, dx, dy, txt_s, fnt, col, ss,
+            right_margin=right_margin, min_y=min_safe_y, canvas_w=canvas_w, canvas_h=canvas_h,
+        )
 
     f_title = _get_font(int((54 if is_full else 44) * ss))
     f_big = _get_font(int((98 if is_full else 88) * ss))
@@ -465,15 +553,17 @@ def _render_frame_with_boxes(
         hdr_y = title_y0 + int(6 * ss)
         pill_y0 = hdr_y + int((72 if is_full else 60) * ss)
         pill_y1 = min(title_y1 - int(6 * ss), pill_y0 + int(46 * ss))
-        title_rects.append(_draw_safe_text(dr, x0, hdr_y, headline or tag, f_title, txt_col, ss, min_y=min_safe_y))
+        title_rects.append(_st(x0, hdr_y, headline or tag, f_title, txt_col))
         pill_txt = f"{tag} • SYNTHETIC"
         pill_rect = (x0, pill_y0, x0 + int(470 * ss), pill_y1)
         dr.rounded_rectangle(list(pill_rect), radius=int(10 * ss), fill=(36, 48, 68), outline=acc, width=2)
         title_rects.append(pill_rect)
-        title_rects.append(_draw_safe_text(dr, x0 + int(16 * ss), pill_y0 + int(8 * ss), pill_txt, f_small, acc, ss, min_y=min_safe_y))
+        title_rects.append(_st(x0 + int(16 * ss), pill_y0 + int(8 * ss), pill_txt, f_small, acc))
 
-        chart_top, chart_bot = plot_top, int((1035 if is_full else 948) * ss)
-        vol_top, vol_bot = int((1085 if is_full else 995) * ss), int((1340 if is_full else 1170) * ss)
+        chart_top = plot_top
+        chart_bot = int((p_y1 - int(190 * ss)) if is_land else int((1035 if is_full else 948) * ss))
+        vol_top = (chart_bot + int(24 * ss)) if is_land else int((1085 if is_full else 995) * ss)
+        vol_bot = (p_y1 - int(24 * ss)) if is_land else int((1340 if is_full else 1170) * ss)
         map_y = lambda p_val: int(chart_bot - ((p_val - min_p) / span_p) * (chart_bot - chart_top))
 
         # Horizontal price-axis ticks & grid lines on left
@@ -483,7 +573,7 @@ def _render_frame_with_boxes(
             p_tick = min_p + frac * span_p
             ty = map_y(p_tick)
             dr.line([(plot_x0, ty), (plot_x1, ty)], fill=(38, 50, 68), width=max(1, int(ss)))
-            data_rects.append(_draw_safe_text(dr, x0, max(chart_top, ty - int(11 * ss)), f"{int(round(p_tick))}", f_axis, muted, ss, min_y=min_safe_y))
+            data_rects.append(_st(x0, max(chart_top, ty - int(11 * ss)), f"{int(round(p_tick))}", f_axis, muted))
         dr.line([(plot_x0, chart_top), (plot_x0, chart_bot)], fill=(65, 82, 108), width=max(1, int(2 * ss)))
 
         if template == "liquidity_zone":
@@ -498,7 +588,7 @@ def _render_frame_with_boxes(
             dr.line([(plot_x0, zy0), (plot_x1, zy0)], fill=acc, width=max(2, int(3 * ss)))
             dr.line([(plot_x0, zy1), (plot_x1, zy1)], fill=acc, width=max(1, int(2 * ss)))
             data_rects.append((plot_x0, zy0, plot_x1, zy1))
-            data_rects.append(_draw_safe_text(dr, plot_x0 + int(12 * ss), max(chart_top, zy0 + int(6 * ss)), "LIQUIDITY BAND", f_small, acc, ss, min_y=min_safe_y))
+            data_rects.append(_st(plot_x0 + int(12 * ss), max(chart_top, zy0 + int(6 * ss)), "LIQUIDITY BAND", f_small, acc))
         elif template == "breakout_volume":
             c_lo = min(s[3] for s in series[:8]) - 2.0
             c_hi = max(s[2] for s in series[:8]) + 2.0
@@ -507,7 +597,7 @@ def _render_frame_with_boxes(
             ry0, ry1 = max(chart_top, map_y(c_hi)), min(chart_bot, map_y(c_lo))
             dr.rectangle([plot_x0, ry0, bx_x1, ry1], fill=(18, 38, 52), outline=cyan_col, width=max(2, int(3 * ss)))
             data_rects.append((plot_x0, ry0, bx_x1, ry1))
-            data_rects.append(_draw_safe_text(dr, plot_x0 + int(8 * ss), max(chart_top, ry0 - int(28 * ss)), "RANGE CONSOLIDATION", f_small, cyan_col, ss, min_y=min_safe_y))
+            data_rects.append(_st(plot_x0 + int(8 * ss), max(chart_top, ry0 - int(28 * ss)), "RANGE CONSOLIDATION", f_small, cyan_col))
 
         visible_f = ease * n_bars
         bar_span = (plot_x1 - plot_x0) / float(n_bars)
@@ -539,15 +629,21 @@ def _render_frame_with_boxes(
             v_rect = (cx - bw // 2, max(vol_top, vol_bot - vh), cx + bw // 2, vol_bot)
             dr.rectangle(list(v_rect), fill=col)
             data_rects.append(v_rect)
-        data_rects.append(_draw_safe_text(dr, x0, vol_top + int(6 * ss), "VOL", f_axis, muted, ss, min_y=min_safe_y))
+        data_rects.append(_st(x0, vol_top + int(6 * ss), "VOL", f_axis, muted))
 
     elif template == "order_flow_ladder":
-        title_rects.append(_draw_safe_text(dr, x0, title_y0 + int(10 * ss), headline or "ORDER FLOW LADDER", f_title, txt_col, ss, min_y=min_safe_y))
+        title_rects.append(_st(x0, title_y0 + int(10 * ss), headline or "ORDER FLOW LADDER", f_title, txt_col))
         mid_x = (x0 + x1) // 2
         rows = 7 if is_full else 6
-        row_step = int((115 if is_full else 74) * ss)
-        row_h = int((90 if is_full else 62) * ss)
-        start_ry = max(plot_top + int(8 * ss), int((365 if is_full else 486) * ss))
+        if is_land:
+            start_ry = plot_top + int(8 * ss)
+            avail_h = max(int(200 * ss), min(p_y1 - int(16 * ss), int(sb["y_max"] * ss)) - start_ry)
+            row_step = max(int(48 * ss), avail_h // rows)
+            row_h = max(int(36 * ss), row_step - int(16 * ss))
+        else:
+            row_step = int((115 if is_full else 74) * ss)
+            row_h = int((90 if is_full else 62) * ss)
+            start_ry = max(plot_top + int(8 * ss), int((365 if is_full else 486) * ss))
         max_w_span = 365 if is_full else 320
         for r in range(rows):
             ry = start_ry + r * row_step
@@ -559,29 +655,34 @@ def _render_frame_with_boxes(
             dr.rectangle(list(b_rect), fill=acc)
             dr.rectangle(list(a_rect), fill=red_col)
             lvl = 240 - r * 5
-            l_rect = _draw_safe_text(dr, mid_x - int(32 * ss), ry + int(18 * ss), f"{lvl}", f_chip, txt_col, ss, min_y=min_safe_y)
+            l_rect = _st(mid_x - int(32 * ss), ry + max(int(6 * ss), (row_h - int(32 * ss)) // 2), f"{lvl}", f_chip, txt_col)
             data_rects.extend([b_rect, a_rect, l_rect])
 
     elif template == "flow_diagram":
-        title_rects.append(_draw_safe_text(dr, x0, title_y0 + int(10 * ss), headline or "INSTITUTIONAL FLOW", f_title, txt_col, ss, min_y=min_safe_y))
+        title_rects.append(_st(x0, title_y0 + int(10 * ss), headline or "INSTITUTIONAL FLOW", f_title, txt_col))
         box_top = plot_top + int(10 * ss)
-        box_bot = int((1160 if is_full else 1120) * ss)
+        box_bot_raw = int(round((1160 if is_full else 1120) * y_scale * ss))
+        box_bot = min(p_y1 - int(16 * ss), int(sb["y_max"] * ss), max(box_top + int(120 * ss), box_bot_raw)) if is_land else box_bot_raw
         inst_box = (x0, box_top, int(420 * ss), box_bot)
         # Left block: Institutions
         dr.rounded_rectangle(list(inst_box), radius=int(20 * ss), fill=(26, 46, 30), outline=acc, width=max(3, int(3 * ss)))
         data_rects.append(inst_box)
-        data_rects.append(_draw_safe_text(dr, x0 + int(24 * ss), box_top + int(30 * ss), "INSTITUTIONS", f_chip, acc, ss, min_y=min_safe_y))
+        data_rects.append(_st(x0 + int(24 * ss), box_top + int(30 * ss), "INSTITUTIONS", f_chip, acc))
         # Right cluster: Retail dots
-        data_rects.append(_draw_safe_text(dr, int(680 * ss), box_top + int(30 * ss), "RETAIL", f_chip, muted, ss, min_y=min_safe_y))
+        data_rects.append(_st(int(680 * ss), box_top + int(30 * ss), "RETAIL", f_chip, muted))
+        dot_y_off = max(int(72 * ss), int(105 * y_scale * ss)) if is_land else int(105 * ss)
+        dot_y_step = int(115 * y_scale * ss) if is_land else int(115 * ss)
         for i in range(12):
             dx = int((680 + (i % 3) * 85) * ss)
-            dy = int((box_top + int(105 * ss) + (i // 3) * int(115 * ss) + 12 * ss * math.sin(progress * 5 + i)))
+            dy = int((box_top + dot_y_off + (i // 3) * dot_y_step + 12 * ss * math.sin(progress * 5 + i)))
             rr = int(18 * ss)
             dr.ellipse([dx - rr, dy - rr, dx + rr, dy + rr], fill=cyan_col)
             data_rects.append((dx - rr, dy - rr, dx + rr, dy + rr))
         # Animated flow arrows
+        arrow_y_off = max(int(78 * ss), int(125 * y_scale * ss)) if is_land else int(125 * ss)
+        arrow_y_step = int(115 * y_scale * ss) if is_land else int(125 * ss)
         for a in range(4):
-            ay = box_top + int((125 + a * 125) * ss)
+            ay = box_top + arrow_y_off + a * arrow_y_step
             ax_start = int(430 * ss)
             ax_end = int((430 + 210 * ease) * ss)
             dr.line([(ax_start, ay), (ax_end, ay)], fill=acc, width=max(4, int(6 * ss)))
@@ -592,11 +693,11 @@ def _render_frame_with_boxes(
 
     elif template == "ticker_counter":
         assert fact is not None
-        title_rects.append(_draw_safe_text(dr, x0, title_y0 + int(10 * ss), fact["label"][:28], f_title, muted, ss, min_y=min_safe_y))
+        title_rects.append(_st(x0, title_y0 + int(10 * ss), fact["label"][:28], f_title, muted))
         cur_val = fact["value"] * ease
         num_str = f"{int(round(cur_val))}{fact['suffix']}" if float(fact["value"]).is_integer() else f"{cur_val:.1f}{fact['suffix']}"
-        data_rects.append(_draw_safe_text(dr, x0, plot_top + int(55 * ss), num_str, f_big, acc, ss, min_y=min_safe_y))
-        data_rects.append(_draw_safe_text(dr, x0, plot_top + int(250 * ss), f"Source: {fact['source'][:40]}", f_chip, txt_col, ss, min_y=min_safe_y))
+        data_rects.append(_st(x0, plot_top + int(55 * ss), num_str, f_big, acc))
+        data_rects.append(_st(x0, plot_top + int(250 * ss), f"Source: {fact['source'][:40]}", f_chip, txt_col))
         # Animated progress bar below
         bar_y0, bar_y1 = plot_top + int(360 * ss), plot_top + int(400 * ss)
         bar_w = int((x1 - x0) * ease)
@@ -606,20 +707,26 @@ def _render_frame_with_boxes(
         data_rects.append((x0, bar_y0, x1, bar_y1))
 
     elif template in {"heatmap_grid", "scanner_line"}:
-        title_rects.append(_draw_safe_text(dr, x0, title_y0 + int(10 * ss), headline or ("LIQUIDITY HEATMAP" if template == "heatmap_grid" else "STRUCTURE SCAN"), f_title, txt_col, ss, min_y=min_safe_y))
+        title_rects.append(_st(x0, title_y0 + int(10 * ss), headline or ("LIQUIDITY HEATMAP" if template == "heatmap_grid" else "STRUCTURE SCAN"), f_title, txt_col))
         cols, rows = 8, 8
         tick_y = plot_top + int(4 * ss)
         grid_top = plot_top + int(42 * ss)
         cw_cell = (plot_x1 - plot_x0) // cols
-        ch_cell = int((76 if is_full else 68) * ss)
+        base_ch = int((76 if is_full else 68) * ss)
+        if is_land:
+            leg_pad = int(64 * ss) if template == "heatmap_grid" else int(12 * ss)
+            max_ch = max(int(24 * ss), (min(p_y1 - int(16 * ss), int(sb["y_max"] * ss)) - grid_top - leg_pad) // rows)
+            ch_cell = min(base_ch, max_ch)
+        else:
+            ch_cell = base_ch
         f_axis = _get_font(int(20 * ss))
         for c in range(cols):
             tx = plot_x0 + c * cw_cell + cw_cell // 2 - int(12 * ss)
-            data_rects.append(_draw_safe_text(dr, tx, tick_y, f"T{c + 1}", f_axis, muted, ss, right_margin=45, min_y=min_safe_y))
+            data_rects.append(_st(tx, tick_y, f"T{c + 1}", f_axis, muted, right_margin=45))
         scan_y = grid_top + int((rows * ch_cell) * ((progress * 1.4) % 1.0))
         for r in range(rows):
             ry_mid = grid_top + r * ch_cell + ch_cell // 2 - int(10 * ss)
-            data_rects.append(_draw_safe_text(dr, x0, ry_mid, f"{220 - r * 10}", f_axis, muted, ss, min_y=min_safe_y))
+            data_rects.append(_st(x0, ry_mid, f"{220 - r * 10}", f_axis, muted))
             for c in range(cols):
                 cx0 = plot_x0 + c * cw_cell + int(5 * ss)
                 cy0 = grid_top + r * ch_cell + int(5 * ss)
@@ -635,8 +742,8 @@ def _render_frame_with_boxes(
                 data_rects.append((cx0, cy0, cx1, cy1))
         if template == "heatmap_grid":
             leg_y0, leg_y1 = grid_top + rows * ch_cell + int(28 * ss), grid_top + rows * ch_cell + int(54 * ss)
-            data_rects.append(_draw_safe_text(dr, x0, leg_y0, "DENSITY", f_axis, muted, ss, right_margin=45, min_y=min_safe_y))
-            data_rects.append(_draw_safe_text(dr, plot_x0 + int(40 * ss), leg_y0, "LOW", f_axis, muted, ss, right_margin=45, min_y=min_safe_y))
+            data_rects.append(_st(x0, leg_y0, "DENSITY", f_axis, muted, right_margin=45))
+            data_rects.append(_st(plot_x0 + int(40 * ss), leg_y0, "LOW", f_axis, muted, right_margin=45))
             bar_x0, bar_x1 = plot_x0 + int(105 * ss), plot_x1 - int(72 * ss)
             steps = 24
             sw = (bar_x1 - bar_x0) / float(steps)
@@ -649,14 +756,14 @@ def _render_frame_with_boxes(
                 )
                 dr.rectangle([int(bar_x0 + si * sw), leg_y0 + int(2 * ss), int(bar_x0 + (si + 1) * sw), leg_y1 - int(2 * ss)], fill=scol)
             data_rects.append((bar_x0, leg_y0, bar_x1, leg_y1))
-            data_rects.append(_draw_safe_text(dr, bar_x1 + int(14 * ss), leg_y0, "HIGH", f_axis, acc, ss, right_margin=45, min_y=min_safe_y))
+            data_rects.append(_st(bar_x1 + int(14 * ss), leg_y0, "HIGH", f_axis, acc, right_margin=45))
         if template == "scanner_line":
             dr.line([(plot_x0, scan_y), (plot_x1, scan_y)], fill=txt_col, width=max(4, int(6 * ss)))
             dr.line([(plot_x0, scan_y), (plot_x1, scan_y)], fill=acc, width=max(2, int(2 * ss)))
             data_rects.append((plot_x0, max(grid_top, scan_y - int(4 * ss)), plot_x1, scan_y + int(4 * ss)))
 
     elif template == "checklist_reveal":
-        title_rects.append(_draw_safe_text(dr, x0, title_y0 + int(10 * ss), headline or "KEY CHECKLIST", f_title, txt_col, ss, min_y=min_safe_y))
+        title_rects.append(_st(x0, title_y0 + int(10 * ss), headline or "KEY CHECKLIST", f_title, txt_col))
         labels = ["01  VOLUME SPIKE CHECK", "02  KEY LEVEL CONFIRM", "03  CLEAN ENTRY TIMING"]
         item_step = int((215 if is_full else 195) * ss)
         item_h = int((155 if is_full else 145) * ss)
@@ -676,15 +783,21 @@ def _render_frame_with_boxes(
                 width=max(2, int(3 * ss)),
             )
             data_rects.append(card_r)
-            data_rects.append(_draw_safe_text(dr, x0 + slide_x + int(30 * ss), ry + int(48 * ss), lbl, f_chip, txt_col, ss, min_y=min_safe_y))
+            data_rects.append(_st(x0 + slide_x + int(30 * ss), ry + int(48 * ss), lbl, f_chip, txt_col))
 
     elif template == "icon_pop":
-        title_rects.append(_draw_safe_text(dr, x0, title_y0 + int(10 * ss), headline or icon_kind.upper(), f_title, txt_col, ss, min_y=min_safe_y))
-        cx, cy = w // 2, int((815 if is_full else 835) * ss)
+        title_rects.append(_st(x0, title_y0 + int(10 * ss), headline or icon_kind.upper(), f_title, txt_col))
         sc = 0.4 + 0.65 * _ease_out_cubic(min(1.0, progress * 1.6))
-        rad = int((170 if is_full else 150) * sc * ss)
+        if is_land:
+            safe_bot = min(p_y1, int(sb["y_max"] * ss))
+            cx, cy = w // 2, (plot_top + safe_bot) // 2
+            rad = min(int((170 if is_full else 150) * sc * ss), max(int(40 * ss), (safe_bot - plot_top) // 2 - int(24 * ss)))
+            max_ring = max(int(24 * ss), min(cy - plot_top - int(16 * ss), safe_bot - cy - int(16 * ss)))
+        else:
+            cx, cy = w // 2, int((815 if is_full else 835) * ss)
+            rad = int((170 if is_full else 150) * sc * ss)
+            max_ring = cy - plot_top - int(16 * ss)
         # Expanding pulse ring
-        max_ring = cy - plot_top - int(16 * ss)
         ring_r = min(max_ring, int((190 + 115 * ((progress * 1.5) % 1.0)) * ss))
         dr.ellipse([cx - ring_r, cy - ring_r, cx + ring_r, cy + ring_r], outline=acc, width=max(2, int(3 * ss)))
         data_rects.append((cx - ring_r, cy - ring_r, cx + ring_r, cy + ring_r))
@@ -706,12 +819,62 @@ def _render_frame_with_boxes(
             dr.ellipse([cx - rad // 2, cy - rad // 2, cx + rad // 2, cy + rad // 2], outline=(20, 40, 20), width=max(3, int(6 * ss)))
         data_rects.append((cx - rad, cy - rad, cx + rad, cy + rad))
 
+    elif template == "saas_metric_card":
+        title_rects.append(_st(x0, title_y0 + int(10 * ss), headline or "SAAS GROWTH METRIC", f_title, txt_col))
+        panel_h = max(int(260 * ss), p_y1 - plot_top - int(28 * ss))
+        card_r = (x0, plot_top + int(10 * ss), x1, plot_top + panel_h)
+        dr.rounded_rectangle(list(card_r), radius=int(24 * ss), fill=(26, 36, 54), outline=acc, width=max(3, int(3 * ss)))
+        data_rects.append(card_r)
+        val_txt = f"{fact['value']:.0f}{fact['suffix']}" if fact else f"{int(round(12 + 88 * ease))}%"
+        sub_txt = fact["label"] if fact else "RETENTION VELOCITY"
+        data_rects.append(_st(x0 + int(36 * ss), plot_top + int(42 * ss), val_txt, f_big, acc))
+        data_rects.append(_st(x0 + int(36 * ss), plot_top + int(175 * ss), sub_txt[:36], f_chip, txt_col))
+        bar_y0 = plot_top + min(panel_h - int(55 * ss), int(260 * ss))
+        bar_y1 = bar_y0 + int(28 * ss)
+        dr.rounded_rectangle([x0 + int(36 * ss), bar_y0, x1 - int(36 * ss), bar_y1], radius=int(12 * ss), fill=(38, 50, 72))
+        bw_m = max(int(24 * ss), int((x1 - x0 - int(72 * ss)) * ease))
+        dr.rounded_rectangle([x0 + int(36 * ss), bar_y0, x0 + int(36 * ss) + bw_m, bar_y1], radius=int(12 * ss), fill=acc)
+
+    elif template == "docu_chapter_slate":
+        title_rects.append(_st(x0, title_y0 + int(10 * ss), headline or "CHAPTER 01: CONTEXT", f_title, txt_col))
+        slate_bot = min(p_y1 - int(24 * ss), plot_top + int(420 * ss))
+        dr.rounded_rectangle([x0, plot_top + int(10 * ss), x1, slate_bot], radius=int(20 * ss), fill=(22, 30, 44), outline=cyan_col, width=max(2, int(2 * ss)))
+        data_rects.append((x0, plot_top + int(10 * ss), x1, slate_bot))
+        line_w = max(int(40 * ss), int((x1 - x0 - int(80 * ss)) * ease))
+        ly = plot_top + int(120 * ss)
+        dr.rectangle([x0 + int(40 * ss), ly, x0 + int(40 * ss) + line_w, ly + int(10 * ss)], fill=acc)
+        data_rects.append(_st(x0 + int(40 * ss), plot_top + int(56 * ss), "DOCUSERIES TIMELINE", f_chip, cyan_col))
+        data_rects.append(_st(x0 + int(40 * ss), plot_top + int(168 * ss), "KEY EVIDENCE & STORY ARC", f_title, txt_col))
+
+    elif template == "creator_callout_banner":
+        title_rects.append(_st(x0, title_y0 + int(10 * ss), headline or "CREATOR TAKEAWAY", f_title, acc))
+        b_bot = min(p_y1 - int(24 * ss), plot_top + int(360 * ss))
+        slide_dx = int((1.0 - ease) * 140 * ss)
+        c_box = (x0 + slide_dx, plot_top + int(12 * ss), x1, b_bot)
+        dr.rounded_rectangle(list(c_box), radius=int(22 * ss), fill=(28, 44, 34), outline=acc, width=max(3, int(3 * ss)))
+        data_rects.append(c_box)
+        data_rects.append(_st(x0 + slide_dx + int(36 * ss), plot_top + int(68 * ss), "ACTIONABLE FRAMEWORK", f_title, txt_col))
+        data_rects.append(_st(x0 + slide_dx + int(36 * ss), plot_top + int(156 * ss), "Apply this rule before the next cut", f_chip, muted))
+
+    elif template == "comparison_split_card":
+        title_rects.append(_st(x0, title_y0 + int(10 * ss), headline or "BEFORE VS AFTER", f_title, txt_col))
+        mid_x = (x0 + x1) // 2
+        gap_c = int(18 * ss)
+        c_bot = min(p_y1 - int(24 * ss), plot_top + int(420 * ss))
+        l_box = (x0, plot_top + int(12 * ss), mid_x - gap_c, c_bot)
+        r_box = (mid_x + gap_c, plot_top + int(12 * ss), x1, c_bot)
+        dr.rounded_rectangle(list(l_box), radius=int(20 * ss), fill=(48, 28, 32), outline=red_col, width=max(2, int(3 * ss)))
+        dr.rounded_rectangle(list(r_box), radius=int(20 * ss), fill=(24, 48, 34), outline=acc, width=max(2, int(3 * ss)))
+        data_rects.extend([l_box, r_box])
+        data_rects.append(_st(l_box[0] + int(24 * ss), plot_top + int(48 * ss), "OLD WAY", f_chip, red_col, right_margin=45))
+        data_rects.append(_st(r_box[0] + int(24 * ss), plot_top + int(48 * ss), "NEW SYSTEM", f_chip, acc, right_margin=45))
+
     else:  # kinetic_text_bg
         # Moving diagonal accent wave + bold headline strictly inside safe zone
         title_show = (headline or "CORE MARKET CONCEPT").upper()
         words_k = title_show.split()
         hdr_k = " ".join(words_k[:3]) if words_k else "CORE CONCEPT"
-        title_rects.append(_draw_safe_text(dr, x0, title_y0 + int(10 * ss), hdr_k, f_title, txt_col, ss, min_y=min_safe_y))
+        title_rects.append(_st(x0, title_y0 + int(10 * ss), hdr_k, f_title, txt_col))
         for idx_wave in range(4):
             wy = plot_top + int((60 + idx_wave * 155 + 25 * math.sin(progress * 6.0 + idx_wave)) * ss)
             wy_top = max(plot_top + int(12 * ss), wy - int(45 * ss))
@@ -719,11 +882,12 @@ def _render_frame_with_boxes(
             data_rects.append((x0, wy_top, x1, wy))
         if len(words_k) > 3:
             sub_k = " ".join(words_k[3:6])
-            data_rects.append(_draw_safe_text(dr, x0 + int(20 * ss), plot_top + int(220 * ss), sub_k, f_title, acc, ss, min_y=min_safe_y))
+            data_rects.append(_st(x0 + int(20 * ss), plot_top + int(220 * ss), sub_k, f_title, acc))
 
     # Optional user-supplied disclaimer inside safe zone (never invented)
     if style["chart_disclaimer_text"]:
-        _draw_safe_text(dr, x0, int(1245 * ss), style["chart_disclaimer_text"][:72], f_small, muted, ss, min_y=min_safe_y)
+        disc_y = min(int((sb["y_max"] - 45) * ss), int(round(1245 * y_scale * ss))) if is_land else int(1245 * ss)
+        _st(x0, disc_y, style["chart_disclaimer_text"][:72], f_small, muted)
 
     overlaps = [
         (tr, dr_r)
@@ -777,9 +941,11 @@ def audit_template_title_no_overlap(
     fact: dict[str, Any] | None = None,
     progress_samples: tuple[float, ...] = (0.15, 0.50, 0.90),
     project_dir: Path | None = None,
+    width: int = 1080,
+    height: int = 1920,
 ) -> dict[str, Any]:
     """Verify reserved >=140px title zone + >=24px gap and ZERO title-vs-data intersection across frames."""
-    w, h = (1080, 1080) if layout == "pip_graphic" else (1080, 1920)
+    w, h = (1080, 1080) if layout == "pip_graphic" else (width, height)
     style = load_brand_visual_style(project_dir)
     if template == "ticker_counter" and fact is None:
         fact = {"value": 68.0, "suffix": "%", "label": "INSTITUTIONAL SHARE", "source": "NSE Synthetic Fixture"}
@@ -828,15 +994,17 @@ def render_graphic_broll(
     seed: int = 42,
     supersample: float = 1.5,
     manifest: ProjectManifest | None = None,
+    width: int | None = None,
+    height: int | None = None,
 ) -> dict[str, Any]:
     """
-    Render a seeded motion-graphic B-roll clip via Pillow + numpy -> FFmpeg (1080x1920, 30fps, h264).
+    Render a seeded motion-graphic B-roll clip via Pillow + numpy -> FFmpeg (1080x1920 or 1920x1080, 30fps, h264).
     Registers in manifest with source='generated', license='original_generated', illustrative=True,
     and runs analyze + audit_broll_video + 3-frame extraction.
     """
     cfg = cfg or load_config()
-    if template not in ALL_TEMPLATES:
-        raise ValueError(f"Unknown graphic template '{template}'. Allowed: {ALL_TEMPLATES}")
+    if template not in SUPPORTED_TEMPLATES:
+        raise ValueError(f"Unknown graphic template '{template}'. Allowed: {SUPPORTED_TEMPLATES}")
     if layout not in LAYOUT_MODES:
         raise ValueError(f"Unknown layout '{layout}'. Allowed: {LAYOUT_MODES}")
 
@@ -861,6 +1029,10 @@ def render_graphic_broll(
 
     if layout == "pip_graphic":
         out_w, out_h, fps = 1080, 1080, 30
+    elif width is not None and height is not None:
+        out_w, out_h, fps = int(width), int(height), 30
+    elif manifest is not None and manifest.target_format != "format_1_shorts":
+        out_w, out_h, fps = 1920, 1080, 30
     else:
         out_w, out_h, fps = 1080, 1920, 30
     ss = max(1.5, min(2.0, float(supersample)))

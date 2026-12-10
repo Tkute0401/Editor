@@ -325,59 +325,92 @@ def _synth_cinematic_tension_bed(duration: float = 12.0) -> list[float]:
     return out
 
 
-def _build_overlay_videos(overlays_dir: Path) -> dict[str, Path]:
-    """Create procedural 1080x1920 warm light-leak transition & subtle 35mm film grain overlay MP4s."""
-    overlays_dir.mkdir(parents=True, exist_ok=True)
-    results: dict[str, Path] = {}
-    light_path = overlays_dir / "light_leak_warm.mp4"
-    grain_path = overlays_dir / "film_grain_subtle.mp4"
-
+def _overlay_dims_match(path: Path, expected_w: int, expected_h: int) -> bool:
+    """Return True if `path` exists, opens cleanly via OpenCV, and matches exact `(expected_w, expected_h)`."""
+    if not path.is_file() or path.stat().st_size < 1024:
+        return False
     try:
         import cv2
-        import numpy as np
+
+        cap = cv2.VideoCapture(str(path))
+        if not cap.isOpened():
+            return False
+        w = int(round(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0))
+        h = int(round(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0))
+        n = int(round(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0))
+        cap.release()
+        return (w == expected_w) and (h == expected_h) and (n >= 24)
+    except Exception:
+        return False
+
+
+def _render_light_leak_mp4(out_path: Path, w: int, h: int) -> None:
+    import cv2
+    import numpy as np
+
+    fps, n_frames = 30, 54
+    tmp = out_path.with_name(f"{out_path.stem}.tmp.mp4")
+    writer = cv2.VideoWriter(str(tmp), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    xn = xx / float(w)
+    yn = yy / float(h)
+    for idx in range(n_frames):
+        t = idx / float(max(1, n_frames - 1))
+        bell = math.sin(math.pi * t) ** 1.4
+        cx = 0.15 + 0.78 * t
+        cy = 0.35 + 0.25 * math.sin(2 * math.pi * t)
+        d1 = np.exp(-(((xn - cx) ** 2) / 0.14 + ((yn - cy) ** 2) / 0.22))
+        d2 = np.exp(-(((xn - (1.0 - cx * 0.7)) ** 2) / 0.18 + ((yn - 0.72) ** 2) / 0.20))
+        glow = np.clip((d1 * 0.95 + d2 * 0.55) * bell, 0.0, 1.0)
+        frame = np.zeros((h, w, 3), dtype=np.uint8)
+        frame[..., 2] = np.clip(glow * 255.0, 0, 255).astype(np.uint8)
+        frame[..., 1] = np.clip(glow * 145.0, 0, 255).astype(np.uint8)
+        frame[..., 0] = np.clip(glow * 48.0, 0, 255).astype(np.uint8)
+        writer.write(frame)
+    writer.release()
+    if tmp.exists():
+        os.replace(tmp, out_path)
+
+
+def _render_film_grain_mp4(out_path: Path, w: int, h: int) -> None:
+    import cv2
+    import numpy as np
+
+    fps, n_frames = 24, 48
+    tmp = out_path.with_name(f"{out_path.stem}.tmp.mp4")
+    writer = cv2.VideoWriter(str(tmp), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+    rng = np.random.default_rng(77)
+    for _ in range(n_frames):
+        noise = rng.normal(128.0, 14.0, size=(h, w)).clip(0, 255).astype(np.uint8)
+        frame = np.repeat(noise[..., None], 3, axis=2)
+        writer.write(frame)
+    writer.release()
+    if tmp.exists():
+        os.replace(tmp, out_path)
+
+
+def _build_overlay_videos(overlays_dir: Path) -> dict[str, Path]:
+    """Create procedural native 1080x1920 & 1920x1080 light-leak & 35mm film grain overlay MP4s."""
+    overlays_dir.mkdir(parents=True, exist_ok=True)
+    results: dict[str, Path] = {}
+
+    try:
+        import cv2  # noqa: F401
+        import numpy as np  # noqa: F401
     except ImportError:
         return results
 
-    if not light_path.exists():
-        w, h, fps, n_frames = 540, 960, 30, 54
-        tmp = light_path.with_name(f"{light_path.stem}.tmp.mp4")
-        writer = cv2.VideoWriter(str(tmp), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
-        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-        xn = xx / w
-        yn = yy / h
-        for idx in range(n_frames):
-            t = idx / float(max(1, n_frames - 1))
-            bell = math.sin(math.pi * t) ** 1.4
-            cx = 0.15 + 0.78 * t
-            cy = 0.35 + 0.25 * math.sin(2 * math.pi * t)
-            d1 = np.exp(-(((xn - cx) ** 2) / 0.14 + ((yn - cy) ** 2) / 0.22))
-            d2 = np.exp(-(((xn - (1.0 - cx * 0.7)) ** 2) / 0.18 + ((yn - 0.72) ** 2) / 0.20))
-            glow = np.clip((d1 * 0.95 + d2 * 0.55) * bell, 0.0, 1.0)
-            frame = np.zeros((h, w, 3), dtype=np.uint8)
-            frame[..., 2] = np.clip(glow * 255.0, 0, 255).astype(np.uint8)
-            frame[..., 1] = np.clip(glow * 145.0, 0, 255).astype(np.uint8)
-            frame[..., 0] = np.clip(glow * 48.0, 0, 255).astype(np.uint8)
-            writer.write(frame)
-        writer.release()
-        if tmp.exists():
-            os.replace(tmp, light_path)
-    if light_path.exists():
-        results["light_leak_warm"] = light_path
-
-    if not grain_path.exists():
-        w, h, fps, n_frames = 540, 960, 24, 48
-        tmp = grain_path.with_name(f"{grain_path.stem}.tmp.mp4")
-        writer = cv2.VideoWriter(str(tmp), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
-        rng = np.random.default_rng(77)
-        for _ in range(n_frames):
-            noise = rng.normal(128.0, 14.0, size=(h, w)).clip(0, 255).astype(np.uint8)
-            frame = np.repeat(noise[..., None], 3, axis=2)
-            writer.write(frame)
-        writer.release()
-        if tmp.exists():
-            os.replace(tmp, grain_path)
-    if grain_path.exists():
-        results["film_grain_subtle"] = grain_path
+    specs = (
+        ("light_leak_warm", overlays_dir / "light_leak_warm.mp4", 1080, 1920, _render_light_leak_mp4),
+        ("light_leak_warm_16x9", overlays_dir / "light_leak_warm_16x9.mp4", 1920, 1080, _render_light_leak_mp4),
+        ("film_grain_subtle", overlays_dir / "film_grain_subtle.mp4", 1080, 1920, _render_film_grain_mp4),
+        ("film_grain_subtle_16x9", overlays_dir / "film_grain_subtle_16x9.mp4", 1920, 1080, _render_film_grain_mp4),
+    )
+    for key, out_p, tw, th, fn in specs:
+        if not _overlay_dims_match(out_p, tw, th):
+            fn(out_p, tw, th)
+        if out_p.exists():
+            results[key] = out_p
     return results
 
 

@@ -1342,6 +1342,19 @@ def generate_ass_subtitles(
         outline_px = 14
         shadow_px = 0
         words_per_chunk = max(2, min(4, int(words_per_chunk or 3)))
+    elif style_name == "selective_emphasis":
+        font_size = 48 if is_portrait else 42
+        border_style = 3
+        safe_box_hex, box_contrast = ensure_contrasting_box_color(bk.text_light, bk.caption_box_color, min_ratio=4.5)
+        ass_box = hex_to_ass_color(safe_box_hex, "00")
+        ass_primary = hex_to_ass_color(bk.text_light, "00")
+        ass_secondary = hex_to_ass_color(bk.accent, "00")
+        ass_outline_col = ass_box
+        ass_back_col = ass_box
+        outline_px = 12
+        shadow_px = 0
+        margin_v = int(height * 0.16) if is_portrait else int(height * 0.065)
+        words_per_chunk = max(3, min(6, int(words_per_chunk or 4)))
     else:
         font_size = 76 if style_name == "hormozi_pop" else (58 if style_name == "editorial_box" else 52)
         border_style = 3 if style_name == "editorial_box" else 1
@@ -1379,7 +1392,7 @@ Style: KeywordPopAccent,{accent_font},{kp_large_sz},{kp_accent_ass},{kp_accent_a
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     grouped: list[tuple[list[RemappedWord], float | None, float | None]] = []
-    chunk_fn = _chunk_phrase_words if style_name == "phrase_box" else (lambda ws, n: _chunk_words(ws, n))
+    chunk_fn = _chunk_phrase_words if style_name in {"phrase_box", "selective_emphasis"} else (lambda ws, n: _chunk_words(ws, n))
     if allowed_windows is not None:
         merged: list[list[float]] = []
         for ws, we in sorted(allowed_windows):
@@ -1423,6 +1436,26 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         for ew in (getattr(blueprint, "emphasis_words", None) or [])
         if str(ew or "").strip()
     }
+    if style_name == "selective_emphasis" and len(grouped) > 3:
+        _sel_signals = {"not", "never", "secret", "mistake", "rule", "key", "first", "step", "important", "why", "how", "but", "therefore", "truth", "system", "framework"}
+        filtered_grouped: list[tuple[list[RemappedWord], float | None, float | None]] = []
+        last_sel_t = -99.0
+        for g_idx, (ch, c_min, c_max) in enumerate(grouped):
+            if not ch:
+                continue
+            ch_t0 = max(c_min, ch[0].out_start) if c_min is not None else ch[0].out_start
+            raw_txt = " ".join(w.word for w in ch)
+            toks_low = {re.sub(r"[^\w]+", "", w.word.lower()) for w in ch}
+            has_emph = bool(emphasis_set & toks_low)
+            has_num = any(ch_c.isdigit() for ch_c in raw_txt) or any(sym in raw_txt for sym in ("%", "$", "?", "!"))
+            has_sig = bool(_sel_signals & toks_low)
+            is_anchor_edge = (g_idx == 0) or (g_idx == len(grouped) - 1)
+            long_gap = (ch_t0 - last_sel_t) >= 7.0
+            if is_anchor_edge or has_emph or has_num or has_sig or long_gap:
+                filtered_grouped.append((ch, c_min, c_max))
+                last_sel_t = ch_t0
+        if filtered_grouped:
+            grouped = filtered_grouped
 
     def _is_fragment_chunk(ch_list: list[RemappedWord], rs: float, re_t: float) -> bool:
         if not ch_list:
@@ -1773,6 +1806,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if style_name == "phrase_box":
             safe_phrase = escape_ass_text(phrase_raw)
             anim = f"{{{fn_tag}{pos_prefix}\\fad(80,40)\\fscx90\\fscy90\\t(0,90,\\fscx103\\fscy103)\\t(90,170,\\fscx100\\fscy100)}}"
+            events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{anim}{safe_phrase}")
+        elif style_name == "selective_emphasis":
+            safe_phrase = escape_ass_text(phrase_raw)
+            lt_pos = pos_prefix or f"\\an2\\pos({cx},{height - margin_v})"
+            anim = f"{{{fn_tag}{lt_pos}\\fad(120,160)}}"
             events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{anim}{safe_phrase}")
         else:
             k_parts: list[str] = []

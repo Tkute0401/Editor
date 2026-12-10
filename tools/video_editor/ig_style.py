@@ -198,18 +198,87 @@ def aggregate_style_profile(
     *,
     label: str | None = None,
     local_only: bool = True,
+    refs_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Aggregate editing style across one reel folder or a directory of multiple reel folders."""
     target_dir = Path(target_dir).resolve()
-    reel_dirs: list[Path] = []
-    if list(target_dir.glob("*.mp4")):
-        reel_dirs = [target_dir]
-    else:
-        for sub in sorted(target_dir.iterdir()):
-            if sub.is_dir() and list(sub.glob("*.mp4")):
-                reel_dirs.append(sub)
+
+    def _find_reel_dirs(root: Path) -> list[Path]:
+        if not root.exists():
+            return []
+        if list(root.glob("*.mp4")):
+            return [root]
+        return [sub for sub in sorted(root.iterdir()) if sub.is_dir() and list(sub.glob("*.mp4"))]
+
+    reel_dirs = _find_reel_dirs(target_dir)
+    if not reel_dirs and refs_dir is not None:
+        reel_dirs = _find_reel_dirs(Path(refs_dir).resolve())
+
     if not reel_dirs:
-        raise FileNotFoundError(f"No reel .mp4 files found under {target_dir}")
+        default_profile = {
+            "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+            "label": label or target_dir.name,
+            "reels_analyzed": 0,
+            "pacing": {
+                "median_shot_sec": 2.5,
+                "avg_cuts_per_min": 24.0,
+                "avg_hook_cuts_0_3s": 1.0,
+                "max_visual_hold_sec": 3.75,
+            },
+            "color_grade": {
+                "dominant_grade": "clean_creator",
+                "mean_luma": 0.0,
+                "mean_sat": 0.0,
+                "mean_warmth_rb": 0.0,
+            },
+            "audio": {"median_bpm": 0.0, "attributions": []},
+            "top_effects": [],
+            "post_intent": {"primary_intent": "general_creator", "distribution": {}},
+            "reels": [],
+        }
+        if target_dir.exists():
+            json_path = target_dir / "STYLE_PROFILE.json"
+            targets_path = target_dir / "style_targets.json"
+            md_path = target_dir / "STYLE_PROFILE.md"
+            atomic_write_text(json_path, json.dumps(default_profile, indent=2), encoding="utf-8")
+            atomic_write_text(
+                targets_path,
+                json.dumps(
+                    {
+                        "source": f"ig_style:{default_profile['label']}",
+                        "avg_shot_len_sec": 2.5,
+                        "max_visual_hold_sec": 3.75,
+                        "card_cadence_sec": 10.0,
+                        "min_speaker_ratio": 0.40,
+                        "default_transition": "cut",
+                        "recommended_grade": "clean_creator",
+                        "recommended_effects": [],
+                        "primary_intent": "general_creator",
+                        "median_bpm": 0.0,
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            atomic_write_text(
+                md_path,
+                f"# Instagram Editing Style Bible — `{default_profile['label']}`\n\n- **Reels Analyzed**: `0` (default creator targets)\n",
+                encoding="utf-8",
+            )
+            return {
+                "style_profile_json": str(json_path),
+                "style_targets_json": str(targets_path),
+                "style_profile_md": str(md_path),
+                "profile": default_profile,
+                "reels_analyzed": 0,
+            }
+        return {
+            "style_profile_json": None,
+            "style_targets_json": None,
+            "style_profile_md": None,
+            "profile": default_profile,
+            "reels_analyzed": 0,
+        }
 
     items = [analyze_reel_style(rd, cfg, local_only=local_only, run_ref_analysis=True) for rd in reel_dirs]
     med_shots = [float(it["median_shot_sec"]) for it in items if float(it.get("median_shot_sec", 0)) > 0]
@@ -334,11 +403,12 @@ def analyze_instagram_target(
     *,
     max_posts: int = 6,
     local_only: bool = False,
+    refs_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Fetch an Instagram reel or profile (policy-enforced) and run full Editing Style Analysis."""
     kind, ident = parse_ig_target(url_or_handle)
     out_root = Path(out_root).resolve()
-    repo_ig_root = (cfg.repo_root / "01_input" / "reference" / "ig").resolve()
+    repo_ig_root = Path(refs_dir).resolve() if refs_dir is not None else (cfg.repo_root / "01_input" / "reference" / "ig").resolve()
     if kind == "reel":
         dest = out_root / ident
         repo_fallback = repo_ig_root / ident

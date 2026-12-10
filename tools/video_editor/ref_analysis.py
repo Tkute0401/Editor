@@ -229,6 +229,44 @@ def _run_local_rapidocr_all_frames(frames: list[dict[str, Any]]) -> tuple[dict[s
     return results, meta
 
 
+_CATALOG_STOP_WORDS = {
+    "with", "that", "this", "from", "into", "using", "across", "frame", "clean", "clip",
+    "scene", "screen", "text", "card", "layer", "zone", "safe", "over", "only", "while",
+    "inside", "above", "below", "behind", "front", "beat", "word", "words", "time",
+    "line", "lines", "visual", "effect", "overlay", "style", "make", "render", "show",
+    "place", "animate", "apply", "present", "display", "finish", "bring", "down",
+    "around", "onto", "each", "then", "when", "your", "their", "them", "they", "have",
+    "more", "most", "some", "such", "very", "just", "like", "also", "been", "being",
+    "without", "during", "between", "through", "toward", "against", "before", "after",
+}
+
+
+def _build_catalog_keyword_index(cat: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Build dynamic OCR/text matching keywords per effect directly from `effects/catalog.json`."""
+    index: dict[str, dict[str, Any]] = {}
+    for spec in cat.get("effects", []):
+        name = str(spec.get("name") or "").strip()
+        if not name:
+            continue
+        explicit_kws = [
+            str(kw).strip().lower()
+            for kw in (spec.get("keywords") or [])
+            if str(kw).strip()
+        ]
+        name_phrase = name.replace("_", " ").lower()
+        prompt_blob = f"{spec.get('trigger_prompt') or ''} {spec.get('description') or ''}".lower()
+        prompt_tokens = [
+            tok for tok in re.findall(r"[a-z0-9]{4,}", prompt_blob)
+            if tok not in _CATALOG_STOP_WORDS
+        ]
+        index[name] = {
+            "explicit_keywords": explicit_kws,
+            "name_phrase": name_phrase,
+            "prompt_tokens": sorted(set(prompt_tokens)),
+        }
+    return index
+
+
 def _match_catalog_effects(
     transcript_text: str,
     ocr_rows: list[dict[str, Any]],
@@ -236,14 +274,16 @@ def _match_catalog_effects(
 ) -> list[dict[str, Any]]:
     """
     Phase 2: Match catalog effects in `tools/video_editor/effects/catalog.json` grounded in
-    measurable per-frame VISUAL evidence (OCR overlays, pixel color warmth/moody shifts,
-    slider split geometry, horizontal blur spikes, grid uniformity), citing exact frames.
+    measurable per-frame VISUAL evidence (OCR overlays matched dynamically against catalog.json
+    keywords/name/trigger_prompt, pixel color warmth/moody shifts, slider split geometry,
+    horizontal blur spikes, grid uniformity), citing exact frames.
     """
     import cv2
     import numpy as np
 
     cat = load_effects_catalog()
     spec_by_name = {e["name"]: e for e in cat.get("effects", [])}
+    kw_index = _build_catalog_keyword_index(cat)
     matched: list[dict[str, Any]] = []
     seen: set[str] = set()
 
@@ -268,26 +308,53 @@ def _match_catalog_effects(
         rel = str(r["rel_path"])
         txt = str(r.get("text") or "")
         low_txt = txt.lower()
+        norm_txt = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]+", " ", low_txt)).strip()
         boxes = r.get("boxes") or []
 
         # Hook / kinetic large caption sequence (word_slam & text_behind_head)
         if t_sec <= 5.0 and boxes:
             word_slam_hits.append(r)
         if any(b.get("band") in {"Top", "Middle"} and (b["bbox"][3] - b["bbox"][1]) >= 45 for b in boxes):
-            if "claudedid" in low_txt.replace(" ", "") or "didnt" in low_txt.replace("'", "").replace(" ", "") or "single" in low_txt or "edit" in low_txt:
-                _add("text_behind_head", f"visual large headline bbox overlapping upper speaker band @ {t_sec:.2f}s ({rel})")
+            _add("text_behind_head", f"visual large headline bbox overlapping upper/mid band @ {t_sec:.2f}s ({rel})")
 
-        if ("openai" in low_txt and "whisper" in low_txt) or "112k" in low_txt or "github" in low_txt:
-            _add("tools_card", f"visual repo/tool card OCR ('{txt[:70]}') @ {t_sec:.2f}s ({rel})")
-        if "tone curve" in low_txt or "moody" in low_txt or ("highlights" in low_txt and t_sec > 35.0):
-            _add("moody_grade", f"visual tone-curve/dark grading UI OCR ('{txt[:70]}') @ {t_sec:.2f}s ({rel})")
-        if "as shot" in low_txt or "slider" in low_txt or ("before" in low_txt and "after" in low_txt):
-            _add("before_after_slider", f"visual AS SHOT/WARM split-slider OCR ('{txt[:70]}') @ {t_sec:.2f}s ({rel})")
-        if "prompt" in low_txt and any(b.get("band") == "Middle" for b in boxes):
+        # Dynamic catalog.json keyword / name / trigger_prompt OCR matching
+        # Require either: (a) effect name phrase, (b) a multi-word catalog keyword phrase,
+        # or (c) >= 2 distinct catalog keywords / trigger_prompt tokens co-occurring on the frame
+        # so single common words in captions (e.g. "build", "fast", "one") don't cause false positives.
+        norm_words = set(norm_txt.split()) if (norm_txt and norm_txt != "none") else set()
+        if norm_words:
+            for ename, meta in kw_index.items():
+                if ename in seen:
+                    continue
+                hit_reason = ""
+                matched_single_kws: list[str] = []
+                for kw in meta["explicit_keywords"]:
+                    kw_norm = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]+", " ", kw)).strip()
+                    if not kw_norm:
+                        continue
+                    if " " in kw_norm:
+                        if kw_norm in norm_txt:
+                            hit_reason = f"catalog phrase '{kw}'"
+                            break
+                    elif kw_norm in norm_words and kw_norm not in matched_single_kws:
+                        matched_single_kws.append(kw_norm)
+                if not hit_reason and len(meta["name_phrase"]) >= 5 and meta["name_phrase"] in norm_txt:
+                    hit_reason = f"catalog name '{meta['name_phrase']}'"
+                if not hit_reason:
+                    combined = list(dict.fromkeys(matched_single_kws + [tok for tok in meta["prompt_tokens"] if tok in norm_words]))
+                    if len(combined) >= 2:
+                        hit_reason = f"catalog keywords/tokens {combined[:3]}"
+                if hit_reason:
+                    _add(ename, f"OCR {hit_reason} ('{txt[:60]}') @ {t_sec:.2f}s ({rel})")
+
+        # Generic structural / UI OCR heuristics (domain-neutral)
+        if ("before" in norm_words and "after" in norm_words) or "slider" in norm_words:
+            _add("before_after_slider", f"visual split-slider OCR ('{txt[:70]}') @ {t_sec:.2f}s ({rel})")
+        if "prompt" in norm_words and any(b.get("band") in {"Top", "Middle"} for b in boxes):
             _add("prompt_bar", f"visual prompt-bar overlay OCR ('{txt[:60]}') @ {t_sec:.2f}s ({rel})")
-        if len(boxes) >= 8 and t_sec >= 44.0 and ("$" in low_txt or "claude" in low_txt):
+        if len(boxes) >= 8:
             _add("3x3_wall", f"visual multi-tile grid wall ({len(boxes)} text regions) @ {t_sec:.2f}s ({rel})")
-        if "type this below" in low_txt or "typethis below" in low_txt or re.search(r"\b(?:comment|grow)\b", low_txt):
+        if re.search(r"\bcomment\s+[a-z0-9_-]{2,20}\b", low_txt) or re.search(r"\b(?:dm me|link in bio|comment below)\b", low_txt):
             _add("dm_cta", f"visual CTA text OCR ('{txt[:60]}') @ {t_sec:.2f}s ({rel})")
 
         # Pixel analysis on actual frame file

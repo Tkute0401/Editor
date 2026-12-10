@@ -78,6 +78,39 @@ ALLOWED_DOWNLOAD_DOMAINS = frozenset(
         "api.freesound.org",
         "jamendo.com",
         "prod-1.storage.jamendo.com",
+        "overlayshelf.com",
+        "www.overlayshelf.com",
+        "freecreativestuff.com",
+        "www.freecreativestuff.com",
+        "freepd.com",
+        "www.freepd.com",
+        "kenney.nl",
+        "www.kenney.nl",
+        "incompetech.com",
+        "www.incompetech.com",
+        "opengameart.org",
+        "www.opengameart.org",
+        "freestockfootagearchive.com",
+        "www.freestockfootagearchive.com",
+        "ineedfx.com",
+        "www.ineedfx.com",
+        "mixkit.co",
+        "www.mixkit.co",
+        "tenor.googleapis.com",
+        "sound-effects.bbcrewind.co.uk",
+        "myinstants.com",
+        "www.myinstants.com",
+        "cinepacks.store",
+        "www.cinepacks.store",
+        "productioncrate.com",
+        "www.productioncrate.com",
+        "footagecrate.com",
+        "www.footagecrate.com",
+        "raw.githubusercontent.com",
+        "github.com",
+        "dig.ccmixter.org",
+        "freemusicarchive.org",
+        "files.freemusicarchive.org",
     }
 )
 
@@ -104,6 +137,11 @@ class EditorConfig:
     freesound_api_key: str = ""
     unsplash_access_key: str = ""
     imgflip_api_key: str = ""
+    google_drive_access_token: str = ""
+    google_drive_credentials_path: str = ""
+    google_drive_target_folder_id: str = "1hRPVbFSnMZCZP-z-0xTSnV-TYITWkL16"
+    google_drive_mirror_folder_id: str = "1isPj3JUlSLrYQXdJxVX98ig3mN-A-1N3"
+    remotion_concurrency: int = 2
 
     @property
     def ffmpeg_bin(self) -> Path | None:
@@ -148,6 +186,12 @@ def load_config(env_path: Path | None = None) -> EditorConfig:
     temp_root = storage_root / "temp"
     remotion_cache = storage_root / "remotion_cache"
 
+    raw_remotion_conc = os.environ.get("VIDEO_EDITOR_REMOTION_CONCURRENCY", "2").strip()
+    try:
+        remotion_conc = max(1, int(raw_remotion_conc or "2"))
+    except ValueError:
+        remotion_conc = 2
+
     return EditorConfig(
         repo_root=REPO_ROOT,
         storage_root=storage_root,
@@ -169,6 +213,15 @@ def load_config(env_path: Path | None = None) -> EditorConfig:
         freesound_api_key=os.environ.get("FREESOUND_API_KEY", "").strip(),
         unsplash_access_key=os.environ.get("UNSPLASH_ACCESS_KEY", "").strip(),
         imgflip_api_key=os.environ.get("IMGFLIP_API_KEY", "").strip(),
+        google_drive_access_token=os.environ.get("GOOGLE_DRIVE_ACCESS_TOKEN", "").strip(),
+        google_drive_credentials_path=os.environ.get("GOOGLE_DRIVE_CREDENTIALS_PATH", "").strip(),
+        google_drive_target_folder_id=(
+            os.environ.get("GOOGLE_DRIVE_TARGET_FOLDER_ID", "").strip() or "1hRPVbFSnMZCZP-z-0xTSnV-TYITWkL16"
+        ),
+        google_drive_mirror_folder_id=(
+            os.environ.get("GOOGLE_DRIVE_MIRROR_FOLDER_ID", "").strip() or "1isPj3JUlSLrYQXdJxVX98ig3mN-A-1N3"
+        ),
+        remotion_concurrency=remotion_conc,
     )
 
 
@@ -197,6 +250,7 @@ def redact_secrets(text: str, cfg: EditorConfig | None = None) -> str:
                 cfg.freesound_api_key,
                 cfg.unsplash_access_key,
                 cfg.imgflip_api_key,
+                cfg.google_drive_access_token,
             ]
         )
     for env_key in (
@@ -209,6 +263,10 @@ def redact_secrets(text: str, cfg: EditorConfig | None = None) -> str:
         "FREESOUND_API_KEY",
         "UNSPLASH_ACCESS_KEY",
         "IMGFLIP_API_KEY",
+        "GOOGLE_DRIVE_ACCESS_TOKEN",
+        "GOOGLE_DRIVE_OAUTH_TOKEN",
+        "GOOGLE_DRIVE_REFRESH_TOKEN",
+        "GOOGLE_DRIVE_CLIENT_SECRET",
         "HF_TOKEN",
         "HUGGINGFACE_HUB_TOKEN",
         "GEMINI_API_KEY",
@@ -228,7 +286,7 @@ def redact_secrets(text: str, cfg: EditorConfig | None = None) -> str:
     for secret in secrets:
         if len(secret) >= 6:
             out = out.replace(secret, "***REDACTED***")
-    out = re.sub(r"([?&](?:key|api_key|token)=)[^&\s]+", r"\1***REDACTED***", out, flags=re.IGNORECASE)
+    out = re.sub(r"([?&](?:key|api_key|token|access_token)=)[^&\s]+", r"\1***REDACTED***", out, flags=re.IGNORECASE)
     out = re.sub(r"(Bearer\s+)[A-Za-z0-9._\-]+", r"\1***REDACTED***", out, flags=re.IGNORECASE)
     return out
 

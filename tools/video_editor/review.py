@@ -442,8 +442,15 @@ def verify_caption_occlusion_5fps(
 
     spans = _parse_ass_caption_events(ass_path, w, h)
     step = 0.20
-    sample_times = [round(t * step, 3) for t in range(int(dur_s / step) + 1) if t * step < dur_s]
-    sample_times = sample_times[:max_samples]
+    all_times = [round(t * step, 3) for t in range(int(dur_s / step) + 1) if t * step < dur_s]
+    if max_samples > 0 and len(all_times) > max_samples:
+        stride_idxs = sorted({
+            min(len(all_times) - 1, int(round(i * (len(all_times) - 1) / float(max(1, max_samples - 1)))))
+            for i in range(max_samples)
+        })
+        sample_times = [all_times[idx] for idx in stride_idxs]
+    else:
+        sample_times = all_times
 
     rows_out: list[dict[str, Any]] = []
     failing_rows: list[dict[str, Any]] = []
@@ -1697,42 +1704,35 @@ def _parse_reviewer_json(reply: str) -> tuple[bool, list[dict[str, Any]] | None]
     return False, None
 
 
+def _stratified_frame_sample(frame_records: list[dict[str, Any]], max_frames: int = 8) -> list[dict[str, Any]]:
+    """Select up to `max_frames` frames evenly spanning start, middle, and end of `frame_records`."""
+    valid = [fr for fr in frame_records if Path(str(fr.get("path", ""))).is_file()]
+    if len(valid) <= max_frames:
+        return valid
+    idxs = sorted({
+        min(len(valid) - 1, int(round(i * (len(valid) - 1) / float(max(1, max_frames - 1)))))
+        for i in range(max_frames)
+    })
+    return [valid[i] for i in idxs]
+
+
 def run_vision_reviewers(
     frame_records: list[dict[str, Any]],
     cfg: EditorConfig,
     *,
     max_reviewers: int = 3,
     allow_remote_vision: bool = True,
+    stratified_passes: bool = False,
+    max_frames_per_call: int = 2,
 ) -> list[dict[str, Any]]:
     """
     Run up to 3 router-based vision reviewers ONE AT A TIME across different healthy vision models.
-    ALL reviewers send at most 2 frames per request with JSON-only schema & token cap (600),
+    ALL reviewers send at most `max_frames_per_call` (2) frames per request with JSON-only schema & token cap (600),
     retrying once on parse/API failure before falling back to `NOT REVIEWED` (never fake `PASS`).
+    When `stratified_passes=True`, samples up to 8 stratified start/mid/end frames in 2-frame batches (max 4 calls).
     """
-    frames_used = frame_records[:2]
-    frame_paths = [Path(fr["path"]) for fr in frames_used if Path(fr["path"]).is_file()]
-    ts_manifest = ", ".join(f"id_{i+1}={fr['timestamp_sec']:.2f}s ({fr['tag']})" for i, fr in enumerate(frames_used))
-
-    reviewer_prompts = [
-        (
-            "Face & Framing Reviewer",
-            f"Frames (max 2): [{ts_manifest}]. Inspect speaker face/chin vs captions.\n"
-            'Return ONLY valid minified JSON: {"checks": [{"phrase_id": 1, "overlap": "yes"|"no", "timestamp": "0.00s"}]}',
-        ),
-        (
-            "Legibility & Safe Zones Reviewer",
-            f"Frames (max 2): [{ts_manifest}]. Check Q1: text clipped/low-contrast or overlapping graphics/cards? Q2: two keyword pops overlapping?\n"
-            'Return ONLY valid minified JSON: {"q1": "yes"|"no", "q2": "yes"|"no", "timestamp": "0.00s"}',
-        ),
-        (
-            "Hook & Visual Quality Reviewer",
-            f"Frames (max 2): [{ts_manifest}]. Check Q1: static empty hook (<=1.0s)? Q2: garbled/corrupted graphics or ghosted transition?\n"
-            'Return ONLY valid minified JSON: {"q1": "yes"|"no", "q2": "yes"|"no", "timestamp": "0.00s"}',
-        ),
-    ][:max_reviewers]
-
+    per_call = max(1, min(2, int(max_frames_per_call)))
     candidates = get_role_candidates("vision", cfg)
-    # Deduplicate by (provider, model) and select up to 3 different models
     distinct_models: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
     for c in candidates:
@@ -1740,6 +1740,158 @@ def run_vision_reviewers(
         if key not in seen:
             seen.add(key)
             distinct_models.append(key)
+
+    if stratified_passes:
+        strat_frames = _stratified_frame_sample(frame_records, max_frames=8)
+        batches = [strat_frames[i : i + per_call] for i in range(0, len(strat_frames), per_call)][:4]
+        batch_roles = [
+            ("Face & Framing Reviewer (Start)", True),
+            ("Legibility & Safe Zones Reviewer (Mid-Early)", False),
+            ("Hook & Visual Quality Reviewer (Mid-Late)", False),
+            ("End & Overall Continuity Reviewer (End)", False),
+        ]
+        if not batches:
+            return [
+                {
+                    "reviewer": "Stratified Vision QA",
+                    "model": "none",
+                    "status": "NOT REVIEWED",
+                    "reason": "no_frames",
+                    "frames_inspected": 0,
+                    "stratified_passes": True,
+                    "response": "",
+                }
+            ]
+        results: list[dict[str, Any]] = []
+        for b_idx, batch in enumerate(batches):
+            role_title, is_face_reviewer = batch_roles[b_idx % len(batch_roles)]
+            b_paths = [Path(fr["path"]) for fr in batch if Path(str(fr.get("path", ""))).is_file()][:per_call]
+            ts_manifest = ", ".join(f"id_{i+1}={fr['timestamp_sec']:.2f}s ({fr['tag']})" for i, fr in enumerate(batch))
+            if is_face_reviewer:
+                q_prompt = (
+                    f"Frames (max {per_call}): [{ts_manifest}]. Inspect speaker face/chin vs captions.\n"
+                    'Return ONLY valid minified JSON: {"checks": [{"phrase_id": 1, "overlap": "yes"|"no", "timestamp": "0.00s"}]}'
+                )
+                req_sys = 'You are a strict video QA inspector. Output ONLY valid JSON: {"checks":[{"phrase_id":1,"overlap":"no","timestamp":"0.00s"}]}. No prose.'
+                req_max_tokens = 400
+            else:
+                q_prompt = (
+                    f"Frames (max {per_call}): [{ts_manifest}]. Check Q1: text clipped/low-contrast or overlapping graphics/cards? Q2: garbled graphics or ghosted transition?\n"
+                    'Return ONLY valid minified JSON: {"q1": "yes"|"no", "q2": "yes"|"no", "timestamp": "0.00s"}'
+                )
+                req_sys = 'You are a strict video QA inspector. Output ONLY valid JSON: {"q1":"no","q2":"no","timestamp":"0.00s"}. No prose.'
+                req_max_tokens = 600
+
+            if not allow_remote_vision or not b_paths:
+                results.append(
+                    {
+                        "reviewer": role_title,
+                        "model": "none",
+                        "status": "NOT REVIEWED",
+                        "reason": "local_only_or_no_frames",
+                        "frames_inspected": 0,
+                        "batch_index": b_idx,
+                        "stratified_passes": True,
+                        "response": "",
+                    }
+                )
+                continue
+
+            model_choice = distinct_models[b_idx % len(distinct_models)] if distinct_models else None
+            if model_choice is None:
+                results.append(
+                    {
+                        "reviewer": role_title,
+                        "model": "none",
+                        "status": "NOT REVIEWED",
+                        "reason": "no_healthy_vision_candidates",
+                        "frames_inspected": len(b_paths),
+                        "batch_index": b_idx,
+                        "stratified_passes": True,
+                        "response": "",
+                    }
+                )
+                continue
+
+            res: dict[str, Any] = {}
+            reply = ""
+            parsed_checks: list[dict[str, Any]] | None = None
+            valid_legacy = False
+            for _try in range(2):
+                res = call_role(
+                    "vision",
+                    prompt=q_prompt,
+                    system_prompt=req_sys,
+                    image_paths=b_paths,
+                    model_override=model_choice,
+                    max_tokens=req_max_tokens,
+                    cfg=cfg,
+                )
+                reply = str(res.get("text") or "").strip() if res.get("ok") else ""
+                if res.get("ok"):
+                    ok_json, parsed_checks = _parse_reviewer_json(reply)
+                    if ok_json and parsed_checks is not None:
+                        break
+                    if re.search(r"(?m)^-\s*t=[0-9.]+.*Q[12]\s*:\s*(YES|NO)\b", reply, flags=re.IGNORECASE):
+                        valid_legacy = True
+                        break
+
+            if not res.get("ok") or (parsed_checks is None and not valid_legacy):
+                results.append(
+                    {
+                        "reviewer": role_title,
+                        "model": f"{model_choice[0]}:{model_choice[1]}",
+                        "status": "NOT REVIEWED",
+                        "reason": str(res.get("reason") or "invalid_json_after_retry"),
+                        "frames_inspected": len(b_paths),
+                        "batch_index": b_idx,
+                        "stratified_passes": True,
+                        "response": reply,
+                    }
+                )
+                continue
+
+            if parsed_checks is not None:
+                has_yes_issue = any(c.get("overlap") == "yes" or c.get("issue") == "yes" for c in parsed_checks)
+            else:
+                has_yes_issue = bool(re.search(r"\bQ[12]\s*:\s*YES\b", reply, flags=re.IGNORECASE))
+            results.append(
+                {
+                    "reviewer": role_title,
+                    "model": f"{model_choice[0]}:{model_choice[1]}",
+                    "status": "FAIL" if has_yes_issue else "PASS",
+                    "reason": "ok",
+                    "frames_inspected": len(b_paths),
+                    "batch_index": b_idx,
+                    "stratified_passes": True,
+                    "checks": parsed_checks,
+                    "cache_hit": bool(res.get("cache_hit")),
+                    "response": reply,
+                }
+            )
+        return results
+
+    frames_used = frame_records[:per_call]
+    frame_paths = [Path(fr["path"]) for fr in frames_used if Path(fr["path"]).is_file()]
+    ts_manifest = ", ".join(f"id_{i+1}={fr['timestamp_sec']:.2f}s ({fr['tag']})" for i, fr in enumerate(frames_used))
+
+    reviewer_prompts = [
+        (
+            "Face & Framing Reviewer",
+            f"Frames (max {per_call}): [{ts_manifest}]. Inspect speaker face/chin vs captions.\n"
+            'Return ONLY valid minified JSON: {"checks": [{"phrase_id": 1, "overlap": "yes"|"no", "timestamp": "0.00s"}]}',
+        ),
+        (
+            "Legibility & Safe Zones Reviewer",
+            f"Frames (max {per_call}): [{ts_manifest}]. Check Q1: text clipped/low-contrast or overlapping graphics/cards? Q2: two keyword pops overlapping?\n"
+            'Return ONLY valid minified JSON: {"q1": "yes"|"no", "q2": "yes"|"no", "timestamp": "0.00s"}',
+        ),
+        (
+            "Hook & Visual Quality Reviewer",
+            f"Frames (max {per_call}): [{ts_manifest}]. Check Q1: static empty hook (<=1.0s)? Q2: garbled/corrupted graphics or ghosted transition?\n"
+            'Return ONLY valid minified JSON: {"q1": "yes"|"no", "q2": "yes"|"no", "timestamp": "0.00s"}',
+        ),
+    ][:max_reviewers]
 
     results: list[dict[str, Any]] = []
     for r_idx, (role_title, question_prompt) in enumerate(reviewer_prompts):
@@ -1845,6 +1997,7 @@ def run_creative_review(
     metrics: dict[str, Any] | None = None,
     mp4_path: Path | None = None,
     allow_remote_vision: bool = True,
+    stratified_passes: bool | None = None,
 ) -> dict[str, Any]:
     """Run scripted checks + sequential vision reviewers and write 04_output/REVIEW.md."""
     cfg = cfg or load_config()
@@ -1861,7 +2014,19 @@ def run_creative_review(
         metrics=metrics,
         frame_records=frames,
     )
-    vision_reviews = run_vision_reviewers(frames, cfg, max_reviewers=3, allow_remote_vision=allow_remote_vision)
+    total_dur = sum((c.source_end - c.source_start) / max(0.01, c.speed) for c in blueprint.cuts)
+    use_stratified = (
+        bool(stratified_passes)
+        if stratified_passes is not None
+        else ((blueprint.target_format != "format_1_shorts") or (total_dur > 20.0))
+    )
+    vision_reviews = run_vision_reviewers(
+        frames,
+        cfg,
+        max_reviewers=3,
+        allow_remote_vision=allow_remote_vision,
+        stratified_passes=use_stratified,
+    )
 
     any_not_reviewed = any(v["status"] == "NOT REVIEWED" for v in vision_reviews)
     any_vision_fail = any(v["status"] == "FAIL" for v in vision_reviews)
