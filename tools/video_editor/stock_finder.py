@@ -16,9 +16,10 @@ from urllib.parse import urlparse
 import httpx
 
 from .config import TOOLS_DIR, EditorConfig, atomic_write_text, load_config, redact_secrets, run_subprocess
+from .global_library import LONGFORM_FORMATS, _normalize_format_type, enforce_copyright_free
 from .ingest import next_clip_id, sha256_file, validate_public_url
 from .media_analyzer import build_contact_sheet, probe_media_item
-from .schemas import EditBlueprint, MediaItem, ProjectManifest
+from .schemas import EditBlueprint, FormatType, MediaItem, ProjectManifest
 
 BROLL_SOURCES_PATH = TOOLS_DIR / "broll_sources.json"
 SOURCES_CSV_COLUMNS = [
@@ -550,19 +551,38 @@ def _search_wikimedia_images(query: str, per_page: int = 5) -> list[dict]:
         if not img_url:
             continue
         meta = info.get("extmetadata") or {}
-        lic = (meta.get("LicenseShortName") or {}).get("value", "Wikimedia Commons")
+        lic = str(((meta.get("LicenseShortName") or {}).get("value") or "")).strip()
+        lic_url = str(((meta.get("LicenseUrl") or {}).get("value") or "")).strip()
+        copyrighted_flag = str(((meta.get("Copyrighted") or {}).get("value") or "")).strip()
+        meta_desc = re.sub(r"<[^>]+>", "", str(((meta.get("ImageDescription") or {}).get("value") or "")))
+        artist = re.sub(r"<[^>]+>", "", str(((meta.get("Artist") or {}).get("value") or ""))).strip() or "Wikimedia Commons"
+        if copyrighted_flag.lower() == "true" and not lic:
+            continue
+        ok_lic, lkind, norm_lic = classify_open_license(lic, lic_url, meta_desc, source_id="wikimedia")
+        if not ok_lic:
+            continue
         w = int(info.get("width") or 0)
         h = int(info.get("height") or 0)
         if w > 0 and h > 0 and min(w, h) < 320:
             continue
+        display_title = str(page.get("title") or f"Wikimedia Image {pid}").replace("File:", "").strip()
+        desc_url = str(info.get("descriptionurl") or img_url)
+        credit = f"{display_title} by {artist} ({norm_lic}) | {desc_url}"
         results.append(
             {
                 "source": "wikimedia_image",
+                "source_id": "wikimedia",
                 "id": pid,
                 "url": img_url,
+                "source_url": desc_url,
+                "author": artist,
+                "license": norm_lic,
+                "license_kind": lkind,
+                "license_tier": "pd_cc0" if lkind in {"public_domain", "cc0"} else "royalty_free",
+                "license_url": lic_url or "https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia",
+                "attribution_text": credit,
                 "media_kind": "image",
-                "license_tier": "pd_cc0",
-                "credit": f"{page.get('title', 'Wikimedia Image')} ({lic})",
+                "credit": credit,
                 "title": f"wikimedia_img_{pid}",
             }
         )
@@ -1404,15 +1424,34 @@ def _search_wikimedia_gifs(query: str, per_page: int = 5) -> list[dict]:
         if not gif_url:
             continue
         meta = info.get("extmetadata") or {}
-        lic = (meta.get("LicenseShortName") or {}).get("value", "Wikimedia Commons")
+        lic = str(((meta.get("LicenseShortName") or {}).get("value") or "")).strip()
+        lic_url = str(((meta.get("LicenseUrl") or {}).get("value") or "")).strip()
+        copyrighted_flag = str(((meta.get("Copyrighted") or {}).get("value") or "")).strip()
+        meta_desc = re.sub(r"<[^>]+>", "", str(((meta.get("ImageDescription") or {}).get("value") or "")))
+        artist = re.sub(r"<[^>]+>", "", str(((meta.get("Artist") or {}).get("value") or ""))).strip() or "Wikimedia Commons"
+        if copyrighted_flag.lower() == "true" and not lic:
+            continue
+        ok_lic, lkind, norm_lic = classify_open_license(lic, lic_url, meta_desc, source_id="wikimedia")
+        if not ok_lic:
+            continue
+        display_title = str(page.get("title") or f"Wikimedia GIF {pid}").replace("File:", "").strip()
+        desc_url = str(info.get("descriptionurl") or gif_url)
+        credit = f"{display_title} by {artist} ({norm_lic}) | {desc_url}"
         results.append(
             {
                 "source": "wikimedia_gif",
+                "source_id": "wikimedia",
                 "id": pid,
                 "url": gif_url,
+                "source_url": desc_url,
+                "author": artist,
+                "license": norm_lic,
+                "license_kind": lkind,
+                "license_tier": "pd_cc0" if lkind in {"public_domain", "cc0"} else "royalty_free",
+                "license_url": lic_url or "https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia",
+                "attribution_text": credit,
                 "media_kind": "gif",
-                "license_tier": "pd_cc0",
-                "credit": f"{page.get('title', 'Wikimedia GIF')} ({lic})",
+                "credit": credit,
                 "title": f"wikimedia_gif_{pid}.gif",
             }
         )
@@ -1437,10 +1476,14 @@ def fetch_stock_broll(
     media_kinds: tuple[str, ...] | list[str] = ("video", "image", "gif"),
     min_video_motion: float = 0.0,
     client_slug: str | None = None,
+    target_format: FormatType = "format_1_shorts",
 ) -> tuple[list[MediaItem], list[str]]:
     """Fetch B-roll videos, checking client_library BEFORE any external stock API; runs per-frame audit & proxy generation."""
     from .client_library import resolve_project_client_slug, stage_client_library_matches_to_project
     from .motion_analyzer import audit_broll_video
+
+    eff_format = _normalize_format_type(target_format)
+    is_longform = eff_format in LONGFORM_FORMATS
 
     added: list[MediaItem] = []
     notes: list[str] = []
@@ -1463,12 +1506,12 @@ def fetch_stock_broll(
         or include_nasa
         or (include_picsum and bool(sources_reg.get("picsum", {}).get("enabled")))
         or (include_unsplash and bool(cfg.unsplash_access_key))
-        or (include_imgflip and bool(cfg.imgflip_api_key))
+        or (include_imgflip and bool(cfg.imgflip_api_key) and not is_longform)
         or coverr_enabled
         or cfg.pexels_api_key
         or cfg.pixabay_api_key
-        or cfg.giphy_api_key
-        or cfg.tenor_api_key
+        or (cfg.giphy_api_key and not is_longform)
+        or (cfg.tenor_api_key and not is_longform)
     )
     if not has_any_source:
         return added, notes + [
@@ -1523,12 +1566,12 @@ def fetch_stock_broll(
                     candidates.extend(_search_wikimedia_gifs(query))
                 except Exception as exc:
                     notes.append(f"Wikimedia GIF query '{query}' skipped: {redact_secrets(str(exc), cfg)}")
-            if cfg.giphy_api_key:
+            if cfg.giphy_api_key and not is_longform:
                 try:
                     candidates.extend(_search_giphy_gifs(query, cfg.giphy_api_key))
                 except Exception as exc:
                     notes.append(f"GIPHY query '{query}' skipped: {redact_secrets(str(exc), cfg)}")
-            if cfg.tenor_api_key:
+            if cfg.tenor_api_key and not is_longform:
                 try:
                     candidates.extend(_search_tenor_gifs(query, cfg.tenor_api_key))
                 except Exception as exc:
@@ -1550,7 +1593,7 @@ def fetch_stock_broll(
                     candidates.extend(_search_wikimedia_images(query))
                 except Exception as exc:
                     notes.append(f"Wikimedia image query '{query}' skipped: {redact_secrets(str(exc), cfg)}")
-            if include_imgflip and cfg.imgflip_api_key:
+            if include_imgflip and cfg.imgflip_api_key and not is_longform:
                 try:
                     candidates.extend(_search_imgflip_memes(query, cfg.imgflip_api_key, budget=budget, cfg=cfg))
                 except Exception as exc:
@@ -1573,6 +1616,15 @@ def fetch_stock_broll(
         for cand in candidates:
             if downloaded >= max_per_query or budget.downloads >= budget.max_downloads:
                 break
+            ok_fmt, _fmt_reason = enforce_copyright_free(
+                eff_format,
+                str(cand.get("license") or ""),
+                source=str(cand.get("source_id") or cand.get("source") or ""),
+                license_text=f"{cand.get('license_kind', '')} {cand.get('risk', '')}",
+                license_tier=str(cand.get("license_tier") or ""),
+            )
+            if not ok_fmt:
+                continue
             cw, ch = int(cand.get("width") or 0), int(cand.get("height") or 0)
             # Low-res (<1080p) allowed ONLY as overlay_texture/pip; portrait/framed_landscape preferred
             is_open_archive = cand.get("source") in {
@@ -1821,6 +1873,10 @@ def load_broll_sources(
             item["enabled"] = False
         elif sid == "giphy":
             item["enabled"] = bool(cfg.giphy_api_key or os.environ.get("GIPHY_API_KEY", "").strip())
+        elif sid == "tenor":
+            item["enabled"] = bool(cfg.tenor_api_key or os.environ.get("TENOR_API_KEY", "").strip())
+        elif sid == "freesound":
+            item["enabled"] = bool(cfg.freesound_api_key or os.environ.get("FREESOUND_API_KEY", "").strip())
         elif sid == "imgflip":
             item["enabled"] = bool(cfg.imgflip_api_key or os.environ.get("IMGFLIP_API_KEY", "").strip())
         elif sid == "getty_images_mcp":

@@ -85,38 +85,94 @@ def probe_media_item(item: MediaItem, project_dir: Path, cfg: EditorConfig) -> M
 
     item.has_audio = len(a_streams) > 0
     if item.has_audio and item.category in {"raw", "audio"}:
-        item.has_speech = detect_non_silent_audio(abs_path, cfg)
+        item.has_speech = detect_non_silent_audio(abs_path, cfg, duration_sec=item.duration_sec or None)
     if (v_streams and item.width > 0 and item.height > 0) or a_streams:
         item.analyzed = True
     return item
 
 
-def detect_non_silent_audio(media_path: Path, cfg: EditorConfig) -> bool:
-    """Fast volumedetect probe distinguishing real recorded audio from silent/muted footage."""
+def _probe_duration_sec(media_path: Path, cfg: EditorConfig) -> float:
+    fp = cfg.ffprobe_bin
+    if not fp or not media_path.exists():
+        return 0.0
+    res = run_subprocess(
+        [str(fp), "-v", "quiet", "-print_format", "json", "-show_format", str(media_path)],
+        timeout_sec=20,
+        cfg=cfg,
+    )
+    if res.returncode != 0 or not res.stdout.strip():
+        return 0.0
+    try:
+        return float((json.loads(res.stdout).get("format") or {}).get("duration") or 0.0)
+    except Exception:
+        return 0.0
+
+
+def detect_non_silent_audio(
+    media_path: Path,
+    cfg: EditorConfig,
+    *,
+    duration_sec: float | None = None,
+) -> bool:
+    """Adaptive volumedetect probe distinguishing real recorded audio from silent/muted footage across full duration."""
     ff = cfg.ffmpeg_bin
     if not ff:
         return False
-    cmd = [
-        str(ff),
-        "-hide_banner",
-        "-protocol_whitelist",
-        "file,pipe",
-        "-t",
-        "45",
-        "-i",
-        str(media_path),
-        "-af",
-        "volumedetect",
-        "-f",
-        "null",
-        "-",
-    ]
-    res = run_subprocess(cmd, timeout_sec=45, cfg=cfg)
-    match = re.search(r"mean_volume:\s*([-\d.]+)\s*dB", res.stderr)
-    if not match:
-        return False
-    mean_db = float(match.group(1))
-    return mean_db > -48.0
+
+    dur = float(duration_sec) if (duration_sec is not None and duration_sec > 0) else _probe_duration_sec(media_path, cfg)
+
+    # For clips up to 300s (or unknown duration), run a single fast audio-only full-duration pass.
+    if dur <= 300.0:
+        timeout_s = max(60, min(300, int((dur if dur > 0 else 120.0) * 0.5) + 30))
+        cmd = [
+            str(ff),
+            "-hide_banner",
+            "-protocol_whitelist",
+            "file,pipe",
+            "-i",
+            str(media_path),
+            "-vn",
+            "-af",
+            "volumedetect",
+            "-f",
+            "null",
+            "-",
+        ]
+        res = run_subprocess(cmd, timeout_sec=timeout_s, cfg=cfg)
+        match = re.search(r"mean_volume:\s*([-\d.]+)\s*dB", res.stderr)
+        if not match:
+            return False
+        return float(match.group(1)) > -48.0
+
+    # For very long clips (>300s), probe 8 evenly strided 30s windows across [0, dur] so speech anywhere is caught fast.
+    n_windows = 8
+    win_sec = 30.0
+    max_start = max(0.0, dur - win_sec)
+    for i in range(n_windows):
+        t0 = round(max_start * (i / float(n_windows - 1)), 2) if n_windows > 1 else 0.0
+        cmd = [
+            str(ff),
+            "-hide_banner",
+            "-protocol_whitelist",
+            "file,pipe",
+            "-ss",
+            f"{t0:.2f}",
+            "-t",
+            f"{win_sec:.1f}",
+            "-i",
+            str(media_path),
+            "-vn",
+            "-af",
+            "volumedetect",
+            "-f",
+            "null",
+            "-",
+        ]
+        res = run_subprocess(cmd, timeout_sec=45, cfg=cfg)
+        match = re.search(r"mean_volume:\s*([-\d.]+)\s*dB", res.stderr)
+        if match and float(match.group(1)) > -48.0:
+            return True
+    return False
 
 
 def build_contact_sheet(
@@ -207,7 +263,7 @@ def analyze_reference_pacing(item: MediaItem, project_dir: Path, cfg: EditorConf
         return {"clip_id": item.clip_id, "cuts_per_min": 0.0, "duration_sec": item.duration_sec}
 
     src = project_dir / item.relative_path
-    sample_sec = min(float(item.duration_sec), 180.0)
+    sample_sec = min(float(item.duration_sec), 600.0)
     cmd = [
         str(ff),
         "-hide_banner",
@@ -223,7 +279,8 @@ def analyze_reference_pacing(item: MediaItem, project_dir: Path, cfg: EditorConf
         "null",
         "-",
     ]
-    res = run_subprocess(cmd, timeout_sec=60, cfg=cfg)
+    timeout_s = max(60, min(300, int(sample_sec * 0.5) + 30))
+    res = run_subprocess(cmd, timeout_sec=timeout_s, cfg=cfg)
     pts_matches = re.findall(r"pts_time:([\d.]+)", res.stderr)
     cut_times = [round(float(x), 2) for x in pts_matches]
     cuts_per_min = round((len(cut_times) / max(sample_sec, 1.0)) * 60.0, 1)
@@ -261,7 +318,7 @@ def analyze_manifest(manifest: ProjectManifest, project_dir: Path, cfg: EditorCo
         if item.category == "raw" and abs_path.exists() and item.media_kind == "video":
             track_face_and_captions(item, project_dir)
             build_watch_proxy(item, project_dir, cfg, max_sec=35.0)
-            m_data = analyze_video_motion(abs_path, sample_fps=8.0, max_sec=60.0)
+            m_data = analyze_video_motion(abs_path, sample_fps=8.0, max_sec=None)
             item.motion_score = float(m_data.get("motion_score", 0.0))
             raw_motion[item.clip_id] = m_data
         elif item.category in {"broll_drive", "broll_stock"} and abs_path.exists():
@@ -269,7 +326,7 @@ def analyze_manifest(manifest: ProjectManifest, project_dir: Path, cfg: EditorCo
         elif item.category == "reference" and abs_path.exists():
             ref_profiles.append(analyze_reference_pacing(item, project_dir, cfg))
             build_watch_proxy(item, project_dir, cfg, max_sec=25.0)
-            ref_motion[item.clip_id] = analyze_video_motion(abs_path, sample_fps=10.0, max_sec=60.0)
+            ref_motion[item.clip_id] = analyze_video_motion(abs_path, sample_fps=10.0, max_sec=None)
 
     motion_profile = {
         "raw_motion": raw_motion,

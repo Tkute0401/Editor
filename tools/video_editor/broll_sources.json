@@ -7,6 +7,7 @@
       "mode": "api",
       "enabled": true,
       "cost": "free",
+      "license_tier": "longform_safe",
       "license_summary": "Per-item rights set by uploader; accept only Public Domain Mark, CC0, or CC-BY and mark risk=archive_unverified.",
       "license_url": "https://archive.org/about/terms.php",
       "license_read_on": "2026-12-06",
@@ -23,6 +24,7 @@
       "mode": "api",
       "enabled": true,
       "cost": "free",
+      "license_tier": "longform_safe",
       "license_summary": "NASA-created media is generally not copyrighted in the US when credited cleanly without implying NASA endorsement.",
       "license_url": "https://www.nasa.gov/multimedia/guidelines/index.html",
       "license_read_on": "2026-12-06",
@@ -39,6 +41,7 @@
       "mode": "api",
       "enabled": true,
       "cost": "free",
+      "license_tier": "longform_safe",
       "license_summary": "Collaborative repository; accept only verified Public Domain, CC0, or CC-BY items with creator attribution.",
       "license_url": "https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia",
       "license_read_on": "2026-12-06",
@@ -54,6 +57,7 @@
       "mode": "api",
       "enabled": true,
       "cost": "free",
+      "license_tier": "longform_safe",
       "license_summary": "Open-licensed media catalog; accept only Public Domain / CC0 / CC-BY and preserve title, creator, source URL, and license URL.",
       "license_url": "https://openverse.org/about",
       "license_read_on": "2026-12-06",
@@ -69,6 +73,7 @@
       "mode": "manual_drop",
       "enabled": true,
       "cost": "free_account",
+      "license_tier": "longform_safe",
       "license_summary": "Free account manual downloads from Pond5 Public Domain collection ONLY; zero Pond5 indemnification.",
       "license_url": "https://www.pond5.com/legal/license",
       "license_read_on": "2026-12-06",
@@ -84,6 +89,7 @@
       "mode": "manual_drop",
       "enabled": false,
       "cost": "paid_subscription",
+      "license_tier": "longform_safe",
       "license_summary": "Commercial use allowed per purchased item/subscription tier; disabled until licenses/pond5_paid.md is completed.",
       "license_url": "https://www.pond5.com/legal/license",
       "license_read_on": "2026-12-06",
@@ -99,6 +105,7 @@
       "mode": "manual_drop",
       "enabled": false,
       "cost": "paid_subscription",
+      "license_tier": "longform_safe",
       "license_summary": "Royalty-free subscription; Individual excludes agencies and OTT/broadcast; disabled until licenses/storyblocks.md is completed.",
       "license_url": "https://www.storyblocks.com/license",
       "license_read_on": "2026-12-06",
@@ -113,6 +120,7 @@
       "mode": "manual_drop",
       "enabled": false,
       "cost": "paid_subscription",
+      "license_tier": "longform_safe",
       "license_summary": "Commercial and client social use covered while subscription is active; disabled until licenses/artgrid.md is completed.",
       "license_url": "https://artgrid.io/legal/license",
       "license_read_on": "2026-12-06",
@@ -127,6 +135,7 @@
       "mode": "manual_drop",
       "enabled": false,
       "cost": "paid_subscription",
+      "license_tier": "longform_safe",
       "license_summary": "Covers end products for direct end clients; disabled until licenses/filmpac.md is completed.",
       "license_url": "https://filmpac.com/license/",
       "license_read_on": "2026-12-06",
@@ -141,6 +150,7 @@
       "mode": "reference_only",
       "enabled": false,
       "cost": "reference_only",
+      "license_tier": "reference_only",
       "license_summary": "Reference-only movie quote site. Personal non-commercial viewing only; studio copyrights reserved; NEVER USABLE in edits.",
       "license_url": "https://clip.cafe/terms",
       "license_read_on": "2026-12-06",
@@ -157,6 +167,7 @@
       "mode": "api",
       "enabled": false,
       "cost": "free_demo_tier",
+      "license_tier": "longform_safe",
       "license_summary": "Coverr library allows commercial/client use, but API Demo tier states non-commercial/testing restrictions; disabled until COVERR_TERMS_CONFIRMED=true in licenses/coverr.md.",
       "license_url": "https://coverr.co/license",
       "license_read_on": "2026-12-06",
@@ -174,6 +185,7 @@
       "mode": "api",
       "enabled": true,
       "cost": "free_key_optional",
+      "license_tier": "longform_safe",
       "license_summary": "Pixabay Content License for free videos via official API only (24h response cache); skipped silently if PIXABAY_API_KEY is missing.",
       "license_url": "https://pixabay.com/service/license-summary/",
       "license_read_on": "2026-12-06",
@@ -191,6 +203,7 @@
       "mode": "api",
       "enabled": true,
       "cost": "free_key_optional",
+      "license_tier": "longform_safe",
       "license_summary": "Pexels free license via official API only when PEXELS_API_KEY is configured; currently skipped when key absent.",
       "license_url": "https://www.pexels.com/license/",
       "license_read_on": "2026-12-06",
@@ -206,6 +219,7 @@
       "mode": "api",
       "enabled": true,
       "cost": "free_10000_neurons_per_day",
+      "license_tier": "longform_safe",
       "license_summary": "Black Forest Labs FLUX.1-schnell on Cloudflare Workers AI under Apache-2.0 with zero data retention (8,000 neurons/day image cap).",
       "license_url": "https://huggingface.co/black-forest-labs/FLUX.1-schnell",
       "license_read_on": "2026-12-06",
@@ -223,6 +237,7 @@
       "mode": "api",
       "enabled": true,
       "cost": "free_api_key",
+      "license_tier": "longform_safe",
       "license_summary": "Unsplash License allows free commercial and non-commercial use (excluding Unsplash+ items); API terms require hotlink URL tracking, triggering links.download_location on use, and photographer + Unsplash referral attribution.",
       "license_url": "https://unsplash.com/license",
       "license_read_on": "2026-12-08",
@@ -243,6 +258,7 @@
       "mode": "api",
       "enabled": false,
       "cost": "free",
+      "license_tier": "longform_safe",
       "license_summary": "Disabled by default (random placeholder photography with no keyword relevance). Underlying photos trace to Unsplash License.",
       "license_url": "https://picsum.photos/",
       "license_read_on": "2026-12-08",
@@ -257,6 +273,7 @@
       "mode": "api",
       "enabled": true,
       "cost": "free_api_key",
+      "license_tier": "shortform_only",
       "license_summary": "Editorial/reaction meme GIFs and MP4 loops via official GIPHY API; third-party broadcast/movie clips may appear so tag risk=editorial_meme and verify rights before commercial paid ads.",
       "license_url": "https://support.giphy.com/hc/en-us/articles/360020027752-GIPHY-Terms-of-Service",
       "license_read_on": "2026-12-08",
@@ -272,6 +289,7 @@
       "mode": "api",
       "enabled": true,
       "cost": "free_api_key",
+      "license_tier": "shortform_only",
       "license_summary": "Imgflip /get_memes catalog returns user-uploaded meme templates (Free tier key; /search_memes requires Imgflip API Premium). Tag as editorial_meme / unverified third-party media.",
       "license_url": "https://imgflip.com/terms",
       "license_read_on": "2026-12-08",
@@ -288,6 +306,7 @@
       "mode": "mcp",
       "enabled": false,
       "cost": "paid_enterprise_subscription",
+      "license_tier": "longform_safe",
       "license_summary": "Official remote Getty Images MCP endpoint (https://mcp.gettyimages.com/v1). Requires Getty Images enterprise OAuth/API-key credentials; watermarked comps never allowed in delivered edits.",
       "license_url": "https://www.gettyimages.com/eula",
       "license_read_on": "2026-12-08",
@@ -295,6 +314,183 @@
         "disabled_until_getty_enterprise_oauth_credentials_configured",
         "never_use_watermarked_comp_images_or_videos_in_delivered_edits",
         "license_asset_via_subscription_before_export"
+      ]
+    },
+    {
+      "id": "freesound",
+      "name": "Freesound APIv2 (CC0 / CC-BY)",
+      "mode": "api",
+      "enabled": true,
+      "cost": "free_api_key",
+      "license_tier": "longform_safe",
+      "license_summary": "Freesound audio search filtered strictly to Creative Commons 0 and CC-BY; NC/Sampling+ tracks rejected.",
+      "license_url": "https://freesound.org/help/faq/#licenses",
+      "license_read_on": "2026-12-09",
+      "restrictions": [
+        "requires_FREESOUND_API_KEY",
+        "accept_only: CC0, CC-BY",
+        "reject: CC-NC, Sampling+"
+      ]
+    },
+    {
+      "id": "tenor",
+      "name": "Tenor GIF API v2",
+      "mode": "api",
+      "enabled": true,
+      "cost": "free_api_key",
+      "license_tier": "shortform_only",
+      "license_summary": "Reaction GIFs and MP4 loops via Tenor API v2; third-party reaction clips allowed only in short-form edits.",
+      "license_url": "https://tenor.com/legal-terms",
+      "license_read_on": "2026-12-09",
+      "restrictions": [
+        "requires_TENOR_API_KEY",
+        "tag_license_tier_editorial_meme",
+        "shortform_only_reject_longform_youtube_podcast"
+      ]
+    },
+    {
+      "id": "mixkit",
+      "name": "Mixkit Free Stock Music, SFX & Video",
+      "mode": "web_library",
+      "enabled": true,
+      "cost": "free",
+      "license_tier": "longform_safe",
+      "license_summary": "Mixkit Free License covering commercial YouTube, podcasts, and social videos without attribution; no Content ID registration.",
+      "license_url": "https://mixkit.co/license/",
+      "license_read_on": "2026-12-09",
+      "restrictions": [
+        "no_content_id_registration",
+        "no_standalone_resale"
+      ]
+    },
+    {
+      "id": "overlayshelf",
+      "name": "Overlayshelf",
+      "mode": "web_library",
+      "enabled": true,
+      "cost": "free",
+      "license_tier": "longform_safe",
+      "license_summary": "Overlayshelf Commercial Free License for film grain, light leaks, and MP4 overlays with no attribution required.",
+      "license_url": "https://overlayshelf.com/license/",
+      "license_read_on": "2026-12-09",
+      "restrictions": [
+        "commercial_free_no_attribution",
+        "no_standalone_resale"
+      ]
+    },
+    {
+      "id": "freepd",
+      "name": "FreePD Public Domain Music",
+      "mode": "web_library",
+      "enabled": true,
+      "cost": "free",
+      "license_tier": "longform_safe",
+      "license_summary": "CC0 1.0 Public Domain music library; commercial and monetized long-form safe with zero attribution.",
+      "license_url": "https://freepd.com/",
+      "license_read_on": "2026-12-09",
+      "restrictions": [
+        "cc0_1_0_public_domain"
+      ]
+    },
+    {
+      "id": "kenney",
+      "name": "Kenney Audio Packs",
+      "mode": "web_library",
+      "enabled": true,
+      "cost": "free",
+      "license_tier": "longform_safe",
+      "license_summary": "CC0 1.0 Public Domain UI clicks, impacts, and SFX packs; commercial and long-form safe with no attribution.",
+      "license_url": "https://kenney.nl/support",
+      "license_read_on": "2026-12-09",
+      "restrictions": [
+        "cc0_1_0_public_domain"
+      ]
+    },
+    {
+      "id": "incompetech",
+      "name": "Incompetech (Kevin MacLeod)",
+      "mode": "web_library",
+      "enabled": true,
+      "cost": "free",
+      "license_tier": "longform_safe",
+      "license_summary": "CC BY 4.0 royalty-free music for commercial YouTube and podcasts provided exact track/artist/URL attribution is recorded.",
+      "license_url": "https://incompetech.com/music/royalty-free/licenses/",
+      "license_read_on": "2026-12-09",
+      "restrictions": [
+        "cc_by_4_0_attribution_required"
+      ]
+    },
+    {
+      "id": "freecreativestuff",
+      "name": "Free Creative Stuff",
+      "mode": "web_library",
+      "enabled": true,
+      "cost": "free",
+      "license_tier": "longform_safe",
+      "license_summary": "Free Commercial License for 4K light leaks, film dust, and texture overlays with no attribution required.",
+      "license_url": "https://freecreativestuff.com/license/",
+      "license_read_on": "2026-12-09",
+      "restrictions": [
+        "commercial_free_no_attribution",
+        "no_standalone_resale"
+      ]
+    },
+    {
+      "id": "bbc_sound_effects",
+      "name": "BBC Sound Effects Archive (RemArc)",
+      "mode": "web_library",
+      "enabled": true,
+      "cost": "free_non_commercial",
+      "license_tier": "shortform_only",
+      "license_summary": "BBC RemArc Non-Commercial License only; strictly excluded from monetized Long-Form YouTube and Podcast delivery.",
+      "license_url": "https://sound-effects.bbcrewind.co.uk/licensing",
+      "license_read_on": "2026-12-09",
+      "restrictions": [
+        "bbc_remarc_non_commercial_only",
+        "ban_from_monetized_longform_youtube_podcast"
+      ]
+    },
+    {
+      "id": "myinstants",
+      "name": "Myinstants Meme Soundboard",
+      "mode": "web_library",
+      "enabled": true,
+      "cost": "free",
+      "license_tier": "shortform_only",
+      "license_summary": "Viral meme soundboard clips; permitted only in short-form edits and strictly rejected in monetized long-form.",
+      "license_url": "https://www.myinstants.com/en/index/us/",
+      "license_read_on": "2026-12-09",
+      "restrictions": [
+        "editorial_meme_soundboard",
+        "shortform_only_reject_longform_youtube_podcast"
+      ]
+    },
+    {
+      "id": "cinepacks",
+      "name": "CinePacks Free Packs",
+      "mode": "web_library",
+      "enabled": true,
+      "cost": "free_sample_packs",
+      "license_tier": "shortform_only",
+      "license_summary": "Free sample VFX/transition packs; short-form permitted, check per-pack EULA before monetized long-form use.",
+      "license_url": "https://cinepacks.store/policies/terms-of-service",
+      "license_read_on": "2026-12-09",
+      "restrictions": [
+        "shortform_only_verify_eula_for_longform"
+      ]
+    },
+    {
+      "id": "productioncrate",
+      "name": "ProductionCrate / FootageCrate Free Tier",
+      "mode": "web_library",
+      "enabled": true,
+      "cost": "free_tier",
+      "license_tier": "shortform_only",
+      "license_summary": "Free-tier VFX overlays and SFX; short-form permitted, requires Pro or explicit attribution clearance for long-form.",
+      "license_url": "https://www.productioncrate.com/terms.html",
+      "license_read_on": "2026-12-09",
+      "restrictions": [
+        "shortform_only_verify_free_tier_attribution_for_longform"
       ]
     }
   ]

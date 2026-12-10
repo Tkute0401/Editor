@@ -19,14 +19,18 @@ from typing import Any
 
 from .config import EditorConfig, atomic_write_text
 from .global_library import (
+    LONGFORM_FORMATS,
     SUPPORTED_AUDIO_EXTS,
     SUPPORTED_IMAGE_EXTS,
     SUPPORTED_VIDEO_EXTS,
     UNIVERSAL_RESOURCES_DRIVE_URL,
+    _normalize_format_type,
     audit_overlay_safety,
     detect_suspicious_asset_name,
+    enforce_copyright_free,
     generate_license_registry,
 )
+from .schemas import FormatType
 
 EXECUTABLE_REJECT_EXTS: frozenset[str] = frozenset(
     {
@@ -666,25 +670,45 @@ def generate_universal_contact_sheets(
 
 
 def build_effects_catalog_selection(items: list[dict[str, Any]]) -> dict[str, Any]:
-    """Select top 20 non-excluded >=1080x1920 vertical/no-upscale transition overlays, 20 SFX, 10 music beds."""
-    eligible_overlays = [
+    """
+    Select top 20 portrait (9:16, >=1080x1920) AND top 20 landscape (16:9, >=1920x1080)
+    non-excluded transition overlays with explicit aspect tags, alongside 20 SFX and 10 music beds.
+    """
+    portrait_overlays = [
         it
         for it in items
         if it.get("role") == "transition_overlay"
         and not it.get("excluded")
+        and int(it.get("height") or 0) >= int(it.get("width") or 0)
         and int(it.get("width") or 0) >= 1080
         and int(it.get("height") or 0) >= 1920
     ]
-    # Also note vertical-first preference, then quality score, then clean burst duration
-    eligible_overlays.sort(
+    portrait_overlays.sort(
         key=lambda x: (
-            0 if int(x.get("height", 0)) >= int(x.get("width", 0)) else 1,
             -float(x.get("quality_score") or 0.0),
             float(x.get("duration_sec") or 99.0),
             x["name"].lower(),
         )
     )
-    top_overlays = eligible_overlays[:20]
+    top_portrait = portrait_overlays[:20]
+
+    landscape_overlays = [
+        it
+        for it in items
+        if it.get("role") == "transition_overlay"
+        and not it.get("excluded")
+        and int(it.get("width") or 0) > int(it.get("height") or 0)
+        and int(it.get("width") or 0) >= 1920
+        and int(it.get("height") or 0) >= 1080
+    ]
+    landscape_overlays.sort(
+        key=lambda x: (
+            -float(x.get("quality_score") or 0.0),
+            float(x.get("duration_sec") or 99.0),
+            x["name"].lower(),
+        )
+    )
+    top_landscape = landscape_overlays[:20]
 
     eligible_sfx = [
         it
@@ -713,8 +737,8 @@ def build_effects_catalog_selection(items: list[dict[str, Any]]) -> dict[str, An
     )
     top_music = eligible_music[:10]
 
-    def _entry(it: dict[str, Any], cat_kind: str) -> dict[str, Any]:
-        return {
+    def _entry(it: dict[str, Any], cat_kind: str, *, aspect: str | None = None) -> dict[str, Any]:
+        rec = {
             "id": re.sub(r"[^a-z0-9_-]+", "_", Path(it["name"]).stem.lower()).strip("_") or it["sha256"][:10],
             "name": it["name"],
             "rel_path": it["rel_path"],
@@ -731,6 +755,13 @@ def build_effects_catalog_selection(items: list[dict[str, Any]]) -> dict[str, An
             "clip_tags": it.get("clip_tags", []),
             "quality_score": it.get("quality_score", 0.0),
         }
+        if aspect is not None:
+            rec["aspect"] = aspect
+        return rec
+
+    overlay_entries = [_entry(x, "transition_overlay", aspect="9:16") for x in top_portrait] + [
+        _entry(x, "transition_overlay", aspect="16:9") for x in top_landscape
+    ]
 
     return {
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -738,7 +769,11 @@ def build_effects_catalog_selection(items: list[dict[str, Any]]) -> dict[str, An
         "license_default": "UNKNOWN",
         "cleared_default": False,
         "risk_default": "unverified_pack",
-        "transition_overlays": [_entry(x, "transition_overlay") for x in top_overlays],
+        "aspect_counts": {
+            "9:16": len(top_portrait),
+            "16:9": len(top_landscape),
+        },
+        "transition_overlays": overlay_entries,
         "sfx": [_entry(x, "sfx") for x in top_sfx],
         "music": [_entry(x, "music") for x in top_music],
     }
@@ -750,10 +785,11 @@ def resolve_catalog_effect(
     cfg: EditorConfig,
     *,
     allow_unknown_license: bool = False,
+    target_format: FormatType = "format_1_shorts",
 ) -> Path | None:
     """
     Resolve a registered `universal_resources` effect from `effects_catalog.json`.
-    Strict license gate: returns None unless `cleared=True` OR (`allow_unknown_license=True`).
+    Enforces format-aware licensing gate (`enforce_copyright_free`) AND `cleared=True` / `allow_unknown_license=True`.
     """
     if not ref:
         return None
@@ -767,10 +803,26 @@ def resolve_catalog_effect(
     bucket_key = {"overlay": "transition_overlays", "transition_overlay": "transition_overlays", "sfx": "sfx", "music": "music"}.get(kind, "")
     if not bucket_key:
         return None
+    eff_fmt = _normalize_format_type(target_format)
+    pref_aspect = "16:9" if eff_fmt in LONGFORM_FORMATS else "9:16"
     target_l = ref.strip().lower()
     target_stem = Path(target_l).stem
+
+    matches: list[tuple[int, Path]] = []
     for ent in cat.get(bucket_key, []):
-        if not bool(ent.get("cleared")) and not allow_unknown_license:
+        is_cleared = bool(ent.get("cleared"))
+        ok_fmt, _ = enforce_copyright_free(
+            eff_fmt,
+            str(ent.get("license") or ""),
+            source=str(ent.get("source") or ""),
+            license_text=f"{ent.get('risk', '')} {ent.get('rel_path', '')} {ent.get('name', '')}",
+            license_tier=str(ent.get("license_tier") or ""),
+            excluded=bool(ent.get("excluded")),
+            cleared=is_cleared,
+        )
+        if not ok_fmt:
+            continue
+        if not is_cleared and not allow_unknown_license:
             continue
         cand_names = {
             str(ent.get("id", "")).lower(),
@@ -781,7 +833,11 @@ def resolve_catalog_effect(
         if target_l in cand_names or target_stem in cand_names:
             p = Path(str(ent.get("abs_path") or ""))
             if p.is_file():
-                return p
+                aspect_rank = 0 if str(ent.get("aspect") or "") == pref_aspect else 1
+                matches.append((aspect_rank, p))
+    if matches:
+        matches.sort(key=lambda pair: pair[0])
+        return matches[0][1]
     return None
 
 

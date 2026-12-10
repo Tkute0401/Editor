@@ -13,43 +13,96 @@ from .config import EditorConfig, run_subprocess
 from .schemas import MediaItem
 
 
+def _resize_sample(frame: np.ndarray, target_width: int) -> np.ndarray:
+    h, w = frame.shape[:2]
+    if w > 0 and target_width > 0:
+        scale = target_width / float(w)
+        nw = target_width
+        nh = max(2, int(round(h * scale)))
+        return cv2.resize(frame, (nw, nh), interpolation=cv2.INTER_AREA)
+    return frame
+
+
 def _sample_video_frames(
     video_path: Path,
     sample_fps: float = 10.0,
-    max_sec: float = 90.0,
+    max_sec: float | None = None,
     target_width: int = 240,
+    max_samples: int = 450,
 ) -> tuple[list[tuple[float, np.ndarray]], float]:
-    """Read grayscale+BGR downscaled frames uniformly at `sample_fps` without extracting huge disk temps."""
+    """Read downscaled frames strided evenly across [0, dur] (or [0, max_sec]) without truncating long clips early."""
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
         return [], 0.0
     src_fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     duration = total_frames / src_fps if total_frames > 0 else 0.0
-    step = max(1, int(round(src_fps / max(1.0, sample_fps))))
-    max_frame = int(min(total_frames or 10_000_000, max_sec * src_fps))
 
     frames: list[tuple[float, np.ndarray]] = []
-    idx = 0
-    while idx < max_frame:
-        if idx % step != 0:
-            if not cap.grab():
-                break
-            idx += 1
-            continue
-        ok, frame = cap.retrieve() if cap.grab() else (False, None)
-        if not ok or frame is None:
-            break
-        h, w = frame.shape[:2]
-        if w > 0 and target_width > 0:
-            scale = target_width / float(w)
-            nw = target_width
-            nh = max(2, int(round(h * scale)))
-            resized = cv2.resize(frame, (nw, nh), interpolation=cv2.INTER_AREA)
+    if total_frames > 0:
+        eff_end = total_frames if max_sec is None else min(total_frames, max(1, int(round(max_sec * src_fps))))
+        step = max(1, int(round(src_fps / max(0.25, sample_fps))))
+        expected = max(1, (eff_end + step - 1) // step)
+
+        if max_samples > 0 and expected > max_samples and eff_end > 1:
+            # Stride evenly across [0, eff_end - 1] so start, middle, and end are all covered.
+            raw_indices = np.linspace(0, eff_end - 1, num=max_samples, dtype=int)
+            target_indices = sorted({int(i) for i in raw_indices})
+            avg_stride = eff_end / float(len(target_indices))
+            if avg_stride >= 12.0:
+                for fidx in target_indices:
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, fidx)
+                    ok, frame = cap.read()
+                    if not ok or frame is None:
+                        continue
+                    frames.append((round(fidx / src_fps, 3), _resize_sample(frame, target_width)))
+            else:
+                target_set = set(target_indices)
+                idx = 0
+                while idx < eff_end:
+                    if idx not in target_set:
+                        if not cap.grab():
+                            break
+                        idx += 1
+                        continue
+                    ok, frame = cap.retrieve() if cap.grab() else (False, None)
+                    if not ok or frame is None:
+                        break
+                    frames.append((round(idx / src_fps, 3), _resize_sample(frame, target_width)))
+                    idx += 1
         else:
-            resized = frame
-        frames.append((round(idx / src_fps, 3), resized))
-        idx += 1
+            idx = 0
+            while idx < eff_end:
+                if idx % step != 0:
+                    if not cap.grab():
+                        break
+                    idx += 1
+                    continue
+                ok, frame = cap.retrieve() if cap.grab() else (False, None)
+                if not ok or frame is None:
+                    break
+                frames.append((round(idx / src_fps, 3), _resize_sample(frame, target_width)))
+                idx += 1
+    else:
+        # Container without frame-count header: stream sequentially and downsample if needed.
+        step = max(1, int(round(src_fps / max(0.25, sample_fps))))
+        max_frame = int(max_sec * src_fps) if max_sec is not None else 10_000_000
+        idx = 0
+        while idx < max_frame:
+            if idx % step != 0:
+                if not cap.grab():
+                    break
+                idx += 1
+                continue
+            ok, frame = cap.retrieve() if cap.grab() else (False, None)
+            if not ok or frame is None:
+                break
+            frames.append((round(idx / src_fps, 3), _resize_sample(frame, target_width)))
+            idx += 1
+        if max_samples > 0 and len(frames) > max_samples:
+            keep = np.linspace(0, len(frames) - 1, num=max_samples, dtype=int)
+            frames = [frames[int(i)] for i in sorted({int(k) for k in keep})]
+
     cap.release()
     if duration <= 0 and frames:
         duration = frames[-1][0]
@@ -71,13 +124,20 @@ def analyze_video_motion(
     video_path: Path,
     *,
     sample_fps: float = 10.0,
-    max_sec: float = 75.0,
+    max_sec: float | None = None,
+    max_samples: int = 450,
 ) -> dict[str, Any]:
     """
     Analyze video in motion using dense Farneback optical flow, cut-transition classification,
     and spatial graphic/text overlay band activity. Produces structured telemetry for AI planning.
     """
-    samples, dur = _sample_video_frames(video_path, sample_fps=sample_fps, max_sec=max_sec, target_width=240)
+    samples, dur = _sample_video_frames(
+        video_path,
+        sample_fps=sample_fps,
+        max_sec=max_sec,
+        target_width=240,
+        max_samples=max_samples,
+    )
     if len(samples) < 2:
         return {
             "duration_sec": dur,
@@ -244,7 +304,7 @@ def build_watch_proxy(
     project_dir: Path,
     cfg: EditorConfig,
     *,
-    max_sec: float = 20.0,
+    max_sec: float | None = 20.0,
 ) -> Path | None:
     """Create a lightweight <=480p .mp4 watch proxy in 02_index/proxies/ so AI can inspect moving video via read_file."""
     ff = cfg.ffmpeg_bin
@@ -267,12 +327,11 @@ def build_watch_proxy(
     ]
     if item.media_kind == "gif":
         cmd.extend(["-ignore_loop", "0"])
+    cmd.extend(["-i", str(src)])
+    if max_sec is not None:
+        cmd.extend(["-t", f"{max_sec:.1f}"])
     cmd.extend(
         [
-            "-i",
-            str(src),
-            "-t",
-            f"{max_sec:.1f}",
             "-vf",
             "scale=480:-2:flags=fast_bilinear,fps=15",
             "-an",
@@ -316,7 +375,7 @@ def audit_broll_video(
         item.clean_windows = [[0.0, 5.0]]
         return {"clip_id": item.clip_id, "motion_score": 0.0, "clean_windows": item.clean_windows}
 
-    samples, dur = _sample_video_frames(src, sample_fps=6.0, max_sec=45.0, target_width=240)
+    samples, dur = _sample_video_frames(src, sample_fps=6.0, max_sec=None, target_width=240, max_samples=360)
     if len(samples) < 2:
         item.clean_windows = [[0.0, max(1.0, item.duration_sec)]]
         return {"clip_id": item.clip_id, "clean_windows": item.clean_windows}
@@ -386,7 +445,7 @@ def track_face_and_captions(
     if not src.exists() or item.media_kind in {"audio", "gif"}:
         return 0.5, 0.4, False
 
-    samples, _ = _sample_video_frames(src, sample_fps=1.5, max_sec=45.0, target_width=320)
+    samples, _ = _sample_video_frames(src, sample_fps=1.5, max_sec=None, target_width=320, max_samples=120)
     if not samples:
         return 0.5, 0.4, False
 

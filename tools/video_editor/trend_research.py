@@ -4,13 +4,22 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import hashlib
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any
 
-from .config import EditorConfig, atomic_write_text
+import httpx
+
+from .config import EditorConfig, atomic_write_text, build_https_ssl_context
+from .global_library import LONGFORM_FORMATS, _normalize_format_type
 from .llm_router import call_role
+from .schemas import FormatType
+
+TREND_CACHE_TTL_SEC = 6 * 3600
+_TREND_UA = "DigitalSupremacyVideoEditor/1.0 (+https://github.com/digital-supremacy/video-editor)"
 
 
 def _parse_num(val: Any) -> float:
@@ -163,16 +172,258 @@ def _load_project_raw_context(project_dir: Path | None) -> dict[str, Any]:
     return ctx
 
 
+def _build_format_guidance(target_format: str) -> dict[str, Any]:
+    """Return format-specific pacing, audio mastering, caption, and licensing guidance."""
+    if target_format == "format_3_podcast":
+        return {
+            "target_format": target_format,
+            "aspect_ratio": "16:9",
+            "visual_hold_target_sec": [6.0, 12.0],
+            "cold_open_sec": [15.0, 30.0],
+            "target_lufs": -16.0,
+            "caption_mode": "selective_emphasis_and_lower_third",
+            "licensing_policy": "strictly_copyright_free",
+            "editing_notes": "Dual-cam or speaker+slide 16:9 framing with center-safe 9:16 margins for clipping; room-tone ambience and chapter lower-thirds.",
+        }
+    if target_format == "format_2_youtube":
+        return {
+            "target_format": target_format,
+            "aspect_ratio": "16:9",
+            "visual_hold_target_sec": [8.0, 12.0],
+            "cold_open_sec": [15.0, 30.0],
+            "target_lufs": -14.0,
+            "caption_mode": "selective_emphasis_and_lower_third",
+            "licensing_policy": "strictly_copyright_free",
+            "editing_notes": "In-medias-res cold open matching title/thumbnail promise; modular Setup -> Tension -> Payoff -> Re-Hook segments with docuseries cards and 2.5D parallax.",
+        }
+    if target_format == "format_4_faceless":
+        return {
+            "target_format": target_format,
+            "aspect_ratio": "16:9",
+            "visual_hold_target_sec": [4.0, 8.0],
+            "cold_open_sec": [10.0, 20.0],
+            "target_lufs": -14.0,
+            "caption_mode": "selective_emphasis_and_lower_third",
+            "licensing_policy": "strictly_copyright_free",
+            "editing_notes": "Voiceover-led visual storytelling alternating archival B-roll, animated charts/cards, and 2.5D depth parallax every 4-8s.",
+        }
+    return {
+        "target_format": "format_1_shorts",
+        "aspect_ratio": "9:16",
+        "visual_hold_target_sec": [1.5, 3.5],
+        "cold_open_sec": [0.5, 1.5],
+        "target_lufs": -14.0,
+        "caption_mode": "continuous_hormozi_or_phrase_box",
+        "licensing_policy": "shortform_unrestricted",
+        "editing_notes": "1s in-media-res frame-1 collision, aggressive silence subtraction, 2-4s pattern interrupts without confetti, 1-frame snap loop ending.",
+    }
+
+
+def _build_structured_hook_bank(niche: str, target_format: str, raw_ctx: dict[str, Any]) -> dict[str, Any]:
+    """Build 1s hooks, Target-Transformation-Stakes hooks, But/Therefore arcs, and music dropout cues."""
+    niche_lbl = niche.strip() or "creator growth"
+    is_longform = target_format in LONGFORM_FORMATS
+    opening_ref = str(raw_ctx.get("raw_opening_hook") or "").strip()
+
+    one_sec_hooks = [
+        {
+            "label": "Frame-1 Contrast Collision",
+            "spoken_0_to_1s": f"Stop doing this in {niche_lbl}.",
+            "visual_0_to_1s": "Immediate punch_zoom + bold 2-4 word word_slam inside safe zone + sub_hit SFX.",
+        },
+        {
+            "label": "Tactile Stakes Opener",
+            "spoken_0_to_1s": f"Most {niche_lbl} workflows fail in the first 3 seconds.",
+            "visual_0_to_1s": "before_after_slider or liquid_glass_graph flash + crisp UI click.",
+        },
+        {
+            "label": "Curiosity Gap Claim",
+            "spoken_0_to_1s": f"Here is the {niche_lbl} trick nobody measures.",
+            "visual_0_to_1s": "match_cut_editorial lock-on keyword + 0.15s J-cut audio lead.",
+        },
+    ]
+    if opening_ref:
+        one_sec_hooks.insert(
+            0,
+            {
+                "label": "Raw Opening Anchor",
+                "spoken_0_to_1s": opening_ref[:90],
+                "visual_0_to_1s": "Tight frame-1 punch_zoom + kinetic keyword card on first stressed noun.",
+            },
+        )
+
+    tts_hooks = [
+        {
+            "target": f"Creators and teams building in {niche_lbl}",
+            "transformation": "Cut wasted timeline friction and double retention past the first 30 seconds",
+            "stakes": "Without fixing this pacing bottleneck, viewers swipe away before your core proof lands",
+            "script_line": (
+                f"If you make {niche_lbl} videos and lose viewers early, this 3-step pacing shift keeps attention locked "
+                f"all the way to the payoff."
+            ),
+        },
+        {
+            "target": f"Anyone scaling a {niche_lbl} channel",
+            "transformation": "Turn static talking-head explanations into high-contrast visual stories",
+            "stakes": "Static holds past 10 seconds cause steep mid-roll drop-off",
+            "script_line": (
+                f"Most {niche_lbl} breakdowns look identical; swapping raw holds for visual proof resets changes retention immediately."
+            ),
+        },
+    ]
+
+    but_therefore_arcs = [
+        {
+            "arc_name": "Expectation Flip Arc",
+            "setup": f"Everyone in {niche_lbl} starts by copying flashy edits.",
+            "but": "BUT viewers tune out within 3 seconds when visuals have no narrative tension.",
+            "therefore": "THEREFORE pair every claim with a concrete visual proof beat and a 0.35s music dropout right before the reveal.",
+            "payoff": "Resulting in clean curiosity loops and higher completion.",
+        },
+        {
+            "arc_name": "Constraint-to-Breakthrough Arc",
+            "setup": f"We tested the standard {niche_lbl} workflow on a real project.",
+            "but": "BUT half the timeline dragged with dead air and unmotivated B-roll.",
+            "therefore": "THEREFORE we tightened silent gaps, matched visual treatments to each beat, and anchored key metrics on screen.",
+            "payoff": "Turning a slow draft into a focused, high-retention edit.",
+        },
+    ]
+
+    music_dropout_cues = [
+        {
+            "trigger_moment": "Pre-hook thesis / contrarian twist",
+            "pre_offset_sec": 0.35 if not is_longform else 0.5,
+            "duration_sec": 0.4,
+            "attenuation_db": -36.0,
+            "sfx_accent": "tape_stop or sub_hit on re-entry",
+        },
+        {
+            "trigger_moment": "Before primary proof metric / verdict reveal",
+            "pre_offset_sec": 0.3,
+            "duration_sec": 0.45,
+            "attenuation_db": -36.0,
+            "sfx_accent": "riser leading into dropout, crisp hit on punchline",
+        },
+    ]
+
+    return {
+        "1s_hook": one_sec_hooks,
+        "tts_hook": tts_hooks,
+        "but_therefore_arcs": but_therefore_arcs,
+        "music_dropout_cues": music_dropout_cues,
+        "format_guidance": _build_format_guidance(target_format),
+    }
+
+
+def _fetch_live_trend_signals(
+    niche: str,
+    target_format: str,
+    out_dir: Path,
+) -> tuple[list[dict[str, str]], str]:
+    """
+    Execute bounded live HTTP trend/style research with disk cache and graceful offline fallback.
+    Queries public creator/editing feeds with short timeouts; never raises on network failure.
+    """
+    cache_key = hashlib.sha256(f"{niche.lower()}|{target_format}".encode("utf-8")).hexdigest()[:16]
+    cache_path = out_dir / "_trend_research_cache.json"
+    if cache_path.is_file():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            if (
+                cached.get("cache_key") == cache_key
+                and (time.time() - float(cached.get("fetched_epoch") or 0.0)) < TREND_CACHE_TTL_SEC
+            ):
+                return list(cached.get("signals") or []), "cached"
+        except Exception:
+            pass
+
+    fmt_term = "youtube podcast long form retention editing" if target_format in LONGFORM_FORMATS else "short form reels retention editing hooks"
+    query_str = f"{niche} {fmt_term}".strip()
+    signals: list[dict[str, str]] = []
+    endpoints = [
+        (
+            "reddit_videoediting",
+            "https://www.reddit.com/r/VideoEditing/search.json",
+            {"q": f"{niche} editing retention", "restrict_sr": "on", "sort": "top", "t": "year", "limit": "4"},
+        ),
+        (
+            "hn_algolia",
+            "https://hn.algolia.com/api/v1/search",
+            {"query": query_str[:80], "hitsPerPage": "4"},
+        ),
+    ]
+
+    try:
+        ctx = build_https_ssl_context()
+        with httpx.Client(timeout=6.0, verify=ctx, headers={"User-Agent": _TREND_UA}, follow_redirects=True) as client:
+            for src_name, url, params in endpoints:
+                try:
+                    resp = client.get(url, params=params)
+                    if resp.status_code >= 400:
+                        continue
+                    payload = resp.json()
+                    if src_name == "reddit_videoediting":
+                        for child in ((payload.get("data") or {}).get("children") or [])[:4]:
+                            d = child.get("data") or {}
+                            title = str(d.get("title") or "").strip()
+                            if title:
+                                signals.append(
+                                    {
+                                        "source": "reddit/r/VideoEditing",
+                                        "title": title[:160],
+                                        "url": f"https://www.reddit.com{d.get('permalink', '')}",
+                                    }
+                                )
+                    elif src_name == "hn_algolia":
+                        for hit in (payload.get("hits") or [])[:4]:
+                            title = str(hit.get("title") or "").strip()
+                            if title:
+                                signals.append(
+                                    {
+                                        "source": "hn_algolia",
+                                        "title": title[:160],
+                                        "url": str(hit.get("url") or f"https://news.ycombinator.com/item?id={hit.get('objectID', '')}"),
+                                    }
+                                )
+                except Exception:
+                    continue
+    except Exception:
+        pass
+
+    status = "live_http" if signals else "offline_fallback"
+    if signals:
+        try:
+            atomic_write_text(
+                cache_path,
+                json.dumps(
+                    {
+                        "cache_key": cache_key,
+                        "fetched_epoch": time.time(),
+                        "niche": niche,
+                        "target_format": target_format,
+                        "signals": signals,
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
+    return signals, status
+
+
 def generate_viral_trends_report(
     ref_root: Path,
     out_dir: Path,
     cfg: EditorConfig,
     *,
     niche: str = "creator & business growth",
+    target_format: FormatType = "format_1_shorts",
     local_only: bool = False,
     project_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Produce 05_research/VIRAL_TRENDS_REPORT.md + 05_research/HOOK_BANK.json."""
+    eff_format = _normalize_format_type(target_format)
     ref_root = Path(ref_root).resolve()
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -180,18 +431,31 @@ def generate_viral_trends_report(
     raw_ctx = _load_project_raw_context(project_dir)
     records = _scan_reference_corpus(ref_root)
     hooks = _extract_hook_formulas(records, niche)
+    structured = _build_structured_hook_bank(niche, eff_format, raw_ctx)
 
+    live_signals: list[dict[str, str]] = []
+    live_status = "skipped_local_only"
     llm_ideas = ""
     if not local_only:
+        live_signals, live_status = _fetch_live_trend_signals(niche, eff_format, out_dir)
         summary_blob = json.dumps(
-            {"niche": niche, "raw_context": raw_ctx, "top_reels": records[:5], "hook_patterns": hooks[:4]},
+            {
+                "niche": niche,
+                "target_format": eff_format,
+                "raw_context": raw_ctx,
+                "top_reels": records[:5],
+                "hook_patterns": hooks[:4],
+                "live_trends": live_signals[:6],
+                "format_guidance": structured["format_guidance"],
+            },
             indent=2,
         )
         resp = call_role(
             "text_heavy",
             prompt=(
-                f"Based on these Instagram reference metrics & hooks for niche '{niche}', "
-                f"propose 5 specific viral Reel concepts (title, 0-3s hook, visual format, audio vibe, CTA). "
+                f"Based on these creator metrics, live trend signals & hooks for niche '{niche}' "
+                f"(target_format={eff_format}), propose 5 specific video concepts "
+                f"(title, 1s/TTS hook, visual format, audio/music-dropout cue, CTA). "
                 f"Never invent fake performance numbers.\n\n{summary_blob}"
             ),
             cfg=cfg,
@@ -204,26 +468,36 @@ def generate_viral_trends_report(
     hook_bank_path = out_dir / "HOOK_BANK.json"
     report_path = out_dir / "VIRAL_TRENDS_REPORT.md"
 
+    hook_bank_payload = {
+        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "niche": niche,
+        "target_format": eff_format,
+        "live_research_status": live_status,
+        "live_trends": live_signals,
+        "raw_context": raw_ctx,
+        "corpus_count": len(records),
+        "hooks": hooks,
+        "1s_hook": structured["1s_hook"],
+        "tts_hook": structured["tts_hook"],
+        "but_therefore_arcs": structured["but_therefore_arcs"],
+        "music_dropout_cues": structured["music_dropout_cues"],
+        "format_guidance": structured["format_guidance"],
+        "top_reels": records[:10],
+    }
+
     atomic_write_text(
         hook_bank_path,
-        json.dumps(
-            {
-                "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-                "niche": niche,
-                "raw_context": raw_ctx,
-                "corpus_count": len(records),
-                "hooks": hooks,
-                "top_reels": records[:10],
-            },
-            indent=2,
-        ),
+        json.dumps(hook_bank_payload, indent=2),
         encoding="utf-8",
     )
 
+    fg = structured["format_guidance"]
     lines = [
-        f"# Instagram Viral Trends & Ideas Research — `{niche}`",
+        f"# Viral Trends & Hook Research — `{niche}` (`{eff_format}`)",
         "",
         f"- **Generated**: `{dt.datetime.now(dt.timezone.utc).isoformat()}`",
+        f"- **Target Format**: `{eff_format}` (`{fg['aspect_ratio']}`, `{fg['target_lufs']} LUFS`, licensing=`{fg['licensing_policy']}`)",
+        f"- **Live Research Status**: `{live_status}` ({len(live_signals)} signal(s))",
         f"- **Reference Reels Scanned**: `{len(records)}` (from `{ref_root}`)",
         "",
     ]
@@ -253,18 +527,39 @@ def generate_viral_trends_report(
     else:
         lines.append("| 1 | `NONE` | 0 | 0 | 0 | 0.0 | NOT AVAILABLE | Run `cli style-analyze --target <ig_url>` first |")
 
-    lines.extend(["", "## 2. Viral Hook Bank (First 3.0s Formulas)"])
+    if live_signals:
+        lines.extend(["", "## 1b. Live Trend Signals"])
+        for sig in live_signals[:8]:
+            lines.append(f"- **[{sig['source']}]** {sig['title']} ({sig['url']})")
+
+    lines.extend(["", "## 2. Viral Hook Bank (1s Collision, TTS & But/Therefore Arcs)"])
     for h in hooks:
         lines.append(f"- **{h['pattern']}**: \"{h['template']}\" _(Visual: {h['visual_cue']})_")
+    lines.append("")
+    lines.append("### 1-Second Collision Hooks")
+    for h1 in structured["1s_hook"]:
+        lines.append(f"- **{h1['label']}**: \"{h1['spoken_0_to_1s']}\" _(Visual: {h1['visual_0_to_1s']})_")
+    lines.append("")
+    lines.append("### Target-Transformation-Stakes (TTS) Hooks")
+    for tts in structured["tts_hook"]:
+        lines.append(f"- **Target**: {tts['target']} | **Transform**: {tts['transformation']} | **Stakes**: {tts['stakes']}")
+    lines.append("")
+    lines.append("### But / Therefore Narrative Arcs")
+    for arc in structured["but_therefore_arcs"]:
+        lines.append(f"- **{arc['arc_name']}**: {arc['setup']} -> {arc['but']} -> {arc['therefore']} -> {arc['payoff']}")
 
-    lines.extend(["", "## 3. Audio & Sound Design Trends"])
+    lines.extend(["", "## 3. Audio, Music Dropouts & Format Guidance"])
     lines.extend(
         [
-            "- **Recommended Tempo Band**: `115–130 BPM` (`tech_pulse_bed.wav`) for tactical/educational Reels; `70–90 BPM` (`cinematic_tension_bed.wav`) for storytelling.",
-            "- **J-Cut / Audio-Lead Rule**: Lead visual cuts by `0.15s` of speech or riser (`tension_swell.wav` / `swoosh_deep.wav`) for seamless agency-grade flow.",
-            "- **SFX Layering**: Anchor `sub_hit.wav` on hook reveals, `glitch_zap.wav` on `rgb_glitch`, and `tape_stop.wav` before punchline pauses.",
+            f"- **Format Guidance**: `{fg['aspect_ratio']}`, visual hold `{fg['visual_hold_target_sec'][0]}–{fg['visual_hold_target_sec'][1]}s`, "
+            f"caption mode `{fg['caption_mode']}`, loudness `{fg['target_lufs']} LUFS`, licensing `{fg['licensing_policy']}`.",
+            f"- **Notes**: {fg['editing_notes']}",
         ]
     )
+    for mdc in structured["music_dropout_cues"]:
+        lines.append(
+            f"- **Music Dropout (`{mdc['trigger_moment']}`)**: drop `{mdc['pre_offset_sec']}s` pre-beat for `{mdc['duration_sec']}s` at `{mdc['attenuation_db']} dB` ({mdc['sfx_accent']})."
+        )
 
     lines.extend(["", "## 4. Ready-to-Shoot Viral Video Ideas"])
     if llm_ideas:
@@ -272,9 +567,9 @@ def generate_viral_trends_report(
     else:
         lines.extend(
             [
-                f"1. **3-Second Proof Teardown ({niche})**: Open with a bold `word_slam` + `split_top_graphic` breakdown, pace cuts at `<=2.2s`, end with `dm_cta`.",
+                f"1. **3-Second Proof Teardown ({niche})**: Open with a bold `word_slam` + `split_top_graphic` breakdown, pace cuts cleanly, end with `dm_cta`.",
                 f"2. **Mistake vs Fix Split**: Use `before_after_slider` + `golden_hour_slider` to contrast the amateur vs pro workflow in `{niche}`.",
-                f"3. **Tools & Stack Reveal**: Use `tools_card` + `editorial_lower_third` over `tech_pulse_bed.wav` with `punch_zoom` on key verbs.",
+                f"3. **Tools & Stack Reveal**: Use `tools_card` + `editorial_lower_third` with a pre-verdict music dropout and `punch_zoom` on key verbs.",
             ]
         )
 
@@ -284,4 +579,7 @@ def generate_viral_trends_report(
         "hook_bank_json": str(hook_bank_path),
         "corpus_count": len(records),
         "hooks_count": len(hooks),
+        "target_format": eff_format,
+        "live_research_status": live_status,
+        "live_trends_count": len(live_signals),
     }

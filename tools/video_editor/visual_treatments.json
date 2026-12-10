@@ -62,6 +62,31 @@
       "keywords": ["click", "button", "choose", "join", "master", "class", "free", "abhi", "niche"],
       "templates": ["kinetic_text_bg", "icon_pop", "checklist_reveal"],
       "preferred_layouts": ["split_top_graphic", "fullscreen"]
+    },
+    {
+      "concept_class": "saas_metrics",
+      "keywords": ["saas", "mrr", "arr", "churn", "retention", "users", "conversion", "growth", "metric", "revenue"],
+      "templates": ["saas_metric_card", "ticker_counter"],
+      "preferred_layouts": ["split_top_graphic", "pip_graphic", "fullscreen"],
+      "requires_fact_for": ["ticker_counter"]
+    },
+    {
+      "concept_class": "docuseries_chapter",
+      "keywords": ["chapter", "timeline", "episode", "story", "history", "part", "evidence", "case study"],
+      "templates": ["docu_chapter_slate", "kinetic_text_bg"],
+      "preferred_layouts": ["fullscreen", "split_top_graphic"]
+    },
+    {
+      "concept_class": "creator_framework",
+      "keywords": ["creator", "hook", "editing", "retention", "workflow", "audience", "podcast", "youtube"],
+      "templates": ["creator_callout_banner", "checklist_reveal"],
+      "preferred_layouts": ["split_top_graphic", "pip_graphic"]
+    },
+    {
+      "concept_class": "comparison_breakdown",
+      "keywords": ["before", "after", "versus", "vs", "difference", "mistake", "better", "upgrade"],
+      "templates": ["comparison_split_card", "kinetic_text_bg"],
+      "preferred_layouts": ["fullscreen", "split_top_graphic"]
     }
   ],
   "speaker_variations": [

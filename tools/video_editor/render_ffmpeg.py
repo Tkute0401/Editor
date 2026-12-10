@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import math
 import os
@@ -9,6 +10,7 @@ import re
 import shutil
 import socket
 from pathlib import Path
+from typing import Any
 
 from .captions import (
     autofill_anchors_from_transcript,
@@ -43,6 +45,350 @@ from .global_library import (
 from .media_analyzer import probe_media_item
 from .schemas import EditBlueprint, MediaItem, ProjectManifest, TranscriptSegment
 from .visual_qa import audit_rendered_video_frames, build_dense_storyboard
+
+
+def _call_with_target_format(fn: Any, *args: Any, target_format: str, **kwargs: Any) -> Any:
+    try:
+        sig = inspect.signature(fn)
+        if "target_format" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        ):
+            kwargs["target_format"] = target_format
+    except Exception:
+        pass
+    return fn(*args, **kwargs)
+
+
+def _build_music_dropout_expr(dropouts: list[Any]) -> str:
+    """Build frame-evaluated FFmpeg volume multiplier expression for `MusicDropout` windows."""
+    if not dropouts:
+        return ""
+    terms: list[str] = []
+    for d in sorted(dropouts, key=lambda x: float(x.timeline_at)):
+        t0 = max(0.0, float(d.timeline_at))
+        dur = max(0.05, float(d.duration))
+        t1 = t0 + dur
+        r = max(0.005, min(float(getattr(d, "ramp_sec", 0.03)), dur * 0.4))
+        g = 10.0 ** (float(getattr(d, "attenuation_db", -36.0)) / 20.0)
+        in_win = (
+            f"if(lt(t\\,{t0 + r:.4f})\\,1-(1-{g:.6f})*((t-{t0:.4f})/{r:.4f})\\,"
+            f"if(gt(t\\,{t1 - r:.4f})\\,{g:.6f}+(1-{g:.6f})*((t-{t1 - r:.4f})/{r:.4f})\\,{g:.6f}))"
+        )
+        terms.append(f"if(between(t\\,{t0:.4f}\\,{t1:.4f})\\,{in_win}\\,1)")
+    return "*".join(terms)
+
+
+def _measure_loudnorm_pass1(
+    inputs: list[str],
+    audio_steps: list[str],
+    audio_mix_labels: list[str],
+    project_dir: Path,
+    cfg: EditorConfig,
+    *,
+    target_i: float,
+    target_tp: float,
+    target_lra: float,
+) -> str:
+    """
+    Run Pass-1 EBU R128 loudnorm measurement on the mixed audio graph and return
+    a 2-pass linear loudnorm filter string, falling back cleanly to `anull` when
+    Pass-1 `input_i` is non-finite (`-inf`/`NaN`) or single-pass `loudnorm` if unavailable.
+    """
+    ff = cfg.ffmpeg_bin
+    if not ff:
+        return f"loudnorm=I={target_i}:TP={target_tp}:LRA={target_lra}"
+
+    pass1_steps = list(audio_steps)
+    if len(audio_mix_labels) > 1:
+        pass1_steps.append(
+            f"{''.join(audio_mix_labels)}amix=inputs={len(audio_mix_labels)}:duration=first:dropout_transition=0:normalize=0[a_pre_ln]"
+        )
+        ln_in = "[a_pre_ln]"
+    else:
+        ln_in = audio_mix_labels[0]
+    pass1_steps.append(f"{ln_in}loudnorm=I={target_i}:TP={target_tp}:LRA={target_lra}:print_format=json[a_ln_p1]")
+
+    p1_script = project_dir / "temp" / "audio_pass1.fcs"
+    p1_script.write_text(";\n".join(pass1_steps) + "\n", encoding="utf-8")
+    fcs_flag = _ffmpeg_filter_complex_file_flag(cfg)
+    cmd = [
+        str(ff),
+        "-y",
+        *inputs,
+        fcs_flag,
+        p1_script.relative_to(project_dir).as_posix(),
+        "-vn",
+        "-map",
+        "[a_ln_p1]",
+        "-f",
+        "null",
+        "-",
+    ]
+    res = run_subprocess(cmd, cwd=project_dir, timeout_sec=300, cfg=cfg)
+    txt = (res.stderr or "") + "\n" + (res.stdout or "")
+    matches = re.findall(r"\{[^{}]*\"input_i\"[^{}]*\}", txt, flags=re.DOTALL)
+    if not matches:
+        return f"loudnorm=I={target_i}:TP={target_tp}:LRA={target_lra}"
+    try:
+        stats = json.loads(matches[-1])
+        in_i = float(stats.get("input_i", "-inf"))
+        in_tp = float(stats.get("input_tp", "-inf"))
+        in_lra = float(stats.get("input_lra", "0"))
+        in_th = float(stats.get("input_thresh", "-inf"))
+        offset = float(stats.get("target_offset", "0"))
+    except Exception:
+        return f"loudnorm=I={target_i}:TP={target_tp}:LRA={target_lra}"
+
+    vals = (in_i, in_tp, in_lra, in_th, offset)
+    if not all(math.isfinite(v) for v in vals) or in_i <= -70.0:
+        return "anull"
+    return (
+        f"loudnorm=I={target_i}:TP={target_tp}:LRA={target_lra}:"
+        f"measured_I={in_i:.2f}:measured_TP={in_tp:.2f}:measured_LRA={in_lra:.2f}:"
+        f"measured_thresh={in_th:.2f}:offset={offset:.2f}:linear=true"
+    )
+
+
+def _apply_blueprint_effects_to_video(
+    in_mp4: Path,
+    out_mp4: Path,
+    blueprint: EditBlueprint,
+    project_dir: Path,
+    cfg: EditorConfig,
+    total_dur: float,
+) -> tuple[Path, list[dict[str, Any]]]:
+    """
+    Splice `blueprint.effects` onto `in_mp4` BEFORE burning captions or splitting captionless 5fps.
+    Preserves exact `[0:a]` audio stream and `(width, height, fps)` parity.
+    """
+    from .effects_engine import render_catalog_effect
+
+    ff = cfg.ffmpeg_bin
+    fp = cfg.ffprobe_bin
+    if not ff or not blueprint.effects:
+        return in_mp4, []
+
+    actual_dur = total_dur
+    if fp and in_mp4.is_file():
+        pr = run_subprocess(
+            [str(fp), "-v", "quiet", "-print_format", "json", "-show_streams", str(in_mp4)],
+            timeout_sec=20,
+            cfg=cfg,
+        )
+        strms = json.loads(pr.stdout or "{}").get("streams", [])
+        v_durs = [float(s.get("duration") or 0.0) for s in strms if s.get("codec_type") == "video"]
+        if v_durs and v_durs[0] > 0.1:
+            actual_dur = v_durs[0]
+
+    fx_dir = project_dir / "temp" / "fx_splice"
+    if fx_dir.exists():
+        shutil.rmtree(fx_dir, ignore_errors=True)
+    fx_dir.mkdir(parents=True, exist_ok=True)
+
+    facts_p = project_dir / "01_input" / "facts.json"
+    facts_arg = facts_p if facts_p.is_file() else None
+
+    sorted_fx = sorted(blueprint.effects, key=lambda e: float(e.timeline_at))
+    windows: list[tuple[float, float, Any]] = []
+    prev_end = 0.0
+    for ec in sorted_fx:
+        t0 = max(prev_end, min(float(ec.timeline_at), max(0.0, actual_dur - 0.15)))
+        t1 = min(actual_dur, t0 + max(0.15, float(ec.duration)))
+        if (t1 - t0) < 0.15:
+            continue
+        windows.append((round(t0, 4), round(t1, 4), ec))
+        prev_end = t1
+
+    if not windows:
+        return in_mp4, []
+
+    segments_v: list[Path] = []
+    applied_log: list[dict[str, Any]] = []
+    cursor = 0.0
+    seg_idx = 0
+
+    def _extract_plain(s0: float, s1: float, dst: Path) -> None:
+        dur_s = max(0.04, s1 - s0)
+        res = run_subprocess(
+            [
+                str(ff),
+                "-y",
+                "-ss",
+                f"{s0:.4f}",
+                "-t",
+                f"{dur_s:.4f}",
+                "-i",
+                str(in_mp4),
+                "-an",
+                "-vf",
+                f"scale={blueprint.width}:{blueprint.height},fps={blueprint.fps},setsar=1,format=yuv420p",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-crf",
+                "16",
+                "-pix_fmt",
+                "yuv420p",
+                str(dst),
+            ],
+            timeout_sec=180,
+            cfg=cfg,
+        )
+        if res.returncode != 0 or not dst.is_file():
+            raise RuntimeError(f"Effect gap slice failed [{s0:.2f}..{s1:.2f}]: {res.stderr[-250:]}")
+
+    for t0, t1, ec in windows:
+        if (t0 - cursor) >= 0.04:
+            gap_p = fx_dir / f"seg_{seg_idx:03d}_gap.mp4"
+            _extract_plain(cursor, t0, gap_p)
+            segments_v.append(gap_p)
+            seg_idx += 1
+
+        raw_sub = fx_dir / f"seg_{seg_idx:03d}_in.mp4"
+        fx_sub = fx_dir / f"seg_{seg_idx:03d}_fx.mp4"
+        fx_norm = fx_dir / f"seg_{seg_idx:03d}_fx_norm.mp4"
+        dur_fx = max(0.15, t1 - t0)
+        res_in = run_subprocess(
+            [
+                str(ff),
+                "-y",
+                "-ss",
+                f"{t0:.4f}",
+                "-t",
+                f"{dur_fx:.4f}",
+                "-i",
+                str(in_mp4),
+                "-vf",
+                f"scale={blueprint.width}:{blueprint.height},fps={blueprint.fps},setsar=1,format=yuv420p",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-crf",
+                "16",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-ar",
+                "48000",
+                "-ac",
+                "2",
+                str(raw_sub),
+            ],
+            timeout_sec=180,
+            cfg=cfg,
+        )
+        if res_in.returncode != 0 or not raw_sub.is_file():
+            raise RuntimeError(f"Effect input slice failed for '{ec.effect_name}': {res_in.stderr[-250:]}")
+
+        eff_params = dict(ec.parameters or {})
+        if (ec.anchor_word or "").strip() and "word" not in eff_params:
+            eff_params["word"] = ec.anchor_word.strip()
+
+        try:
+            fx_res = render_catalog_effect(
+                ec.effect_name,
+                raw_sub,
+                fx_sub,
+                cfg,
+                params=eff_params,
+                facts_json=facts_arg,
+                width=blueprint.width,
+                height=blueprint.height,
+                fps=blueprint.fps,
+                duration_sec=dur_fx,
+            )
+        except ValueError as exc:
+            raise ValueError(f"RENDER_BLOCKED: {exc}") from exc
+
+        if not fx_sub.is_file():
+            raise RuntimeError(f"Catalog effect '{ec.effect_name}' produced no output MP4.")
+
+        res_norm = run_subprocess(
+            [
+                str(ff),
+                "-y",
+                "-i",
+                str(fx_sub),
+                "-an",
+                "-vf",
+                f"scale={blueprint.width}:{blueprint.height},fps={blueprint.fps},setsar=1,format=yuv420p",
+                "-t",
+                f"{dur_fx:.4f}",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-crf",
+                "16",
+                "-pix_fmt",
+                "yuv420p",
+                str(fx_norm),
+            ],
+            timeout_sec=180,
+            cfg=cfg,
+        )
+        if res_norm.returncode != 0 or not fx_norm.is_file():
+            raise RuntimeError(f"Effect normalization failed for '{ec.effect_name}': {res_norm.stderr[-250:]}")
+        segments_v.append(fx_norm)
+        applied_log.append(
+            {
+                "effect_name": ec.effect_name,
+                "timeline_at": t0,
+                "duration": round(dur_fx, 3),
+                "anchor_word": ec.anchor_word,
+                "tier": fx_res.get("tier"),
+            }
+        )
+        cursor = t1
+        seg_idx += 1
+
+    if (actual_dur - cursor) >= 0.04:
+        tail_p = fx_dir / f"seg_{seg_idx:03d}_tail.mp4"
+        _extract_plain(cursor, actual_dur, tail_p)
+        segments_v.append(tail_p)
+
+    concat_list = fx_dir / "fx_concat.txt"
+    concat_list.write_text(
+        "\n".join(f"file '{p.relative_to(fx_dir).as_posix()}'" for p in segments_v),
+        encoding="utf-8",
+    )
+    tmp_out = out_mp4.with_name(f"{out_mp4.stem}.tmp.mp4")
+    mux_res = run_subprocess(
+        [
+            str(ff),
+            "-y",
+            "-protocol_whitelist",
+            "file,pipe",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(concat_list),
+            "-i",
+            str(in_mp4),
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0?",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "copy",
+            "-shortest",
+            str(tmp_out),
+        ],
+        timeout_sec=300,
+        cfg=cfg,
+    )
+    if mux_res.returncode != 0 or not tmp_out.is_file():
+        tmp_out.unlink(missing_ok=True)
+        raise RuntimeError(f"Effect concat+mux failed: {mux_res.stderr[-250:]}")
+    replace_with_retry(tmp_out, out_mp4, retries=3, delay_sec=1.0)
+    return out_mp4, applied_log
 
 
 def _color_norm_filter(item: MediaItem, has_zscale: bool) -> str:
@@ -541,6 +887,16 @@ def normalize_selected_subclips(
         elif eff_mode == "split_top_graphic":
             top_h = max(120, int(round(blueprint.height * 0.45)) // 2 * 2)
             crop_f = _aspect_filter(blueprint.width, top_h, "center_fill")
+        elif eff_mode in {"podcast_dual_cam", "dual_cam"}:
+            half_w = (blueprint.width // 2) // 2 * 2
+            crop_f = _aspect_filter(half_w, blueprint.height, "face_focus", face_cx=item.face_center_x, face_cy=item.face_center_y)
+        elif eff_mode == "speaker_slide":
+            left_w = (blueprint.width * 36 // 100) // 2 * 2
+            slide_w = max(120, blueprint.width - left_w)
+            crop_f = (
+                f"scale={slide_w}:{blueprint.height}:force_original_aspect_ratio=decrease,"
+                f"pad={slide_w}:{blueprint.height}:(ow-iw)/2:(oh-ih)/2:color=#0F172A,setsar=1"
+            )
         elif eff_mode == "overlay_texture":
             w, h = blueprint.width, blueprint.height
             crop_f = _aspect_filter(w, h, "center_fill")
@@ -729,7 +1085,7 @@ def render_remotion_cards(
             "--codec=vp9",
             "--image-format=png",
             "--pixel-format=yuva420p",
-            "--concurrency=1",
+            f"--concurrency={max(1, int(getattr(cfg, 'remotion_concurrency', 2) or 2))}",
             f"--port={_rem_port}",
             "--muted",
             *browser_arg,
@@ -821,7 +1177,16 @@ def render_final_mp4(
             raise ValueError("RENDER_BLOCKED: " + "; ".join(broll_violations))
     if client_delivery:
         allow_unknown_license = False
-        risk_res = audit_used_assets_for_risk(blueprint, manifest, project_dir, cfg, write_report=True, client_delivery=True)
+        risk_res = _call_with_target_format(
+            audit_used_assets_for_risk,
+            blueprint,
+            manifest,
+            project_dir,
+            cfg,
+            write_report=True,
+            client_delivery=True,
+            target_format=blueprint.target_format,
+        )
         if risk_res.get("blocked"):
             bad = ", ".join(f"{a['role']}:{a['ref']}({a['license']})" for a in risk_res.get("unknown_assets", []))
             raise ValueError(f"RENDER_BLOCKED: CLIENT_DELIVERY_UNKNOWN_LICENSE: {bad}")
@@ -1246,6 +1611,42 @@ def render_final_mp4(
                 extra_fx = f"scale=trunc({blueprint.width}*1.14/2)*2:trunc({blueprint.height}*1.14/2)*2,crop={blueprint.width}:{blueprint.height}:x='(iw-ow)/2':y='(ih-oh)/2',"
             filter_steps.append(f"[{next_idx}:v]{extra_fx}setpts=PTS-STARTPTS+{broll.timeline_start:.3f}/TB{shifted}")
             x_expr, y_expr = "0", "0"
+        elif eff_mode_comp in {"podcast_dual_cam", "dual_cam"}:
+            half_w = (blueprint.width // 2) // 2 * 2
+            div_col = brand_kit.accent or "#84CC16"
+            filter_steps.append(f"{v_label}split=2[vdc_{b_idx}][vdl_{b_idx}]")
+            filter_steps.append(
+                f"[vdl_{b_idx}]{_aspect_filter(half_w, blueprint.height, 'face_focus', face_cx=(face_cy or 0.5))},"
+                f"drawbox=x={half_w - 4}:y=0:w=4:h={blueprint.height}:color={div_col}@0.95:t=fill[vdl_crop_{b_idx}]"
+            )
+            filter_steps.append(
+                f"[vdc_{b_idx}][vdl_crop_{b_idx}]overlay=0:0:enable='between(t,{broll.timeline_start:.3f},{end_t:.3f})'[vdc2_{b_idx}]"
+            )
+            v_label = f"[vdc2_{b_idx}]"
+            filter_steps.append(
+                f"[{next_idx}:v]scale={half_w}:{blueprint.height}:force_original_aspect_ratio=increase,"
+                f"crop={half_w}:{blueprint.height},setpts=PTS-STARTPTS+{broll.timeline_start:.3f}/TB{shifted}"
+            )
+            x_expr, y_expr = str(half_w), "0"
+        elif eff_mode_comp == "speaker_slide":
+            left_w = (blueprint.width * 36 // 100) // 2 * 2
+            slide_w = max(120, blueprint.width - left_w)
+            div_col = brand_kit.accent or "#84CC16"
+            filter_steps.append(f"{v_label}split=2[vss_{b_idx}][vsl_{b_idx}]")
+            filter_steps.append(
+                f"[vsl_{b_idx}]{_aspect_filter(left_w, blueprint.height, 'face_focus')},"
+                f"drawbox=x={left_w - 4}:y=0:w=4:h={blueprint.height}:color={div_col}@0.95:t=fill[vsl_crop_{b_idx}]"
+            )
+            filter_steps.append(
+                f"[vss_{b_idx}][vsl_crop_{b_idx}]overlay=0:0:enable='between(t,{broll.timeline_start:.3f},{end_t:.3f})'[vss2_{b_idx}]"
+            )
+            v_label = f"[vss2_{b_idx}]"
+            filter_steps.append(
+                f"[{next_idx}:v]scale={slide_w}:{blueprint.height}:force_original_aspect_ratio=decrease,"
+                f"pad={slide_w}:{blueprint.height}:(ow-iw)/2:(oh-ih)/2:color=#0F172A,"
+                f"setpts=PTS-STARTPTS+{broll.timeline_start:.3f}/TB{shifted}"
+            )
+            x_expr, y_expr = str(left_w), "0"
         elif broll.placement in {"split_left", "split_right"}:
             half_w = blueprint.width // 2
             filter_steps.append(
@@ -1366,10 +1767,11 @@ def render_final_mp4(
     overlays_tmp = project_dir / "temp" / "overlays"
     overlays_tmp.mkdir(parents=True, exist_ok=True)
     if light_leak_times:
-        has_ll_file = "light_leak_warm" in default_assets and default_assets["light_leak_warm"].exists()
+        ll_key = "light_leak_warm_16x9" if (blueprint.width > blueprint.height and "light_leak_warm_16x9" in default_assets) else "light_leak_warm"
+        has_ll_file = ll_key in default_assets and default_assets[ll_key].exists()
         if has_ll_file:
-            local_ll = overlays_tmp / "light_leak_warm.mp4"
-            shutil.copy2(default_assets["light_leak_warm"], local_ll)
+            local_ll = overlays_tmp / default_assets[ll_key].name
+            shutil.copy2(default_assets[ll_key], local_ll)
         for ll_idx, t_cut in enumerate(light_leak_times[:6]):
             if has_ll_file:
                 # Peak frame in light_leak_warm.mp4 is at 0.833s; shift overlay so peak lands directly on t_cut
@@ -1446,9 +1848,10 @@ def render_final_mp4(
         filter_steps.append(f"{vm_rgb}format=yuv420p{out_gb}")
         v_label = out_gb
 
-    if blueprint.use_grain_overlay and "film_grain_subtle" in default_assets and default_assets["film_grain_subtle"].exists():
-        local_gr = overlays_tmp / "film_grain_subtle.mp4"
-        shutil.copy2(default_assets["film_grain_subtle"], local_gr)
+    gr_key = "film_grain_subtle_16x9" if (blueprint.width > blueprint.height and "film_grain_subtle_16x9" in default_assets) else "film_grain_subtle"
+    if blueprint.use_grain_overlay and gr_key in default_assets and default_assets[gr_key].exists():
+        local_gr = overlays_tmp / default_assets[gr_key].name
+        shutil.copy2(default_assets[gr_key], local_gr)
         inputs.extend(["-stream_loop", "-1", "-t", f"{total_tl_dur:.3f}", "-i", local_gr.relative_to(project_dir).as_posix()])
         gr_lbl = "[fgrain]"
         out_gr = "[vfgrain]"
@@ -1462,7 +1865,14 @@ def render_final_mp4(
 
     overlay_warnings: list[str] = []
     if blueprint.texture_overlay and blueprint.texture_overlay_opacity > 0.01:
-        tex_src = resolve_overlay_path(blueprint.texture_overlay, project_dir, cfg, allow_unknown_license=allow_unknown_license)
+        tex_src = _call_with_target_format(
+            resolve_overlay_path,
+            blueprint.texture_overlay,
+            project_dir,
+            cfg,
+            allow_unknown_license=allow_unknown_license,
+            target_format=blueprint.target_format,
+        )
         if tex_src is not None and tex_src.is_file():
             ov_audit = audit_overlay_safety(tex_src)
             if not ov_audit.get("is_loop_safe", False):
@@ -1494,7 +1904,14 @@ def render_final_mp4(
 
     # Short localized cut-burst transition overlays (e.g. 0.55s Retro Melt / Vintage Flicker at a cut boundary)
     for tr_idx, tr_ov in enumerate(blueprint.transition_overlays):
-        tr_src = resolve_overlay_path(tr_ov.overlay_ref, project_dir, cfg, allow_unknown_license=allow_unknown_license)
+        tr_src = _call_with_target_format(
+            resolve_overlay_path,
+            tr_ov.overlay_ref,
+            project_dir,
+            cfg,
+            allow_unknown_license=allow_unknown_license,
+            target_format=blueprint.target_format,
+        )
         if tr_src is not None and tr_src.is_file():
             local_tr = overlays_tmp / f"tr_{tr_idx}_{tr_src.name}"
             shutil.copy2(tr_src, local_tr)
@@ -1533,6 +1950,62 @@ def render_final_mp4(
             out_fin = "[vfin]"
             filter_steps.append(f"{v_label}{','.join(fin_parts)}{out_fin}")
             v_label = out_fin
+
+    # If blueprint.effects is non-empty, finalize pre-FX captionless intermediate, splice catalog effects BEFORE ASS/5fps split,
+    # and then continue final pass with post_fx_captionless.mp4 as [0:v][0:a].
+    effects_applied_log: list[dict[str, Any]] = []
+    fcs_flag = _ffmpeg_filter_complex_file_flag(cfg)
+    if blueprint.effects:
+        pre_fx_mp4 = project_dir / "temp" / ("pre_fx_preview.mp4" if fast_preview else "pre_fx_captionless.mp4")
+        tmp_pre_fx = pre_fx_mp4.with_name(f"{pre_fx_mp4.stem}.tmp.mp4")
+        pre_fx_script = project_dir / "temp" / ("pre_fx_preview.fcs" if fast_preview else "pre_fx.fcs")
+        if filter_steps:
+            pre_fx_script.write_text(";\n".join(filter_steps) + "\n", encoding="utf-8")
+            pre_cmd = [
+                str(ff),
+                "-y",
+                *inputs,
+                fcs_flag,
+                pre_fx_script.relative_to(project_dir).as_posix(),
+                "-map",
+                v_label,
+                "-map",
+                "0:a:0?",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-crf",
+                ("24" if fast_preview else "16"),
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "copy",
+                "-shortest",
+                str(tmp_pre_fx.relative_to(project_dir).as_posix()),
+            ]
+            pre_res = run_subprocess(pre_cmd, cwd=project_dir, timeout_sec=600, cfg=cfg)
+            if pre_res.returncode != 0 or not tmp_pre_fx.is_file():
+                tmp_pre_fx.unlink(missing_ok=True)
+                raise RuntimeError(f"Pre-effects captionless render failed: {pre_res.stderr[-300:]}")
+            replace_with_retry(tmp_pre_fx, pre_fx_mp4, retries=3, delay_sec=1.0)
+        else:
+            shutil.copy2(base_video, pre_fx_mp4)
+
+        post_fx_mp4 = project_dir / "temp" / ("post_fx_preview.mp4" if fast_preview else "post_fx_captionless.mp4")
+        post_fx_mp4, effects_applied_log = _apply_blueprint_effects_to_video(
+            pre_fx_mp4,
+            post_fx_mp4,
+            blueprint,
+            project_dir,
+            cfg,
+            total_tl_dur,
+        )
+        # Reset filtergraph inputs cleanly onto post_fx_captionless.mp4 before ASS captions & 5fps occlusion split
+        inputs = ["-protocol_whitelist", "file,pipe", "-i", post_fx_mp4.relative_to(project_dir).as_posix()]
+        next_idx = 1
+        filter_steps = []
+        v_label = "[0:v]"
 
     # Split captionless intermediate for Phase 1 5fps occlusion verification (540x960 @ 5fps) before burning ASS subtitles
     occ_label: str | None = None
@@ -1580,13 +2053,28 @@ def render_final_mp4(
         )
         v_label = out_dw
 
-    # Audio mixing: Speech [0:a] + Studio/Organic SFX delays (with cooldown & tone shaping) + Ambient + Music + -14 LUFS
-    music_src = resolve_music_path(blueprint.music_track, project_dir, cfg, allow_unknown_license=allow_unknown_license)
-    ambient_src = resolve_ambient_path(blueprint.ambient_track, project_dir, cfg)
+    # Audio mixing: Speech [0:a] + Studio/Organic SFX delays (with cooldown & tone shaping) + Ambient + Music + 2-Pass EBU R128
+    music_src = _call_with_target_format(
+        resolve_music_path,
+        blueprint.music_track,
+        project_dir,
+        cfg,
+        allow_unknown_license=allow_unknown_license,
+        target_format=blueprint.target_format,
+    )
+    ambient_src = _call_with_target_format(
+        resolve_ambient_path,
+        blueprint.ambient_track,
+        project_dir,
+        cfg,
+        target_format=blueprint.target_format,
+    )
 
+    audio_steps: list[str] = []
+    audio_inputs: list[str] = []
     speech_label = "[0:a]"
     if music_src is not None:
-        filter_steps.append("[0:a]asplit=2[a_voice][a_sc]")
+        audio_steps.append("[0:a]asplit=2[a_voice][a_sc]")
         speech_label = "[a_voice]"
 
     audio_mix_labels: list[str] = [speech_label]
@@ -1599,16 +2087,23 @@ def render_final_mp4(
             continue
         if is_trans_hit:
             last_trans_sfx_t = sfx_item.timeline_at
-        src_sfx = resolve_sfx_path(sfx_item.sfx_name, project_dir, cfg, allow_unknown_license=allow_unknown_license)
+        src_sfx = _call_with_target_format(
+            resolve_sfx_path,
+            sfx_item.sfx_name,
+            project_dir,
+            cfg,
+            allow_unknown_license=allow_unknown_license,
+            target_format=blueprint.target_format,
+        )
         if src_sfx is None or not src_sfx.exists():
             continue
         local_sfx = assets_tmp / f"sfx_{s_idx}_{src_sfx.name}"
         shutil.copy2(src_sfx, local_sfx)
-        inputs.extend(["-i", local_sfx.relative_to(project_dir).as_posix()])
+        audio_inputs.extend(["-i", local_sfx.relative_to(project_dir).as_posix()])
         ms = int(round(sfx_item.timeline_at * 1000))
         safe_vol_db = min(-6.5, sfx_item.volume_db) if is_trans_hit else sfx_item.volume_db
         a_out = f"[sfx{s_idx}]"
-        filter_steps.append(
+        audio_steps.append(
             f"[{next_idx}:a]aresample=48000,afade=t=in:st=0:d=0.015,lowpass=f=7200,"
             f"adelay={ms}|{ms},volume={safe_vol_db:.1f}dB{a_out}"
         )
@@ -1618,9 +2113,9 @@ def render_final_mp4(
     if ambient_src is not None and ambient_src.is_file():
         local_amb = assets_tmp / ambient_src.name
         shutil.copy2(ambient_src, local_amb)
-        inputs.extend(["-stream_loop", "-1", "-t", f"{total_tl_dur:.3f}", "-i", local_amb.relative_to(project_dir).as_posix()])
+        audio_inputs.extend(["-stream_loop", "-1", "-t", f"{total_tl_dur:.3f}", "-i", local_amb.relative_to(project_dir).as_posix()])
         amb_out = "[amb_bed]"
-        filter_steps.append(
+        audio_steps.append(
             f"[{next_idx}:a]aresample=48000,lowpass=f=4500,volume={blueprint.ambient_volume_db:.1f}dB{amb_out}"
         )
         audio_mix_labels.append(amb_out)
@@ -1629,7 +2124,7 @@ def render_final_mp4(
     if music_src is not None:
         local_mus = assets_tmp / music_src.name
         shutil.copy2(music_src, local_mus)
-        inputs.extend(["-stream_loop", "-1", "-i", local_mus.relative_to(project_dir).as_posix()])
+        audio_inputs.extend(["-stream_loop", "-1", "-i", local_mus.relative_to(project_dir).as_posix()])
         m_pre = "[mus_pre]"
         m_out = "[mus]"
         if blueprint.music_keyframes:
@@ -1644,21 +2139,84 @@ def render_final_mp4(
                 expr = f"if(lt(t\\,{t1:.3f})\\,{seg_expr}\\,{expr})"
             if gains[0][0] > 0.0:
                 expr = f"if(lt(t\\,{gains[0][0]:.3f})\\,{gains[0][1]:.5f}\\,{expr})"
-            filter_steps.append(f"[{next_idx}:a]volume='{expr}':eval=frame{m_pre}")
+            audio_steps.append(f"[{next_idx}:a]volume='{expr}':eval=frame{m_pre}")
         else:
-            filter_steps.append(f"[{next_idx}:a]volume={blueprint.music_duck_db:.1f}dB{m_pre}")
-        filter_steps.append(f"{m_pre}[a_sc]sidechaincompress=threshold=0.015:ratio=4:attack=35:release=450[mus]")
+            audio_steps.append(f"[{next_idx}:a]volume={blueprint.music_duck_db:.1f}dB{m_pre}")
+        dropout_expr = _build_music_dropout_expr(list(getattr(blueprint, "music_dropouts", []) or []))
+        if dropout_expr:
+            m_drop = "[mus_drop]"
+            audio_steps.append(f"{m_pre}volume='{dropout_expr}':eval=frame{m_drop}")
+            m_pre = m_drop
+        audio_steps.append(f"{m_pre}[a_sc]sidechaincompress=threshold=0.015:ratio=4:attack=35:release=450[mus]")
         audio_mix_labels.append(m_out)
         next_idx += 1
-        has_music_bed = True
+
+    inputs.extend(audio_inputs)
+    filter_steps.extend(audio_steps)
+
+    is_podcast_fmt = blueprint.target_format == "format_3_podcast"
+    ln_target_i = -16.0 if is_podcast_fmt else -14.0
+    ln_target_tp = -1.5 if is_podcast_fmt else -1.0
+    ln_target_lra = 9.0 if is_podcast_fmt else 7.0
+
+    if fast_preview:
+        loudnorm_part = "anull"
+    else:
+        # Build Pass-1 audio-only input list (primary [0:a] + audio_inputs, re-indexed to 0, 1, ...)
+        p1_inputs: list[str] = ["-protocol_whitelist", "file,pipe", "-i", inputs[3]]
+        p1_steps: list[str] = []
+        p1_next = 1
+        p1_speech = "[0:a]"
+        if music_src is not None:
+            p1_steps.append("[0:a]asplit=2[a_voice][a_sc]")
+            p1_speech = "[a_voice]"
+        p1_mix: list[str] = [p1_speech]
+        # Map audio_steps indices cleanly using dedicated index offsets starting at 1
+        step_remap: dict[int, int] = {}
+        orig_audio_start = (len(inputs) - len(audio_inputs))
+        # Parse each `-i <path>` from audio_inputs in order
+        ai_ptr = 0
+        # Recompute original indices assigned to audio_inputs
+        orig_idx_cursor = next_idx - sum(1 for tok in audio_inputs if tok == "-i")
+        p1_cur = 1
+        while ai_ptr < len(audio_inputs):
+            tok = audio_inputs[ai_ptr]
+            p1_inputs.append(tok)
+            if tok == "-i" and ai_ptr + 1 < len(audio_inputs):
+                p1_inputs.append(audio_inputs[ai_ptr + 1])
+                step_remap[orig_idx_cursor] = p1_cur
+                orig_idx_cursor += 1
+                p1_cur += 1
+                ai_ptr += 2
+            else:
+                ai_ptr += 1
+        for st in audio_steps:
+            if st == "[0:a]asplit=2[a_voice][a_sc]":
+                continue
+            remapped_st = re.sub(
+                r"\[(\d+):a\]",
+                lambda m: f"[{step_remap.get(int(m.group(1)), int(m.group(1)))}:a]",
+                st,
+            )
+            p1_steps.append(remapped_st)
+        p1_mix = list(audio_mix_labels)
+        loudnorm_part = _measure_loudnorm_pass1(
+            p1_inputs,
+            p1_steps,
+            p1_mix,
+            project_dir,
+            cfg,
+            target_i=ln_target_i,
+            target_tp=ln_target_tp,
+            target_lra=ln_target_lra,
+        )
 
     if len(audio_mix_labels) > 1:
-        loudnorm_part = "" if fast_preview else ",loudnorm=I=-14:TP=-1.0:LRA=7"
+        ln_suffix = "" if loudnorm_part == "anull" else f",{loudnorm_part}"
         filter_steps.append(
-            f"{''.join(audio_mix_labels)}amix=inputs={len(audio_mix_labels)}:duration=first:dropout_transition=0:normalize=0{loudnorm_part}[aout]"
+            f"{''.join(audio_mix_labels)}amix=inputs={len(audio_mix_labels)}:duration=first:dropout_transition=0:normalize=0{ln_suffix}[aout]"
         )
     else:
-        loudnorm_part = "anull" if fast_preview else "loudnorm=I=-14:TP=-1.0:LRA=7"
         filter_steps.append(f"{audio_mix_labels[0]}{loudnorm_part}[aout]")
 
     script_path = project_dir / "temp" / ("render_preview.fcs" if fast_preview else "render.fcs")
@@ -1669,11 +2227,12 @@ def render_final_mp4(
     tmp_mp4 = out_mp4.with_name(f"{out_mp4.stem}.tmp.mp4")
 
     fcs_flag = _ffmpeg_filter_complex_file_flag(cfg)
+    map_v = "0:v" if v_label == "[0:v]" else v_label
     final_cmd = [str(ff), "-y"] + inputs + [
         fcs_flag,
         script_path.relative_to(project_dir).as_posix(),
         "-map",
-        v_label,
+        map_v,
         "-map",
         "[aout]",
         "-c:v",
@@ -1738,7 +2297,16 @@ def render_final_mp4(
     metrics["fast_preview"] = fast_preview
     metrics["anchor_notes"] = anchor_notes
     metrics["transition_xfade_map"] = preset_xfade_log
-    risk_audit = audit_used_assets_for_risk(render_bp, manifest, project_dir, cfg, write_report=True)
+    metrics["effects_applied"] = effects_applied_log
+    risk_audit = _call_with_target_format(
+        audit_used_assets_for_risk,
+        render_bp,
+        manifest,
+        project_dir,
+        cfg,
+        write_report=True,
+        target_format=render_bp.target_format,
+    )
     metrics["license_ledger"] = str(ledger_path)
     # Record any universal_resources asset used in this render into 05_research/UNIVERSAL_RESOURCES_PROVENANCE.md
     if allow_unknown_license and not client_delivery:
@@ -1746,15 +2314,36 @@ def render_final_mp4(
 
         used_ur: list[dict[str, str]] = []
         for tr_ov in render_bp.transition_overlays:
-            p_tr = resolve_overlay_path(tr_ov.overlay_ref, project_dir, cfg, allow_unknown_license=True)
+            p_tr = _call_with_target_format(
+                resolve_overlay_path,
+                tr_ov.overlay_ref,
+                project_dir,
+                cfg,
+                allow_unknown_license=True,
+                target_format=render_bp.target_format,
+            )
             if p_tr and "universal_resources" in str(p_tr).lower():
                 used_ur.append({"ref": tr_ov.overlay_ref, "path": str(p_tr)})
         for sx_it in render_bp.sfx:
-            p_sx = resolve_sfx_path(sx_it.sfx_name, project_dir, cfg, allow_unknown_license=True)
+            p_sx = _call_with_target_format(
+                resolve_sfx_path,
+                sx_it.sfx_name,
+                project_dir,
+                cfg,
+                allow_unknown_license=True,
+                target_format=render_bp.target_format,
+            )
             if p_sx and "universal_resources" in str(p_sx).lower():
                 used_ur.append({"ref": sx_it.sfx_name, "path": str(p_sx)})
         if render_bp.music_track:
-            p_mu = resolve_music_path(render_bp.music_track, project_dir, cfg, allow_unknown_license=True)
+            p_mu = _call_with_target_format(
+                resolve_music_path,
+                render_bp.music_track,
+                project_dir,
+                cfg,
+                allow_unknown_license=True,
+                target_format=render_bp.target_format,
+            )
             if p_mu and "universal_resources" in str(p_mu).lower():
                 used_ur.append({"ref": render_bp.music_track, "path": str(p_mu)})
         prov_written = record_universal_resources_provenance(render_bp.project_slug, used_ur, cfg)

@@ -160,6 +160,7 @@ def ingest_drive_url(
     category: MediaCategory,
     manifest: ProjectManifest,
     cfg: EditorConfig,
+    max_entries: int | None = 2000,
 ) -> list[MediaItem]:
     """Download public 'Anyone with link' Drive file/folder via gdown cleanly into staging."""
     safe_url = validate_public_url(url)
@@ -183,8 +184,9 @@ def ingest_drive_url(
             entries = gdown.download_folder(url=safe_url, skip_download=True, quiet=False) or []
             if not entries:
                 raise RuntimeError("Empty folder or Google Drive permission restricted.")
+            selected_entries = entries if max_entries is None else entries[: max(0, int(max_entries))]
             ok_count = 0
-            for ent in entries[:60]:
+            for ent in selected_entries:
                 dest = stage_dir / ent.path
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 for attempt in range(2):

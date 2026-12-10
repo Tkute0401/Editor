@@ -10,11 +10,21 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 FormatType = Literal[
-    "format_1_shorts",   # 9:16 Reels / Shorts / Paid Ads (Phase A)
-    "format_2_youtube",  # 16:9 Talking-Head / Essays (Phase A)
-    "format_3_podcast",  # Phase B
-    "format_4_faceless", # Phase B
+    "format_1_shorts",   # 9:16 Reels / Shorts / Paid Ads
+    "format_2_youtube",  # 16:9 Talking-Head / Essays
+    "format_3_podcast",  # 16:9 Dual-Cam / Speaker+Slide Podcast
+    "format_4_faceless", # 16:9 / 9:16 Docuseries / Faceless Essay
 ]
+
+
+def normalize_format_type(val: Any) -> Any:
+    """Normalize legacy format aliases (e.g. 'format_2_longform' -> 'format_2_youtube')."""
+    if isinstance(val, str):
+        cleaned = val.strip()
+        if cleaned.lower() == "format_2_longform":
+            return "format_2_youtube"
+        return cleaned
+    return val
 
 MediaCategory = Literal["raw", "broll_drive", "broll_stock", "audio", "brand_kit", "reference", "brand", "competitor"]
 
@@ -76,6 +86,11 @@ class ProjectManifest(BaseModel):
     target_format: FormatType
     items: list[MediaItem] = Field(default_factory=list)
 
+    @field_validator("target_format", mode="before")
+    @classmethod
+    def _normalize_target_format(cls, val: Any) -> Any:
+        return normalize_format_type(val)
+
     def by_id(self) -> dict[str, MediaItem]:
         return {item.clip_id: item for item in self.items}
 
@@ -84,6 +99,11 @@ class CacheKey(BaseModel):
     brief_sha256: str
     target_format: FormatType
     media_sha256s: dict[str, str]
+
+    @field_validator("target_format", mode="before")
+    @classmethod
+    def _normalize_target_format(cls, val: Any) -> Any:
+        return normalize_format_type(val)
 
     @classmethod
     def compute(cls, brief_text: str, target_format: FormatType, items: list[MediaItem]) -> "CacheKey":
@@ -130,7 +150,7 @@ class BrandKitConfig(BaseModel):
     text_light: str = Field("#F8FAFC", pattern=r"^#[0-9A-Fa-f]{6}$")
     text_dark: str = Field("#0F172A", pattern=r"^#[0-9A-Fa-f]{6}$")
     fonts: BrandFonts = Field(default_factory=BrandFonts)
-    caption_style: Literal["hormozi_pop", "clean_minimal", "editorial_box", "phrase_box"] = "phrase_box"
+    caption_style: Literal["hormozi_pop", "clean_minimal", "editorial_box", "phrase_box", "selective_emphasis"] = "phrase_box"
     disclaimer_text: str = ""
     disclaimer_enabled: bool = False
     disclaimer_full_frame: bool = False
@@ -288,6 +308,9 @@ class BrollOverlay(BaseModel):
         "pip_graphic",
         "parallax_25d",
         "screen_zoom",
+        "speaker_slide",
+        "podcast_dual_cam",
+        "dual_cam",
     ] = "fullscreen"
     usage_mode: Literal[
         "auto",
@@ -297,6 +320,9 @@ class BrollOverlay(BaseModel):
         "pip",
         "split_top_graphic",
         "pip_graphic",
+        "speaker_slide",
+        "podcast_dual_cam",
+        "dual_cam",
     ] = "auto"
     max_opacity: float = Field(1.0, ge=0.05, le=1.0)
     tilt_deg: float = Field(0.0, ge=-15.0, le=15.0)
@@ -341,6 +367,13 @@ class MotionOverlay(BaseModel):
 class MusicKeyframe(BaseModel):
     timeline_at: float = Field(..., ge=0.0)
     volume_db: float = Field(-18.0, ge=-48.0, le=-3.0)
+
+
+class MusicDropout(BaseModel):
+    timeline_at: float = Field(..., ge=0.0)
+    duration: float = Field(..., gt=0.0, le=10.0)
+    attenuation_db: float = Field(-36.0, ge=-60.0, le=0.0)
+    ramp_sec: float = Field(0.03, ge=0.0, le=0.5)
 
 
 class SfxTrigger(BaseModel):
@@ -399,11 +432,12 @@ class EditBlueprint(BaseModel):
     music_track: str | None = "ambient_bed"
     music_duck_db: float = Field(-18.0, ge=-36.0, le=-6.0)
     music_keyframes: list[MusicKeyframe] = Field(default_factory=list)
+    music_dropouts: list[MusicDropout] = Field(default_factory=list)
     ambient_track: str | None = None
     ambient_volume_db: float = Field(-32.0, ge=-48.0, le=-15.0)
     texture_overlay: str | None = None
     texture_overlay_opacity: float = Field(0.08, ge=0.0, le=0.75)
-    caption_style: Literal["hormozi_pop", "clean_minimal", "editorial_box", "phrase_box"] = "hormozi_pop"
+    caption_style: Literal["hormozi_pop", "clean_minimal", "editorial_box", "phrase_box", "selective_emphasis"] = "hormozi_pop"
     captions_on_broll_only: bool = False
     cover_burned_captions: bool = False
     use_grain_overlay: bool = False
@@ -419,10 +453,10 @@ class EditBlueprint(BaseModel):
     lead_editor: str
     creative_rationale: str = ""
 
-    @field_validator("target_format")
+    @field_validator("target_format", mode="before")
     @classmethod
-    def _validate_resolution_note(cls, val: FormatType) -> FormatType:
-        return val
+    def _validate_resolution_note(cls, val: Any) -> Any:
+        return normalize_format_type(val)
 
     def validate_against_manifest(self, manifest: ProjectManifest) -> None:
         """Enforce strict asset existence, duration bounds, and 00_reference quarantine."""

@@ -79,9 +79,10 @@ def test_phase4_tier_a_b_c_effects_benchmark_and_contact_sheets(tmp_path: Path) 
         return
 
     cat = load_effects_catalog()
-    assert len(catalog_effect_names("A")) == 11
-    assert len(catalog_effect_names("B")) == 7
-    assert len(catalog_effect_names("C")) == 6
+    assert len(catalog_effect_names("A")) == 19
+    assert len(catalog_effect_names("B")) == 17
+    assert len(catalog_effect_names("C")) == 9
+    assert len(cat.get("effects", [])) == 45
 
     src_mp4 = tmp_path / "src.mp4"
     _synth_person_clip(src_mp4, cfg, duration=3.0)
@@ -95,23 +96,24 @@ def test_phase4_tier_a_b_c_effects_benchmark_and_contact_sheets(tmp_path: Path) 
     assert bench["peak_ram_mb"] > 0.0
     assert isinstance(bench["practical_under_10min"], bool)
 
-    # 2. Tier A (all 11 effects, 3s test render at fast CPU size + contact sheet)
+    # 2. Tier A (all 19 effects, 3s test render at fast CPU size + contact sheet)
     res_a = []
     for ename in catalog_effect_names("A"):
         out_fx = tmp_path / "tierA" / f"{ename}.mp4"
         res_a.append(render_catalog_effect(ename, src_mp4, out_fx, cfg, width=270, height=480, fps=15, duration_sec=3.0))
         assert out_fx.is_file()
-    sheet_a = build_tier_contact_sheet(res_a, tmp_path / "tier_A_sheet.jpg", title="Tier A Contact Sheet (11)")
+    sheet_a = build_tier_contact_sheet(res_a, tmp_path / "tier_A_sheet.jpg", title="Tier A Contact Sheet (19)")
     assert sheet_a.is_file()
 
-    # 3. Tier B (all 7 effects + facts check for counter_card + contact sheet)
+    # 3. Tier B (all 17 effects + facts check for requires_facts effects + contact sheet)
     res_b = []
+    facts_req_names = {"counter_card", "liquid_glass_graph", "over_the_shoulder_zoom"}
     for ename in catalog_effect_names("B"):
         out_fx = tmp_path / "tierB" / f"{ename}.mp4"
-        extra_p = {"label": "VIEWS", "value": "66.8K"} if ename == "counter_card" else {}
+        extra_p = {"label": "VIEWS", "value": "66.8K"} if ename in facts_req_names else {}
         res_b.append(render_catalog_effect(ename, src_mp4, out_fx, cfg, params=extra_p, facts_json=facts_p, width=270, height=480, fps=15, duration_sec=3.0))
         assert out_fx.is_file()
-    sheet_b = build_tier_contact_sheet(res_b, tmp_path / "tier_B_sheet.jpg", title="Tier B Contact Sheet (7)")
+    sheet_b = build_tier_contact_sheet(res_b, tmp_path / "tier_B_sheet.jpg", title="Tier B Contact Sheet (17)")
     assert sheet_b.is_file()
 
     # 4. Tier C if practical (<10 min)
@@ -121,7 +123,7 @@ def test_phase4_tier_a_b_c_effects_benchmark_and_contact_sheets(tmp_path: Path) 
             out_fx = tmp_path / "tierC" / f"{ename}.mp4"
             res_c.append(render_catalog_effect(ename, src_mp4, out_fx, cfg, width=270, height=480, fps=10, duration_sec=1.0))
             assert out_fx.is_file()
-        sheet_c = build_tier_contact_sheet(res_c, tmp_path / "tier_C_sheet.jpg", title="Tier C Contact Sheet (6)")
+        sheet_c = build_tier_contact_sheet(res_c, tmp_path / "tier_C_sheet.jpg", title="Tier C Contact Sheet (9)")
         assert sheet_c.is_file()
 
 

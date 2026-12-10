@@ -1,5 +1,5 @@
 {
-  "version": "1.0",
+  "version": "2.0",
   "safe_zone_default": {
     "width": 1080,
     "height": 1920,
@@ -16,11 +16,46 @@
       "status": "implemented",
       "trigger_prompt": "Warm the clip toward sunset golden-hour tones and sweep a clean vertical wipe bar across the frame.",
       "implementation": "ffmpeg",
-      "parameters": {"temperature_k": 3600, "mix": 0.9, "saturation": 1.15, "sweep_sec": 0.8},
+      "parameters": {
+        "temperature_k": 3600,
+        "mix": 0.9,
+        "saturation": 1.15,
+        "sweep_sec": 0.8
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "cheap",
-      "tests": ["test_effects_tier_a_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_a_renders_and_sheet"
+      ],
+      "description": "Warm sunset grade reveal sweeping across the frame with a crisp vertical wipe divider.",
+      "prompt_template": "Apply a warm {temperature_k}K golden-hour grade wipe anchored on '{keyword}' over {duration_sec}s.",
+      "keywords": [
+        "warm",
+        "golden",
+        "sunset",
+        "glow",
+        "transform",
+        "mood",
+        "cinematic"
+      ],
+      "duration_default_sec": 1.6,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "moody_grade",
@@ -28,11 +63,47 @@
       "status": "implemented",
       "trigger_prompt": "Bring down highlight peaks, lift black shadows subtly, desaturate slightly, and apply a soft vignette.",
       "implementation": "ffmpeg",
-      "parameters": {"saturation": 0.85, "vignette_angle": "PI/5", "highlights_cap": 0.863, "blacks_floor": 0.047},
+      "parameters": {
+        "saturation": 0.85,
+        "vignette_angle": "PI/5",
+        "highlights_cap": 0.863,
+        "blacks_floor": 0.047
+      },
       "anchor_type": "time",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "cheap",
-      "tests": ["test_effects_tier_a_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_a_renders_and_sheet"
+      ],
+      "description": "Softly lifted shadow floor with rolled-off highlights, muted saturation, and edge vignette.",
+      "prompt_template": "Shift into a moody editorial grade with {saturation} saturation and soft vignette during '{title}'.",
+      "keywords": [
+        "moody",
+        "dark",
+        "serious",
+        "truth",
+        "problem",
+        "mistake",
+        "story",
+        "tension"
+      ],
+      "duration_default_sec": 2.0,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "cinema_bars_grain",
@@ -40,11 +111,44 @@
       "status": "implemented",
       "trigger_prompt": "Frame the scene with clean letterbox cinema bars top/bottom plus gentle 35mm texture grain.",
       "implementation": "ffmpeg",
-      "parameters": {"bar_ratio": 0.11, "grain_strength": 6},
+      "parameters": {
+        "bar_ratio": 0.11,
+        "grain_strength": 6
+      },
       "anchor_type": "time",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "cheap",
-      "tests": ["test_effects_tier_a_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_a_renders_and_sheet"
+      ],
+      "description": "Widescreen letterbox framing paired with subtle organic 35mm film grain texture.",
+      "prompt_template": "Add {bar_ratio} letterbox cinema bars and {grain_strength} film grain for '{title}'.",
+      "keywords": [
+        "cinema",
+        "film",
+        "movie",
+        "scene",
+        "story",
+        "documentary",
+        "dramatic"
+      ],
+      "duration_default_sec": 2.4,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "rgb_glitch",
@@ -52,11 +156,45 @@
       "status": "implemented",
       "trigger_prompt": "Inject a sharp sub-0.25s chromatic RGB split shift on an emphasis word or technical pivot.",
       "implementation": "ffmpeg",
-      "parameters": {"shift_px": 8, "duration_sec": 0.2},
+      "parameters": {
+        "shift_px": 8,
+        "duration_sec": 0.2
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "cheap",
-      "tests": ["test_effects_tier_a_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_a_renders_and_sheet"
+      ],
+      "description": "Brief horizontal chromatic channel split hit synced to a technical pivot or disruptor word.",
+      "prompt_template": "Trigger a {shift_px}px RGB chromatic glitch burst on '{keyword}' for {duration_sec}s.",
+      "keywords": [
+        "glitch",
+        "bug",
+        "error",
+        "break",
+        "hack",
+        "ai",
+        "system",
+        "code",
+        "shock"
+      ],
+      "duration_default_sec": 0.45,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "bw_beat",
@@ -64,11 +202,45 @@
       "status": "implemented",
       "trigger_prompt": "Snap to crisp high-contrast monochrome briefly on a punchline beat before returning to full color.",
       "implementation": "ffmpeg",
-      "parameters": {"duration_sec": 0.35, "contrast": 1.15},
+      "parameters": {
+        "duration_sec": 0.35,
+        "contrast": 1.15
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "cheap",
-      "tests": ["test_effects_tier_a_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_a_renders_and_sheet"
+      ],
+      "description": "Momentary high-contrast monochrome snap on a punchline beat before restoring full color.",
+      "prompt_template": "Snap to crisp monochrome ({contrast} contrast) on '{keyword}' for {duration_sec}s.",
+      "keywords": [
+        "stop",
+        "never",
+        "wrong",
+        "dead",
+        "zero",
+        "pause",
+        "truth",
+        "fact"
+      ],
+      "duration_default_sec": 0.65,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "punch_zoom",
@@ -76,11 +248,47 @@
       "status": "implemented",
       "trigger_prompt": "Execute a clean 1.15x center crop punch-in synced directly to a stressed transcript keyword.",
       "implementation": "ffmpeg",
-      "parameters": {"scale": 1.15, "duration_sec": 0.45},
+      "parameters": {
+        "scale": 1.15,
+        "duration_sec": 0.45
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "cheap",
-      "tests": ["test_effects_tier_a_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_a_renders_and_sheet"
+      ],
+      "description": "Clean center punch-in crop synced to a stressed keyword for emphasis and visual reset.",
+      "prompt_template": "Execute a {scale}x center punch-zoom synced on '{keyword}' over {duration_sec}s.",
+      "keywords": [
+        "free",
+        "edge",
+        "secret",
+        "mistake",
+        "important",
+        "key",
+        "only",
+        "real",
+        "focus",
+        "now"
+      ],
+      "duration_default_sec": 0.65,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "whip_pan_blur",
@@ -88,11 +296,45 @@
       "status": "implemented",
       "trigger_prompt": "Slide the outgoing frame horizontally with directional smear over 0.25s into the next cut.",
       "implementation": "ffmpeg",
-      "parameters": {"blur_sigma": 22.0, "duration_sec": 0.25},
+      "parameters": {
+        "blur_sigma": 22.0,
+        "duration_sec": 0.25
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "cheap",
-      "tests": ["test_effects_tier_a_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_a_renders_and_sheet"
+      ],
+      "description": "Directional horizontal smear transition sliding energy into the next spoken point.",
+      "prompt_template": "Apply a directional horizontal whip-pan blur (sigma {blur_sigma}) on '{keyword}'.",
+      "keywords": [
+        "next",
+        "shift",
+        "switch",
+        "change",
+        "meanwhile",
+        "instead",
+        "pivot",
+        "move"
+      ],
+      "duration_default_sec": 0.5,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "light_leak",
@@ -100,11 +342,44 @@
       "status": "implemented",
       "trigger_prompt": "Layer a warm blurred optical bloom at 40% screen opacity across <=0.30s around a topic transition.",
       "implementation": "ffmpeg",
-      "parameters": {"opacity": 0.4, "duration_sec": 0.28},
+      "parameters": {
+        "opacity": 0.4,
+        "duration_sec": 0.28
+      },
       "anchor_type": "time",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "cheap",
-      "tests": ["test_effects_tier_a_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_a_renders_and_sheet"
+      ],
+      "description": "Warm optical screen-blended bloom flashing briefly across a topic transition.",
+      "prompt_template": "Blend a warm {opacity} opacity optical light leak across the transition beat.",
+      "keywords": [
+        "idea",
+        "spark",
+        "bright",
+        "new",
+        "future",
+        "reveal",
+        "transition"
+      ],
+      "duration_default_sec": 0.6,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "spotlight",
@@ -112,11 +387,44 @@
       "status": "implemented",
       "trigger_prompt": "Dim the outer environment softly while holding natural exposure inside a centered oval cone.",
       "implementation": "ffmpeg",
-      "parameters": {"vignette_angle": "PI/3.2", "edge_dim": 0.72},
+      "parameters": {
+        "vignette_angle": "PI/3.2",
+        "edge_dim": 0.72
+      },
       "anchor_type": "time",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "cheap",
-      "tests": ["test_effects_tier_a_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_a_renders_and_sheet"
+      ],
+      "description": "Gentle outer-frame dimming cone keeping visual focus anchored on the center subject.",
+      "prompt_template": "Dim outer edges to {edge_dim} while holding center exposure on '{title}'.",
+      "keywords": [
+        "focus",
+        "attention",
+        "listen",
+        "notice",
+        "center",
+        "core",
+        "highlight"
+      ],
+      "duration_default_sec": 2.0,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "word_slam",
@@ -124,11 +432,47 @@
       "status": "implemented",
       "trigger_prompt": "Slam a key spoken phrase onto screen inside the safe zone with spring overshoot and micro-shake.",
       "implementation": "ass",
-      "parameters": {"font_size": 86, "y_pos": 460, "duration_sec": 0.75},
+      "parameters": {
+        "font_size": 86,
+        "y_pos": 460,
+        "duration_sec": 0.75
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "cheap",
-      "tests": ["test_effects_tier_a_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_a_renders_and_sheet"
+      ],
+      "description": "Spring-overshoot kinetic display word slammed inside the platform safe zone.",
+      "prompt_template": "Slam '{keyword}' onto screen with spring overshoot inside the safe zone.",
+      "keywords": [
+        "boom",
+        "now",
+        "wait",
+        "stop",
+        "yes",
+        "huge",
+        "fast",
+        "first",
+        "rule",
+        "one"
+      ],
+      "duration_default_sec": 0.85,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "before_after_slider",
@@ -136,11 +480,45 @@
       "status": "implemented",
       "trigger_prompt": "Compare raw and graded treatments live side-by-side behind a crisp sweeping divider line.",
       "implementation": "ffmpeg",
-      "parameters": {"sweep_sec": 0.85, "line_width_px": 6},
+      "parameters": {
+        "sweep_sec": 0.85,
+        "line_width_px": 6
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "cheap",
-      "tests": ["test_effects_tier_a_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_a_renders_and_sheet"
+      ],
+      "description": "Live side-by-side raw versus enhanced contrast comparison revealed by a sweeping divider.",
+      "prompt_template": "Sweep a live before/after comparison bar across '{keyword}' over {sweep_sec}s.",
+      "keywords": [
+        "before",
+        "after",
+        "compare",
+        "difference",
+        "upgrade",
+        "better",
+        "raw",
+        "final"
+      ],
+      "duration_default_sec": 1.6,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "prompt_bar",
@@ -148,11 +526,48 @@
       "status": "implemented",
       "trigger_prompt": "Render a sharp dark rounded command bar with progressive typing and a glowing accent send pill inside the top safe band.",
       "implementation": "ffmpeg",
-      "parameters": {"bg": "#1C1C1E", "accent": "#D97757", "y_top": 310, "height": 130},
+      "parameters": {
+        "bg": "#1C1C1E",
+        "accent": "#D97757",
+        "y_top": 310,
+        "height": 130
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "medium",
-      "tests": ["test_effects_tier_b_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_b_renders_and_sheet"
+      ],
+      "description": "Sleek dark command bar with progressive typing animation and glowing accent submit pill.",
+      "prompt_template": "Render an animated command prompt bar typing '{text}' anchored on '{keyword}'.",
+      "keywords": [
+        "prompt",
+        "type",
+        "ask",
+        "chatgpt",
+        "claude",
+        "ai",
+        "command",
+        "search",
+        "write"
+      ],
+      "duration_default_sec": 2.2,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "apple_toggles",
@@ -160,11 +575,49 @@
       "status": "implemented",
       "trigger_prompt": "Overlay an iOS-style switch card whose three labeled toggles flip green one-by-one on spoken beats.",
       "implementation": "ffmpeg",
-      "parameters": {"labels": ["Hook Cut", "Auto Color", "Safe Captions"], "y_top": 320},
+      "parameters": {
+        "labels": [
+          "Hook Cut",
+          "Auto Color",
+          "Safe Captions"
+        ],
+        "y_top": 320
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "medium",
-      "tests": ["test_effects_tier_b_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_b_renders_and_sheet"
+      ],
+      "description": "Clean iOS-inspired toggle switch card flipping green row-by-row on spoken items.",
+      "prompt_template": "Overlay an animated toggle card switching on {labels} synced to '{keyword}'.",
+      "keywords": [
+        "enable",
+        "turn",
+        "switch",
+        "settings",
+        "toggle",
+        "automate",
+        "on",
+        "mode"
+      ],
+      "duration_default_sec": 2.2,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "checklist",
@@ -172,11 +625,50 @@
       "status": "implemented",
       "trigger_prompt": "Display a structured dark checklist panel whose rows tick off sequentially as each step is mentioned.",
       "implementation": "ffmpeg",
-      "parameters": {"items": ["Audit audio", "Sync B-roll", "Check 4:5 crop"], "y_top": 315},
+      "parameters": {
+        "items": [
+          "Audit audio",
+          "Sync B-roll",
+          "Check 4:5 crop"
+        ],
+        "y_top": 315
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "medium",
-      "tests": ["test_effects_tier_b_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_b_renders_and_sheet"
+      ],
+      "description": "Structured dark checklist panel checking off sequential action steps as spoken.",
+      "prompt_template": "Display a dark checklist card ticking off {items} anchored on '{keyword}'.",
+      "keywords": [
+        "step",
+        "steps",
+        "checklist",
+        "audit",
+        "first",
+        "second",
+        "third",
+        "list",
+        "rules"
+      ],
+      "duration_default_sec": 2.4,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "glass_widgets",
@@ -184,11 +676,48 @@
       "status": "implemented",
       "trigger_prompt": "Place translucent dark-glass UI metric badges inside the upper safe region without colliding with the speaker's face.",
       "implementation": "ffmpeg",
-      "parameters": {"widgets": ["1080p", "30fps", "-14 LUFS"], "y_top": 305},
+      "parameters": {
+        "widgets": [
+          "1080p",
+          "30fps",
+          "-14 LUFS"
+        ],
+        "y_top": 305
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "medium",
-      "tests": ["test_effects_tier_b_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_b_renders_and_sheet"
+      ],
+      "description": "Floating translucent dark-glass badge trio presenting crisp technical or spec callouts.",
+      "prompt_template": "Float three translucent glass metric badges ({widgets}) inside the safe zone on '{keyword}'.",
+      "keywords": [
+        "spec",
+        "widget",
+        "metrics",
+        "setup",
+        "stack",
+        "dashboard",
+        "settings"
+      ],
+      "duration_default_sec": 2.2,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "counter_card",
@@ -196,11 +725,46 @@
       "status": "implemented",
       "trigger_prompt": "Animate a metric counter card using ONLY verified figures present in 01_input/facts.json.",
       "implementation": "ffmpeg",
-      "parameters": {"requires_facts_json": true, "y_top": 310},
+      "parameters": {
+        "requires_facts_json": true,
+        "y_top": 310
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "medium",
-      "tests": ["test_effects_tier_b_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_b_renders_and_sheet"
+      ],
+      "description": "Verified metric counter card gated strictly on sourced numbers from 01_input/facts.json.",
+      "prompt_template": "Display a verified counter card for '{metric}' = '{value}' sourced from facts.json.",
+      "keywords": [
+        "percent",
+        "views",
+        "revenue",
+        "growth",
+        "subscribers",
+        "users",
+        "days",
+        "hours",
+        "results"
+      ],
+      "duration_default_sec": 2.2,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": true
     },
     {
       "name": "tools_card",
@@ -208,11 +772,50 @@
       "status": "implemented",
       "trigger_prompt": "Present a three-row stack card listing the active production stack, highlighting each item on cue.",
       "implementation": "ffmpeg",
-      "parameters": {"title": "ACTIVE STACK", "items": ["Instaloader", "Whisper", "FFmpeg"], "y_top": 315},
+      "parameters": {
+        "title": "ACTIVE STACK",
+        "items": [
+          "Instaloader",
+          "Whisper",
+          "FFmpeg"
+        ],
+        "y_top": 315
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "medium",
-      "tests": ["test_effects_tier_b_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_b_renders_and_sheet"
+      ],
+      "description": "Three-row active production stack card highlighting each tool or framework on cue.",
+      "prompt_template": "Render a '{title}' stack card highlighting {items} on '{keyword}'.",
+      "keywords": [
+        "tool",
+        "tools",
+        "stack",
+        "software",
+        "app",
+        "workflow",
+        "pipeline",
+        "framework"
+      ],
+      "duration_default_sec": 2.2,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "dm_cta",
@@ -220,11 +823,44 @@
       "status": "implemented",
       "trigger_prompt": "Finish with a Comment-to-DM card featuring 'Comment KEYWORD', staggered comment bubbles, and a sliding DM toast.",
       "implementation": "ffmpeg",
-      "parameters": {"keyword": "GROW", "y_top": 330},
+      "parameters": {
+        "keyword": "GROW",
+        "y_top": 330
+      },
       "anchor_type": "time",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "medium",
-      "tests": ["test_effects_tier_b_renders_and_sheet"]
+      "tests": [
+        "test_effects_tier_b_renders_and_sheet"
+      ],
+      "description": "Closing engagement card with keyword prompt, staggered comment chips, and DM preview toast.",
+      "prompt_template": "Close with a Comment-to-DM CTA card prompting 'Comment {keyword}' and DM delivery preview.",
+      "keywords": [
+        "comment",
+        "dm",
+        "below",
+        "link",
+        "send",
+        "reply",
+        "guide",
+        "free"
+      ],
+      "duration_default_sec": 2.4,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "text_behind_head",
@@ -232,11 +868,44 @@
       "status": "implemented",
       "trigger_prompt": "Layer bold display typography behind the foreground speaker cutout in the upper safe zone.",
       "implementation": "ffmpeg",
-      "parameters": {"font_size": 120, "input_cutout_size": 256},
+      "parameters": {
+        "font_size": 120,
+        "input_cutout_size": 256
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "heavy",
-      "tests": ["test_effects_tier_c_cutout_benchmark"]
+      "tests": [
+        "test_effects_tier_c_cutout_benchmark"
+      ],
+      "description": "Bold uppercase display typography layered cleanly behind the foreground speaker cutout.",
+      "prompt_template": "Place bold display text '{word}' behind the segmented foreground subject.",
+      "keywords": [
+        "mindset",
+        "attention",
+        "growth",
+        "scale",
+        "secret",
+        "focus",
+        "brand",
+        "power"
+      ],
+      "duration_default_sec": 1.6,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "face_bubble",
@@ -244,11 +913,43 @@
       "status": "implemented",
       "trigger_prompt": "Extract the foreground speaker silhouette into a glowing floating badge over blurred ambient B-roll.",
       "implementation": "ffmpeg",
-      "parameters": {"input_cutout_size": 256},
+      "parameters": {
+        "input_cutout_size": 256
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "heavy",
-      "tests": ["test_effects_tier_c_cutout_benchmark"]
+      "tests": [
+        "test_effects_tier_c_cutout_benchmark"
+      ],
+      "description": "Foreground speaker silhouette isolated inside an accent-ringed spotlight badge over blurred B-roll.",
+      "prompt_template": "Isolate the speaker cutout in an accent-ringed badge over softened ambient background.",
+      "keywords": [
+        "watch",
+        "look",
+        "demo",
+        "screen",
+        "example",
+        "here",
+        "react"
+      ],
+      "duration_default_sec": 1.6,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "clones",
@@ -256,11 +957,44 @@
       "status": "implemented",
       "trigger_prompt": "Duplicate the masked subject cutout side-by-side briefly on an emphasis line.",
       "implementation": "ffmpeg",
-      "parameters": {"copies": 3, "input_cutout_size": 256},
+      "parameters": {
+        "copies": 3,
+        "input_cutout_size": 256
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "heavy",
-      "tests": ["test_effects_tier_c_cutout_benchmark"]
+      "tests": [
+        "test_effects_tier_c_cutout_benchmark"
+      ],
+      "description": "Side-by-side silhouette clones flanking the primary subject cutout on an emphasis beat.",
+      "prompt_template": "Duplicate {copies} flanking subject cutout clones behind the speaker on '{keyword}'.",
+      "keywords": [
+        "clone",
+        "clones",
+        "scale",
+        "multiply",
+        "team",
+        "double",
+        "triple",
+        "everywhere"
+      ],
+      "duration_default_sec": 1.4,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "sticker_freeze",
@@ -268,11 +1002,43 @@
       "status": "implemented",
       "trigger_prompt": "Freeze the segmented subject cutout with an outlined paper-sticker edge during a dramatic beat.",
       "implementation": "ffmpeg",
-      "parameters": {"border_px": 10, "input_cutout_size": 256},
+      "parameters": {
+        "border_px": 10,
+        "input_cutout_size": 256
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "heavy",
-      "tests": ["test_effects_tier_c_cutout_benchmark"]
+      "tests": [
+        "test_effects_tier_c_cutout_benchmark"
+      ],
+      "description": "Segmented subject cutout outlined with a crisp tactile paper-sticker border.",
+      "prompt_template": "Freeze the subject cutout with a {border_px}px paper-sticker outline on '{keyword}'.",
+      "keywords": [
+        "wait",
+        "freeze",
+        "hold",
+        "pause",
+        "sticker",
+        "moment",
+        "crazy"
+      ],
+      "duration_default_sec": 1.2,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "3x3_wall",
@@ -280,11 +1046,44 @@
       "status": "implemented",
       "trigger_prompt": "Place a 3x3 mosaic of muted clips in the background while keeping the speaker foregrounded.",
       "implementation": "ffmpeg",
-      "parameters": {"grid": 3, "input_cutout_size": 256},
+      "parameters": {
+        "grid": 3,
+        "input_cutout_size": 256
+      },
       "anchor_type": "time",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "heavy",
-      "tests": ["test_effects_tier_c_cutout_benchmark"]
+      "tests": [
+        "test_effects_tier_c_cutout_benchmark"
+      ],
+      "description": "3x3 synchronized background video mosaic placed behind the foreground speaker cutout.",
+      "prompt_template": "Render a 3x3 mosaic wall behind the foreground speaker cutout.",
+      "keywords": [
+        "many",
+        "every",
+        "mosaic",
+        "content",
+        "videos",
+        "wall",
+        "hundreds"
+      ],
+      "duration_default_sec": 1.6,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "orbit_ring",
@@ -292,11 +1091,44 @@
       "status": "implemented",
       "trigger_prompt": "Orbit thumbnail cards behind the speaker cutout in depth along an elliptical ring.",
       "implementation": "ffmpeg",
-      "parameters": {"cards": 6, "input_cutout_size": 256},
+      "parameters": {
+        "cards": 6,
+        "input_cutout_size": 256
+      },
       "anchor_type": "time",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "heavy",
-      "tests": ["test_effects_tier_c_cutout_benchmark"]
+      "tests": [
+        "test_effects_tier_c_cutout_benchmark"
+      ],
+      "description": "Depth-layered elliptical ring of media cards orbiting behind the foreground speaker cutout.",
+      "prompt_template": "Orbit {cards} thumbnail cards smoothly behind the foreground subject cutout.",
+      "keywords": [
+        "ecosystem",
+        "around",
+        "loop",
+        "cycle",
+        "orbit",
+        "options",
+        "channels"
+      ],
+      "duration_default_sec": 1.8,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "speed_ramp",
@@ -304,11 +1136,44 @@
       "status": "implemented",
       "trigger_prompt": "Apply a smooth velocity ramp (1.8x mid-clip acceleration easing back to 1.0x) to create agency-grade pacing momentum.",
       "implementation": "ffmpeg",
-      "parameters": {"peak_speed": 1.8, "ramp_sec": 0.75},
+      "parameters": {
+        "peak_speed": 1.8,
+        "ramp_sec": 0.75
+      },
       "anchor_type": "time",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "cheap",
-      "tests": ["test_agency_upgrades_effects_and_assets"]
+      "tests": [
+        "test_agency_upgrades_effects_and_assets"
+      ],
+      "description": "Velocity-ramped middle acceleration with easing outer segments preserving exact slice duration.",
+      "prompt_template": "Apply a duration-preserving {peak_speed}x mid-clip velocity ramp for energetic pacing.",
+      "keywords": [
+        "fast",
+        "quick",
+        "speed",
+        "instant",
+        "build",
+        "process",
+        "montage"
+      ],
+      "duration_default_sec": 1.5,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "camera_shake_impact",
@@ -316,11 +1181,44 @@
       "status": "implemented",
       "trigger_prompt": "Deliver a damped 0.30s micro-camera impact shake synced to a sub-hit or stressed punchline.",
       "implementation": "ffmpeg",
-      "parameters": {"amplitude_px": 14, "duration_sec": 0.3},
+      "parameters": {
+        "amplitude_px": 14,
+        "duration_sec": 0.3
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "cheap",
-      "tests": ["test_agency_upgrades_effects_and_assets"]
+      "tests": [
+        "test_agency_upgrades_effects_and_assets"
+      ],
+      "description": "Damped micro-impact camera shake anchored to a heavy beat or dramatic punchline.",
+      "prompt_template": "Trigger a {amplitude_px}px damped camera impact shake on '{keyword}' for {duration_sec}s.",
+      "keywords": [
+        "hit",
+        "crash",
+        "impact",
+        "drop",
+        "boom",
+        "shock",
+        "hard",
+        "break"
+      ],
+      "duration_default_sec": 0.5,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "film_burn_transition",
@@ -328,11 +1226,44 @@
       "status": "implemented",
       "trigger_prompt": "Sweep a warm analog amber/crimson film-burn halation bloom in RGB screen mode across a topic transition.",
       "implementation": "ffmpeg",
-      "parameters": {"opacity": 0.45, "duration_sec": 0.35},
+      "parameters": {
+        "opacity": 0.45,
+        "duration_sec": 0.35
+      },
       "anchor_type": "time",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "cheap",
-      "tests": ["test_agency_upgrades_effects_and_assets"]
+      "tests": [
+        "test_agency_upgrades_effects_and_assets"
+      ],
+      "description": "Warm amber-crimson analog film-burn halation bloom sweeping across a scene boundary.",
+      "prompt_template": "Blend a warm analog film-burn transition ({opacity} opacity) across the scene cut.",
+      "keywords": [
+        "burn",
+        "flashback",
+        "analog",
+        "vintage",
+        "memory",
+        "chapter",
+        "cut"
+      ],
+      "duration_default_sec": 0.7,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     },
     {
       "name": "editorial_lower_third",
@@ -340,11 +1271,836 @@
       "status": "implemented",
       "trigger_prompt": "Animate an agency-grade accent rule and dual-line editorial lower-third card inside the safe zone.",
       "implementation": "pillow+ffmpeg",
-      "parameters": {"kicker": "EDITORIAL", "title": "CREATIVE CRAFT"},
+      "parameters": {
+        "kicker": "EDITORIAL",
+        "title": "CREATIVE CRAFT"
+      },
       "anchor_type": "word",
-      "safe_zone": {"x_min": 60, "x_max": 960, "y_min": 285, "y_max": 1330},
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
       "cost_class": "medium",
-      "tests": ["test_agency_upgrades_effects_and_assets"]
+      "tests": [
+        "test_agency_upgrades_effects_and_assets"
+      ],
+      "description": "Agency-grade animated accent bar and dual-line kicker/title lower-third card.",
+      "prompt_template": "Animate an editorial lower-third card reading '{kicker}' / '{title}' anchored on '{keyword}'.",
+      "keywords": [
+        "chapter",
+        "part",
+        "topic",
+        "guest",
+        "speaker",
+        "concept",
+        "insight",
+        "framework"
+      ],
+      "duration_default_sec": 2.4,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
+    },
+    {
+      "name": "crt_vhs_retro",
+      "tier": "A",
+      "status": "implemented",
+      "trigger_prompt": "Overlay crisp horizontal CRT scanlines, subtle RGB phosphor channel fringing, organic analog noise, and soft corner vignette.",
+      "implementation": "ffmpeg",
+      "parameters": {
+        "scanline_spacing": 4,
+        "chroma_shift_px": 3,
+        "noise_strength": 8
+      },
+      "anchor_type": "time",
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
+      "cost_class": "cheap",
+      "tests": [
+        "test_effects_tier_a_renders_and_sheet"
+      ],
+      "description": "Retro CRT television and VHS tape look with horizontal scanlines, RGB phosphor fringe, and analog texture.",
+      "prompt_template": "Apply a retro CRT/VHS pass with {scanline_spacing}px scanlines and {chroma_shift_px}px phosphor shift.",
+      "keywords": [
+        "retro",
+        "vhs",
+        "crt",
+        "90s",
+        "analog",
+        "tape",
+        "nostalgia",
+        "oldschool"
+      ],
+      "duration_default_sec": 1.8,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
+    },
+    {
+      "name": "lut_cinema_grade",
+      "tier": "A",
+      "status": "implemented",
+      "trigger_prompt": "Apply a production 3D .cube film LUT (cinema_warm.cube or custom lut_path) with graceful curves fallback.",
+      "implementation": "ffmpeg",
+      "parameters": {
+        "lut_name": "cinema_warm.cube",
+        "intensity": 1.0
+      },
+      "anchor_type": "time",
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
+      "cost_class": "cheap",
+      "tests": [
+        "test_effects_tier_a_renders_and_sheet"
+      ],
+      "description": "3D .cube LUT cinematic color grade with bundled cinema_warm.cube and automatic curves fallback.",
+      "prompt_template": "Grade footage using 3D LUT '{lut_name}' for rich highlight roll-off and clean shadow tone.",
+      "keywords": [
+        "lut",
+        "grade",
+        "color",
+        "film",
+        "cinema",
+        "look",
+        "tone"
+      ],
+      "duration_default_sec": 2.4,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
+    },
+    {
+      "name": "recursive_zoom",
+      "tier": "A",
+      "status": "implemented",
+      "trigger_prompt": "Layer nested concentric picture-in-picture frames that push smoothly inward toward the focal subject.",
+      "implementation": "ffmpeg",
+      "parameters": {
+        "levels": 3,
+        "duration_sec": 1.2
+      },
+      "anchor_type": "word",
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
+      "cost_class": "cheap",
+      "tests": [
+        "test_effects_tier_a_renders_and_sheet"
+      ],
+      "description": "Multi-level nested picture-in-picture zoom tunnel pulling focus into the center subject.",
+      "prompt_template": "Create a {levels}-layer recursive zoom push-through anchored on '{keyword}'.",
+      "keywords": [
+        "deeper",
+        "inside",
+        "zoom",
+        "loop",
+        "layers",
+        "inception",
+        "detail",
+        "dive"
+      ],
+      "duration_default_sec": 1.2,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
+    },
+    {
+      "name": "split_panel_quad",
+      "tier": "A",
+      "status": "implemented",
+      "trigger_prompt": "Arrange four distinct crop and grade treatments into a crisp 2x2 split-screen grid with thin framing dividers.",
+      "implementation": "ffmpeg",
+      "parameters": {
+        "border_px": 4
+      },
+      "anchor_type": "time",
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
+      "cost_class": "cheap",
+      "tests": [
+        "test_effects_tier_a_renders_and_sheet"
+      ],
+      "description": "Four-panel 2x2 split comparison grid showcasing varied framing and tonal treatments simultaneously.",
+      "prompt_template": "Split the frame into a 2x2 multi-angle/multi-grade quad grid with {border_px}px dividers.",
+      "keywords": [
+        "four",
+        "options",
+        "angles",
+        "compare",
+        "split",
+        "quad",
+        "grid",
+        "variants"
+      ],
+      "duration_default_sec": 1.8,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
+    },
+    {
+      "name": "three_options_abc",
+      "tier": "A",
+      "status": "implemented",
+      "trigger_prompt": "Display three side-by-side graded look panels labeled A, B, and C with an animated highlight selector stepping across them.",
+      "implementation": "pillow+ffmpeg",
+      "parameters": {
+        "labels": [
+          "A",
+          "B",
+          "C"
+        ],
+        "titles": [
+          "COOL",
+          "WARM",
+          "PUNCH"
+        ]
+      },
+      "anchor_type": "word",
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
+      "cost_class": "cheap",
+      "tests": [
+        "test_effects_tier_a_renders_and_sheet"
+      ],
+      "description": "Three-column A/B/C visual comparison strip with distinct grades and an animated selection box.",
+      "prompt_template": "Compare options {labels} side-by-side with an animated highlight selector on '{keyword}'.",
+      "keywords": [
+        "choose",
+        "option",
+        "options",
+        "three",
+        "best",
+        "pick",
+        "compare",
+        "style",
+        "grade"
+      ],
+      "duration_default_sec": 2.0,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
+    },
+    {
+      "name": "magazine_cover",
+      "tier": "B",
+      "status": "implemented",
+      "trigger_prompt": "Frame the speaker inside an editorial magazine cover layout with masthead, issue strip, cover lines, accent badge, and barcode.",
+      "implementation": "pillow+ffmpeg",
+      "parameters": {
+        "masthead": "SUPREME",
+        "issue": "VOL. 04 // EDITION",
+        "headline": "CREATOR EDGE",
+        "badge": "FEATURED"
+      },
+      "anchor_type": "word",
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
+      "cost_class": "medium",
+      "tests": [
+        "test_effects_tier_b_renders_and_sheet"
+      ],
+      "description": "Editorial magazine cover frame with bold masthead, cover story callouts, feature badge, and barcode.",
+      "prompt_template": "Wrap the frame in a '{masthead}' magazine cover overlay featuring '{headline}' on '{keyword}'.",
+      "keywords": [
+        "brand",
+        "cover",
+        "story",
+        "feature",
+        "iconic",
+        "authority",
+        "magazine",
+        "publish"
+      ],
+      "duration_default_sec": 2.0,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
+    },
+    {
+      "name": "prompt_box",
+      "tier": "B",
+      "status": "implemented",
+      "trigger_prompt": "Pair a highlighted spoken keyword badge with a clean progressive prompt card inside the safe zone.",
+      "implementation": "pillow+ffmpeg",
+      "parameters": {
+        "word": "WORKFLOW",
+        "prompt": "Build a repeatable retention system"
+      },
+      "anchor_type": "word",
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
+      "cost_class": "medium",
+      "tests": [
+        "test_effects_tier_b_renders_and_sheet"
+      ],
+      "description": "Dual-element prompt card linking the spoken anchor keyword to an animated prompt instruction box.",
+      "prompt_template": "Pair anchor pill '{keyword}' with an animated prompt box reading '{prompt}'.",
+      "keywords": [
+        "prompt",
+        "template",
+        "formula",
+        "recipe",
+        "script",
+        "ask",
+        "input",
+        "generate"
+      ],
+      "duration_default_sec": 2.2,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
+    },
+    {
+      "name": "liquid_glass_graph",
+      "tier": "B",
+      "status": "implemented",
+      "trigger_prompt": "Render a frosted liquid-glass metric card with a verified figure from 01_input/facts.json and an animated upward green trend line.",
+      "implementation": "pillow+ffmpeg",
+      "parameters": {
+        "requires_facts_json": true,
+        "accent": "#22C55E"
+      },
+      "anchor_type": "word",
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
+      "cost_class": "medium",
+      "tests": [
+        "test_effects_tier_b_renders_and_sheet"
+      ],
+      "description": "Frosted liquid-glass card displaying a verified stat from facts.json and an animated green trend graph.",
+      "prompt_template": "Animate a liquid-glass trend card for verified metric '{metric}' ({value}) anchored on '{keyword}'.",
+      "keywords": [
+        "chart",
+        "graph",
+        "trend",
+        "growth",
+        "retention",
+        "analytics",
+        "spike",
+        "climb"
+      ],
+      "duration_default_sec": 2.4,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": true
+    },
+    {
+      "name": "match_cut_editorial",
+      "tier": "B",
+      "status": "implemented",
+      "trigger_prompt": "Flash rapid print-style context strips while locking the spoken keyword center-frame inside a crisp editorial highlight box.",
+      "implementation": "pillow+ffmpeg",
+      "parameters": {
+        "word": "FOCUS",
+        "accent": "#F59E0B"
+      },
+      "anchor_type": "word",
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
+      "cost_class": "medium",
+      "tests": [
+        "test_effects_tier_b_renders_and_sheet"
+      ],
+      "description": "Print-editorial match-cut flash sequence locking the anchor keyword inside an accented center highlight box.",
+      "prompt_template": "Flash editorial text lines and lock '{keyword}' inside a center accent highlight box.",
+      "keywords": [
+        "word",
+        "headline",
+        "article",
+        "proof",
+        "quote",
+        "read",
+        "definition",
+        "meaning"
+      ],
+      "duration_default_sec": 1.2,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
+    },
+    {
+      "name": "screen_push_digital",
+      "tier": "B",
+      "status": "implemented",
+      "trigger_prompt": "Slide a bold LED-matrix / RGB-fringed kinetic headline word-by-word onto screen with a fast digital whip settle.",
+      "implementation": "pillow+ffmpeg",
+      "parameters": {
+        "word": "DIGITAL SUPREMACY",
+        "rgb_offset_px": 4
+      },
+      "anchor_type": "word",
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
+      "cost_class": "medium",
+      "tests": [
+        "test_effects_tier_b_renders_and_sheet"
+      ],
+      "description": "LED-dot textured and RGB-fringed kinetic headline whipping word-by-word into upper-center focus.",
+      "prompt_template": "Push kinetic digital headline '{title}' onto screen with RGB edge fringe on '{keyword}'.",
+      "keywords": [
+        "digital",
+        "scale",
+        "algorithm",
+        "viral",
+        "reach",
+        "speed",
+        "tech",
+        "online"
+      ],
+      "duration_default_sec": 1.5,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
+    },
+    {
+      "name": "over_the_shoulder_zoom",
+      "tier": "B",
+      "status": "implemented",
+      "trigger_prompt": "Launch a compact verified stat badge from shoulder height that smoothly scales and glides into upper-frame emphasis using facts.json.",
+      "implementation": "pillow+ffmpeg",
+      "parameters": {
+        "requires_facts_json": true
+      },
+      "anchor_type": "word",
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
+      "cost_class": "medium",
+      "tests": [
+        "test_effects_tier_b_renders_and_sheet"
+      ],
+      "description": "Verified stat card rising from shoulder level and scaling into upper-frame focus (facts.json gated).",
+      "prompt_template": "Zoom verified stat '{value}' ({metric}) from shoulder position into upper safe-zone emphasis.",
+      "keywords": [
+        "number",
+        "stat",
+        "data",
+        "proof",
+        "result",
+        "milestone",
+        "revenue",
+        "views"
+      ],
+      "duration_default_sec": 2.0,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": true
+    },
+    {
+      "name": "editing_timeline_playhead",
+      "tier": "B",
+      "status": "implemented",
+      "trigger_prompt": "Overlay a sleek lower-third editor timeline bar with V1/A1 track blocks, cut markers, and a glowing scrubbing playhead.",
+      "implementation": "pillow+ffmpeg",
+      "parameters": {
+        "tracks": [
+          "V1",
+          "A1"
+        ],
+        "accent": "#38BDF8"
+      },
+      "anchor_type": "time",
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
+      "cost_class": "medium",
+      "tests": [
+        "test_effects_tier_b_renders_and_sheet"
+      ],
+      "description": "Minimalist multi-track editor timeline HUD with animated glowing playhead scrubbing across the lower safe zone.",
+      "prompt_template": "Display a minimalist NLE timeline bar with scrubbing playhead across {tracks}.",
+      "keywords": [
+        "edit",
+        "timeline",
+        "cut",
+        "pace",
+        "montage",
+        "render",
+        "process",
+        "behind"
+      ],
+      "duration_default_sec": 2.4,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
+    },
+    {
+      "name": "grade_panel_hud",
+      "tier": "B",
+      "status": "implemented",
+      "trigger_prompt": "Float a dark color-grading inspector HUD showing an animated tone curve and live parameter telemetry.",
+      "implementation": "pillow+ffmpeg",
+      "parameters": {
+        "title": "COLOR GRADE HUD",
+        "accent": "#F59E0B"
+      },
+      "anchor_type": "time",
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
+      "cost_class": "medium",
+      "tests": [
+        "test_effects_tier_b_renders_and_sheet"
+      ],
+      "description": "Floating dark color-grading HUD panel with live RGB curve diagram and animating exposure/temp sliders.",
+      "prompt_template": "Overlay '{title}' grading HUD with live tone curve and parameter readouts.",
+      "keywords": [
+        "color",
+        "grade",
+        "lut",
+        "contrast",
+        "exposure",
+        "look",
+        "cinematic",
+        "polish"
+      ],
+      "duration_default_sec": 2.2,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
+    },
+    {
+      "name": "glassmorphism_toast",
+      "tier": "B",
+      "status": "implemented",
+      "trigger_prompt": "Slide in a frosted translucent notification toast card with accent icon badge, crisp headline, and subtext inside the upper safe zone.",
+      "implementation": "pillow+ffmpeg",
+      "parameters": {
+        "title": "KEY INSIGHT",
+        "subtext": "Save this framework for later"
+      },
+      "anchor_type": "word",
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
+      "cost_class": "medium",
+      "tests": [
+        "test_effects_tier_b_renders_and_sheet"
+      ],
+      "description": "Frosted translucent glass notification toast card with accent icon, headline, and supporting subtext.",
+      "prompt_template": "Slide in a glassmorphism toast reading '{title}' / '{subtext}' anchored on '{keyword}'.",
+      "keywords": [
+        "tip",
+        "note",
+        "alert",
+        "reminder",
+        "insight",
+        "save",
+        "secret",
+        "takeaway"
+      ],
+      "duration_default_sec": 2.0,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
+    },
+    {
+      "name": "cutout_checkerboard",
+      "tier": "C",
+      "status": "implemented",
+      "trigger_prompt": "Momentarily replace the background behind the segmented foreground speaker with a crisp transparency checkerboard, then restore.",
+      "implementation": "opencv+ffmpeg",
+      "parameters": {
+        "tile_px": 28,
+        "input_cutout_size": 256
+      },
+      "anchor_type": "word",
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
+      "cost_class": "heavy",
+      "tests": [
+        "test_effects_tier_c_cutout_benchmark"
+      ],
+      "description": "Momentary cutout isolation swapping the background behind the speaker to a clean transparency checkerboard.",
+      "prompt_template": "Swap background behind subject cutout to a {tile_px}px checkerboard on '{keyword}', then restore.",
+      "keywords": [
+        "cutout",
+        "background",
+        "remove",
+        "layer",
+        "mask",
+        "separate",
+        "isolate",
+        "clean"
+      ],
+      "duration_default_sec": 1.4,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
+    },
+    {
+      "name": "pov_carousel_spin",
+      "tier": "C",
+      "status": "implemented",
+      "trigger_prompt": "Sweep a curved arc of media cards across mid-frame while keeping the segmented foreground speaker cleanly in front.",
+      "implementation": "opencv+ffmpeg",
+      "parameters": {
+        "cards": 5,
+        "input_cutout_size": 256
+      },
+      "anchor_type": "time",
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
+      "cost_class": "heavy",
+      "tests": [
+        "test_effects_tier_c_cutout_benchmark"
+      ],
+      "description": "Curved mid-frame carousel of spinning media cards layered behind the segmented foreground speaker.",
+      "prompt_template": "Spin a {cards}-card curved POV carousel behind the foreground subject cutout.",
+      "keywords": [
+        "choices",
+        "swipe",
+        "carousel",
+        "browse",
+        "examples",
+        "formats",
+        "ideas"
+      ],
+      "duration_default_sec": 1.8,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
+    },
+    {
+      "name": "depth_parallax_25d",
+      "tier": "C",
+      "status": "implemented",
+      "trigger_prompt": "Separate the foreground speaker cutout from a softly defocused, slowly drifting background layer for 2.5D spatial depth.",
+      "implementation": "opencv+ffmpeg",
+      "parameters": {
+        "bg_blur": 21,
+        "bg_zoom": 1.12,
+        "fg_zoom": 1.04,
+        "input_cutout_size": 256
+      },
+      "anchor_type": "time",
+      "safe_zone": {
+        "x_min": 60,
+        "x_max": 960,
+        "y_min": 285,
+        "y_max": 1330
+      },
+      "cost_class": "heavy",
+      "tests": [
+        "test_effects_tier_c_cutout_benchmark"
+      ],
+      "description": "2.5D spatial parallax separating a crisp foreground speaker cutout from a softly blurred drifting background.",
+      "prompt_template": "Create 2.5D parallax depth ({fg_zoom}x foreground vs {bg_zoom}x defocused background).",
+      "keywords": [
+        "depth",
+        "studio",
+        "parallax",
+        "dimension",
+        "story",
+        "cinematic",
+        "perspective"
+      ],
+      "duration_default_sec": 1.8,
+      "aspect_modes": [
+        "portrait_9_16",
+        "landscape_16_9"
+      ],
+      "formats": [
+        "format_1_shorts",
+        "format_2_youtube",
+        "format_3_podcast",
+        "format_4_faceless"
+      ],
+      "requires_facts": false
     }
   ]
 }

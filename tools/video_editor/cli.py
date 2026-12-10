@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import logging
 import shutil
 import sys
 from pathlib import Path
+from typing import Any
 
 from .config import EditorConfig, atomic_write_text, load_config, redact_secrets
 from .global_library import pull_global_asset, scan_global_library, search_global_library, stage_library_asset_to_project
@@ -15,9 +17,29 @@ from .ingest import ingest_drive_url, ingest_local_path, ingest_reference_url
 from .media_analyzer import analyze_manifest
 from .preflight import run_interactive_env_setup, run_preflight, sync_video_editor_skills
 from .render_ffmpeg import cleanup_project, render_final_mp4
-from .schemas import CacheKey, EditBlueprint, EditCut, FormatType, ProjectManifest, TranscriptSegment, render_edit_summary
+from .schemas import CacheKey, EditBlueprint, EditCut, FormatType, ProjectManifest, TranscriptSegment, normalize_format_type, render_edit_summary
 from .stock_finder import fetch_stock_broll
 from .transcribe import transcribe_project_speech
+
+VALID_FORMATS: tuple[str, ...] = (
+    "format_1_shorts",
+    "format_2_youtube",
+    "format_3_podcast",
+    "format_4_faceless",
+)
+
+
+def _call_with_target_format(fn: Any, *args: Any, target_format: FormatType, **kwargs: Any) -> Any:
+    """Pass `target_format` when supported by `fn` signature (cross-milestone safe)."""
+    try:
+        sig = inspect.signature(fn)
+        if "target_format" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        ):
+            kwargs["target_format"] = target_format
+    except Exception:
+        pass
+    return fn(*args, **kwargs)
 
 
 def _setup_logger(project_dir: Path) -> logging.Logger:
@@ -62,21 +84,22 @@ def cmd_preflight(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
-def _assert_phase_a_format(fmt: str) -> None:
-    if fmt in {"format_3_podcast", "format_4_faceless"}:
+def _normalize_and_validate_format(fmt: str) -> FormatType:
+    norm = str(normalize_format_type(fmt) or "").strip()
+    if norm not in VALID_FORMATS:
         raise ValueError(
-            f"PHASE_B_UNIMPLEMENTED: '{fmt}' is reserved for Phase B and is not yet supported. "
-            "Use format_1_shorts or format_2_longform."
+            f"Unsupported format '{fmt}'. Supported formats: {', '.join(VALID_FORMATS)}."
         )
+    return norm  # type: ignore[return-value]
 
 
 def cmd_ingest(args: argparse.Namespace) -> int:
-    _assert_phase_a_format(args.format)
+    fmt = _normalize_and_validate_format(args.format)
     cfg = load_config()
     project_dir = cfg.projects_root / args.project
     project_dir.mkdir(parents=True, exist_ok=True)
     logger = _setup_logger(project_dir)
-    manifest = _load_or_init_manifest(project_dir, args.project, args.format)
+    manifest = _load_or_init_manifest(project_dir, args.project, fmt)
 
     print(f"[Stage 1/4] Ingesting assets for '{args.project}'...")
     for raw_dir in args.raw_dir or []:
@@ -99,10 +122,10 @@ def cmd_ingest(args: argparse.Namespace) -> int:
 
 
 def cmd_analyze(args: argparse.Namespace) -> int:
-    _assert_phase_a_format(args.format)
+    fmt = _normalize_and_validate_format(args.format)
     cfg = load_config()
     project_dir = cfg.projects_root / args.project
-    manifest = _load_or_init_manifest(project_dir, args.project, args.format)
+    manifest = _load_or_init_manifest(project_dir, args.project, fmt)
 
     brief_text = Path(args.brief_file).read_text(encoding="utf-8") if args.brief_file else (args.brief or "")
     ck_path = project_dir / "02_index" / "cache_key.json"
@@ -182,22 +205,25 @@ def cmd_analyze(args: argparse.Namespace) -> int:
 
     niche_val = str(getattr(args, "niche", "") or "creator & business growth")
     ref_corpus = ig_ref_root if ig_ref_root.exists() else (cfg.repo_root / "01_input" / "reference" / "ig")
-    trends_res = generate_viral_trends_report(
+    trends_res = _call_with_target_format(
+        generate_viral_trends_report,
         ref_corpus,
         project_dir / "05_research",
         cfg,
         niche=niche_val,
         local_only=local_only,
         project_dir=project_dir,
+        target_format=manifest.target_format,
     )
     print(f"[Stage 2/4] Viral trends & hook bank saved: {trends_res['report_md']}")
     return 0
 
 
 def cmd_stock(args: argparse.Namespace) -> int:
+    fmt = _normalize_and_validate_format(args.format)
     cfg = load_config()
     project_dir = cfg.projects_root / args.project
-    manifest = _load_or_init_manifest(project_dir, args.project, args.format)
+    manifest = _load_or_init_manifest(project_dir, args.project, fmt)
     from .stock_finder import capture_url_screenshot, render_quote_screenshot
 
     added_all = []
@@ -214,7 +240,8 @@ def cmd_stock(args: argparse.Namespace) -> int:
             added_all.append(render_quote_screenshot(title, body, handle, project_dir, manifest, cfg))
     if args.query:
         kinds = ("video", "image", "gif") if args.kind == "all" else tuple(k.strip() for k in args.kind.split(",") if k.strip())
-        added_q, notes_q = fetch_stock_broll(
+        added_q, notes_q = _call_with_target_format(
+            fetch_stock_broll,
             args.query,
             args.orientation,
             project_dir,
@@ -223,6 +250,7 @@ def cmd_stock(args: argparse.Namespace) -> int:
             max_per_query=args.limit,
             media_kinds=kinds,
             min_video_motion=args.min_motion,
+            target_format=manifest.target_format,
         )
         added_all.extend(added_q)
         notes_all.extend(notes_q)
@@ -252,10 +280,11 @@ def cmd_stock(args: argparse.Namespace) -> int:
 
 
 def cmd_brand_audit(args: argparse.Namespace) -> int:
+    fmt = _normalize_and_validate_format(args.format)
     cfg = load_config()
     project_dir = cfg.projects_root / args.project
     project_dir.mkdir(parents=True, exist_ok=True)
-    manifest = _load_or_init_manifest(project_dir, args.project, args.format)
+    manifest = _load_or_init_manifest(project_dir, args.project, fmt)
     from .brand_intel import run_brand_and_competitor_audit
 
     brand_sources = list(args.brand_dir or []) + list(args.brand_url or [])
@@ -340,13 +369,15 @@ def cmd_render(args: argparse.Namespace) -> int:
     from .global_library import audit_used_assets_for_risk
 
     client_delivery = bool(getattr(args, "client_delivery", False))
-    risk_preview = audit_used_assets_for_risk(
+    risk_preview = _call_with_target_format(
+        audit_used_assets_for_risk,
         blueprint,
         manifest,
         project_dir,
         cfg,
         write_report=True,
         client_delivery=client_delivery,
+        target_format=blueprint.target_format,
     )
     if risk_preview["warnings"]:
         summary += "\n## Asset License Warnings\n" + "\n".join(f"- **WARNING:** {w}" for w in risk_preview["warnings"]) + "\n"
@@ -445,9 +476,10 @@ def cmd_library(args: argparse.Namespace) -> int:
         pulled = pull_global_asset(args.pull, cfg)
         print(f"Pulled/located global asset: {pulled}")
         if args.project:
+            fmt = _normalize_and_validate_format(args.format)
             project_dir = cfg.projects_root / args.project
             project_dir.mkdir(parents=True, exist_ok=True)
-            manifest = _load_or_init_manifest(project_dir, args.project, args.format)
+            manifest = _load_or_init_manifest(project_dir, args.project, fmt)
             added = stage_library_asset_to_project(args.pull, project_dir, manifest, cfg, category=args.category)
             _save_manifest(project_dir, manifest)
             print(f"Staged {len(added)} asset(s) into project '{args.project}' as category '{args.category}'.")
@@ -470,9 +502,10 @@ def cmd_library(args: argparse.Namespace) -> int:
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
+    fmt = _normalize_and_validate_format(args.format)
     cfg = load_config()
     project_dir = cfg.projects_root / args.project
-    manifest = _load_or_init_manifest(project_dir, args.project, args.format)
+    manifest = _load_or_init_manifest(project_dir, args.project, fmt)
     from .broll_sourcing import validate_broll_render_gates
     from .captions import time_remap
     from .planner import (
@@ -613,6 +646,7 @@ def cmd_review(args: argparse.Namespace) -> int:
         segments=segments,
         mp4_path=out_mp4,
         allow_remote_vision=not bool(getattr(args, "local_only", False)),
+        stratified_passes=True,
     )
     print(json.dumps(result, indent=2))
     if getattr(args, "strict", False):
@@ -790,6 +824,12 @@ def cmd_trends(args: argparse.Namespace) -> int:
 
     cfg = load_config()
     proj_dir = (cfg.projects_root / args.project) if getattr(args, "project", None) else None
+    fmt = _normalize_and_validate_format(getattr(args, "format", "format_1_shorts") or "format_1_shorts")
+    if proj_dir and (proj_dir / "02_index" / "manifest.json").is_file() and not getattr(args, "format", None):
+        try:
+            fmt = ProjectManifest.model_validate(json.loads((proj_dir / "02_index" / "manifest.json").read_text(encoding="utf-8"))).target_format
+        except Exception:
+            pass
     ref_root = Path(args.ref_dir) if args.ref_dir else (
         (proj_dir / "01_input" / "reference" / "ig") if (proj_dir and (proj_dir / "01_input" / "reference" / "ig").exists())
         else (cfg.repo_root / "01_input" / "reference" / "ig")
@@ -797,15 +837,59 @@ def cmd_trends(args: argparse.Namespace) -> int:
     out_dir = Path(args.out_dir) if args.out_dir else (
         (proj_dir / "05_research") if proj_dir else (cfg.repo_root / "05_research")
     )
-    res = generate_viral_trends_report(
+    res = _call_with_target_format(
+        generate_viral_trends_report,
         ref_root,
         out_dir,
         cfg,
         niche=str(args.niche),
         local_only=bool(getattr(args, "local_only", False)),
         project_dir=proj_dir,
+        target_format=fmt,
     )
     print(json.dumps(res, indent=2))
+    return 0
+
+
+def cmd_drive_sync(args: argparse.Namespace) -> int:
+    from . import drive_sync
+
+    cfg = load_config()
+    drive_sources_path = cfg.global_library_root / "drive_sources.json"
+    folder_id = str(getattr(args, "folder_id", "") or "").strip() or None
+    record_arg = getattr(args, "record_uploaded", None)
+    if record_arg:
+        raw_p = Path(record_arg)
+        payload = json.loads(raw_p.read_text(encoding="utf-8")) if raw_p.is_file() else json.loads(record_arg)
+        if isinstance(payload, dict) and isinstance(payload.get("items"), list):
+            items_list = [dict(x) for x in payload["items"] if isinstance(x, dict)]
+        elif isinstance(payload, list):
+            items_list = [dict(x) for x in payload if isinstance(x, dict)]
+        elif isinstance(payload, dict):
+            items_list = [dict(payload)]
+        else:
+            raise ValueError("Invalid --record-uploaded payload; expected JSON list or object with 'items'.")
+        if folder_id:
+            for item in items_list:
+                if not str(item.get("folder_id") or "").strip():
+                    item["folder_id"] = folder_id
+        res = drive_sync.record_uploaded_artifacts(drive_sources_path, items_list)
+        print(json.dumps(res, indent=2))
+        return 0 if res.get("ok", True) else 1
+
+    if getattr(args, "verify", False):
+        res = drive_sync.verify_drive_sync(drive_sources_path, global_lib_dir=cfg.global_library_root)
+        print(json.dumps(res, indent=2))
+        return 0 if res.get("ok", False) else 1
+
+    kwargs: dict[str, Any] = {"dry_run": bool(getattr(args, "dry_run", False))}
+    if folder_id:
+        kwargs["target_folder_id"] = folder_id
+    res = drive_sync.sync_universal_resources(cfg, **kwargs)
+    print(json.dumps(res, indent=2))
+    status = str(res.get("status") or "").upper()
+    if status == "BLOCKED_NEEDS_OAUTH" or res.get("ok") is False:
+        return 1
     return 0
 
 
@@ -821,7 +905,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_ing = sub.add_parser("ingest", help="Ingest raw footage, Drive links, local folders, and reference reels")
     p_ing.add_argument("--project", required=True)
-    p_ing.add_argument("--format", default="format_1_shorts")
+    p_ing.add_argument("--format", default="format_1_shorts", help="Target format: format_1_shorts, format_2_youtube, format_3_podcast, format_4_faceless")
     p_ing.add_argument("--raw-dir", action="append")
     p_ing.add_argument("--broll-dir", action="append")
     p_ing.add_argument("--drive-raw", action="append")
@@ -832,7 +916,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_ana = sub.add_parser("analyze", help="Probe metadata, transcribe speech, optionally analyze IG style/intent, and generate viral trends & hook bank")
     p_ana.add_argument("--project", required=True)
-    p_ana.add_argument("--format", default="format_1_shorts")
+    p_ana.add_argument("--format", default="format_1_shorts", help="Target format: format_1_shorts, format_2_youtube, format_3_podcast, format_4_faceless")
     p_ana.add_argument("--brief", default="")
     p_ana.add_argument("--brief-file")
     p_ana.add_argument("--language", default="", help="Optional Whisper language code (e.g. mr, hi, en)")
@@ -847,7 +931,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_stk = sub.add_parser("stock", help="Fetch B-roll videos, images, GIFs, or webpage screenshots")
     p_stk.add_argument("--project", required=True)
-    p_stk.add_argument("--format", default="format_1_shorts")
+    p_stk.add_argument("--format", default="format_1_shorts", help="Target format: format_1_shorts, format_2_youtube, format_3_podcast, format_4_faceless")
     p_stk.add_argument("--orientation", choices=["portrait", "landscape"], default="portrait")
     p_stk.add_argument("--kind", default="all", help="Media kinds: 'all' or comma-separated video,image,gif")
     p_stk.add_argument("--query", action="append", default=[], help="Search keywords (repeatable)")
@@ -884,13 +968,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_lib.add_argument("--bucket", help="Filter bucket/folder (sfx, overlays, music, packs, Motion Background)")
     p_lib.add_argument("--pull", help="Pull exact/substring asset (cached forever) and optionally stage into --project")
     p_lib.add_argument("--project", help="Optional target project slug to stage pulled asset into")
-    p_lib.add_argument("--format", default="format_1_shorts")
+    p_lib.add_argument("--format", default="format_1_shorts", help="Target format: format_1_shorts, format_2_youtube, format_3_podcast, format_4_faceless")
     p_lib.add_argument("--category", default="broll_drive", choices=["broll_drive", "audio", "brand_kit"])
     p_lib.set_defaults(func=cmd_library)
 
     p_pln = sub.add_parser("plan", help="Scaffold deterministic surgical edit_blueprint.draft.json + timeline_words.txt")
     p_pln.add_argument("--project", required=True)
-    p_pln.add_argument("--format", default="format_1_shorts")
+    p_pln.add_argument("--format", default="format_1_shorts", help="Target format: format_1_shorts, format_2_youtube, format_3_podcast, format_4_faceless")
     p_pln.add_argument("--min-pause", type=float, default=0.35, help="Inter-word pause threshold (sec) for surgical splitting")
     p_pln.add_argument("--cold-open-hook", action="store_true", help="Promote peak curiosity clause to 0.00s")
     p_pln.add_argument("--write", action="store_true", help="Also write directly to 03_blueprint/edit_blueprint.json")
@@ -905,7 +989,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_brd = sub.add_parser("brand-audit", help="Analyze client IG account posts + competitors for Brand Voice & Differentiation")
     p_brd.add_argument("--project", required=True)
-    p_brd.add_argument("--format", default="format_1_shorts")
+    p_brd.add_argument("--format", default="format_1_shorts", help="Target format: format_1_shorts, format_2_youtube, format_3_podcast, format_4_faceless")
     p_brd.add_argument("--client-handle", default="")
     p_brd.add_argument("--brand-dir", action="append", help="Local folder/file of client IG Reels/posts")
     p_brd.add_argument("--brand-url", action="append", help="Public client IG handle or post/reel URL")
@@ -1038,11 +1122,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_tr = sub.add_parser("trends", help="Research popular Instagram trends, viral hooks, and audio ideas from reference corpus")
     p_tr.add_argument("--project", default=None, help="Optional project slug to include raw video transcript & IG style context")
+    p_tr.add_argument("--format", default="", help="Target format: format_1_shorts, format_2_youtube, format_3_podcast, format_4_faceless")
     p_tr.add_argument("--ref-dir", default=None, help="Reference corpus folder (default: 01_input/reference/ig)")
     p_tr.add_argument("--out-dir", default=None, help="Output folder (default: 05_research)")
     p_tr.add_argument("--niche", default="creator & business growth")
     p_tr.add_argument("--local-only", action="store_true")
     p_tr.set_defaults(func=cmd_trends)
+
+    p_ds = sub.add_parser("drive-sync", help="Sync, verify, or record Universal Resources uploads in Google Drive")
+    p_ds.add_argument("--verify", action="store_true", help="Verify local staging manifest against drive_sources.json synced_artifacts")
+    p_ds.add_argument("--dry-run", action="store_true", help="Build staging manifest and check Drive permissions without uploading")
+    p_ds.add_argument("--folder-id", default="", help="Target Google Drive folder ID")
+    p_ds.add_argument("--record-uploaded", default="", help="JSON string or path to uploaded artifact records to persist into drive_sources.json")
+    p_ds.set_defaults(func=cmd_drive_sync)
 
     return parser
 

@@ -10,7 +10,108 @@ from typing import Any
 
 from .config import ASSETS_DEFAULT_DIR, EditorConfig, atomic_write_text, format_plain_error
 from .ingest import SUPPORTED_AUDIO_EXTS, SUPPORTED_GIF_EXTS, SUPPORTED_IMAGE_EXTS, SUPPORTED_VIDEO_EXTS, ingest_local_path
-from .schemas import MediaCategory, MediaItem, ProjectManifest
+from .schemas import FormatType, MediaCategory, MediaItem, ProjectManifest
+
+LONGFORM_FORMATS: frozenset[str] = frozenset({"format_2_youtube", "format_3_podcast", "format_4_faceless"})
+_SHORTFORM_ONLY_TOKENS: frozenset[str] = frozenset(
+    {
+        "giphy",
+        "tenor",
+        "imgflip",
+        "myinstants",
+        "cinepacks",
+        "productioncrate",
+        "playphrase",
+        "remarc",
+    }
+)
+_SHORTFORM_ONLY_PHRASES: tuple[str, ...] = (
+    "bbc_remarc",
+    "bbc-remarc",
+    "bbc remarc",
+    "bbc_sound_effects",
+    "editorial_meme",
+    "shortform_only",
+    "third_party_meme_unverified",
+    "webpage_screenshot",
+)
+_LONGFORM_BLOCKED_TOKENS: frozenset[str] = _SHORTFORM_ONLY_TOKENS | frozenset({"unknown", "nc", "nd", "proprietary"})
+_LONGFORM_BLOCKED_PHRASES: tuple[str, ...] = _SHORTFORM_ONLY_PHRASES + (
+    "noncommercial",
+    "non-commercial",
+    "noderiv",
+    "no-deriv",
+    "cc-by-nc",
+    "cc_by_nc",
+    "cc-nc",
+    "cc_nc",
+    "cc-by-nd",
+    "cc_by_nd",
+    "cc-nd",
+    "cc_nd",
+    "unverified_pack",
+    "needs_manual_clearance",
+    "fair use",
+    "fair-use",
+    "all rights reserved",
+    "all-rights-reserved",
+)
+
+
+def _normalize_format_type(target_format: FormatType | str | None) -> str:
+    raw = str(target_format or "format_1_shorts").strip().lower()
+    if raw == "format_2_longform":
+        return "format_2_youtube"
+    return raw or "format_1_shorts"
+
+
+def enforce_copyright_free(
+    target_format: FormatType | str = "format_1_shorts",
+    source_or_license: str = "",
+    *,
+    source: str = "",
+    license_text: str = "",
+    license_tier: str = "",
+    excluded: bool = False,
+    cleared: bool | None = None,
+) -> tuple[bool, str]:
+    """
+    Format-aware licensing gate:
+    - Hard-blocks clip_cafe/reference_only and excluded=True across ALL formats.
+    - `format_1_shorts`: permits viral/editorial/short-form sources (giphy, tenor, imgflip, myinstants, bbc_remarc, cinepacks, productioncrate) alongside commercial-cleared sources.
+    - `format_2_youtube`, `format_3_podcast`, `format_4_faceless`: strictly copyright-free / commercial-cleared ONLY; rejects UNKNOWN, editorial_meme, clip_cafe, giphy, tenor, imgflip, myinstants, bbc_remarc, NC, ND, and excluded=true.
+    """
+    if excluded:
+        return False, "EXCLUDED_ASSET"
+
+    parts = [source_or_license, source, license_text, license_tier]
+    blob = re.sub(r"\s+", " ", " ".join(str(p or "").strip() for p in parts if str(p or "").strip()).lower())
+    if "clip_cafe" in blob or "clip.cafe" in blob or "reference_only" in blob:
+        return False, "CLIP_CAFE_BLOCKED"
+
+    fmt = _normalize_format_type(target_format)
+    if fmt not in LONGFORM_FORMATS:
+        return True, "PERMITTED_SHORTFORM"
+
+    if cleared is False:
+        return False, "LONGFORM_UNCLEARED_ASSET"
+    if not blob and cleared is not True:
+        return False, "LONGFORM_MISSING_LICENSE"
+
+    tokens = set(re.findall(r"[a-z0-9]+", blob))
+    for tok in _LONGFORM_BLOCKED_TOKENS:
+        if tok in tokens:
+            return False, f"LONGFORM_LICENSE_REJECTED:{tok.upper()}"
+    for phrase in _LONGFORM_BLOCKED_PHRASES:
+        if phrase in blob:
+            return False, f"LONGFORM_LICENSE_REJECTED:{phrase.upper()}"
+    if (
+        "copyrighted=false" not in blob
+        and "copyrighted: false" not in blob
+        and re.search(r"(?<!not\s)(?<!non-)(?<!un)\bcopyrighted\b", blob)
+    ):
+        return False, "LONGFORM_LICENSE_REJECTED:COPYRIGHTED"
+    return True, "LONGFORM_COPYRIGHT_FREE_OK"
 
 ALL_MEDIA_EXTS = SUPPORTED_VIDEO_EXTS | SUPPORTED_AUDIO_EXTS | SUPPORTED_IMAGE_EXTS | SUPPORTED_GIF_EXTS
 UNIVERSAL_RESOURCES_DRIVE_URL = "https://drive.google.com/drive/folders/1hRPVbFSnMZCZP-z-0xTSnV-TYITWkL16?usp=sharing"
@@ -271,6 +372,37 @@ def _is_cleared_lib_path(
     return str(row.get("cleared") or "").lower() == "true"
 
 
+def _passes_format_gate_for_lib_path(
+    path: Path,
+    cfg: EditorConfig,
+    reg_map: dict[str, dict[str, str]],
+    target_format: FormatType | str,
+) -> bool:
+    """Verify a global_library path passes format-aware licensing rules."""
+    fmt = _normalize_format_type(target_format)
+    rel = path.relative_to(cfg.global_library_root).as_posix().lower() if _safe_under_root(path, cfg.global_library_root) else path.name.lower()
+    row = reg_map.get(rel, {})
+    excluded = str(row.get("excluded") or "").lower() == "true" or (not row and bool(detect_suspicious_asset_name(rel)))
+    cleared = str(row.get("cleared") or "").lower() == "true"
+    if cleared:
+        excluded = False
+    ok_name, _ = enforce_copyright_free(fmt, rel, source=str(row.get("origin") or ""), excluded=excluded)
+    if not ok_name:
+        return False
+    if fmt not in LONGFORM_FORMATS:
+        return True
+    lic = str(row.get("license") or "UNKNOWN")
+    ok_lic, _ = enforce_copyright_free(
+        fmt,
+        lic,
+        source=str(row.get("origin") or ""),
+        license_text=str(row.get("license_kind") or ""),
+        excluded=excluded,
+        cleared=cleared,
+    )
+    return ok_lic
+
+
 def _find_in_dir(
     base_dir: Path,
     ref: str,
@@ -278,13 +410,17 @@ def _find_in_dir(
     *,
     cfg: EditorConfig | None = None,
     reg_map: dict[str, dict[str, str]] | None = None,
+    target_format: FormatType | str = "format_1_shorts",
 ) -> Path | None:
     if not base_dir.exists() or not ref:
         return None
     norm_ref = ref.strip().replace("\\", "/").lstrip("/")
     cand = base_dir / norm_ref
     if cand.is_file() and _safe_under_root(cand, base_dir):
-        if cfg is None or reg_map is None or not _is_excluded_lib_path(cand, cfg, reg_map):
+        if cfg is None or reg_map is None or (
+            not _is_excluded_lib_path(cand, cfg, reg_map)
+            and _passes_format_gate_for_lib_path(cand, cfg, reg_map, target_format)
+        ):
             return cand
     low = norm_ref.lower()
     low_stem = Path(norm_ref).stem.lower()
@@ -294,8 +430,11 @@ def _find_in_dir(
             continue
         rel = p.relative_to(base_dir).as_posix().lower()
         if rel == low or p.name.lower() == low or p.stem.lower() == low_stem:
-            if cfg is not None and reg_map is not None and _is_excluded_lib_path(p, cfg, reg_map):
-                continue
+            if cfg is not None and reg_map is not None:
+                if _is_excluded_lib_path(p, cfg, reg_map):
+                    continue
+                if not _passes_format_gate_for_lib_path(p, cfg, reg_map, target_format):
+                    continue
             matches.append(p)
     if not matches:
         return None
@@ -304,7 +443,14 @@ def _find_in_dir(
     return matches[0]
 
 
-def resolve_sfx_path(sfx_name: str, project_dir: Path, cfg: EditorConfig, *, allow_unknown_license: bool = False) -> Path | None:
+def resolve_sfx_path(
+    sfx_name: str,
+    project_dir: Path,
+    cfg: EditorConfig,
+    *,
+    allow_unknown_license: bool = False,
+    target_format: FormatType = "format_1_shorts",
+) -> Path | None:
     """Resolve an SFX trigger from project audio, real global_library WAVs, alias map, universal_resources (gated), or CC0 defaults."""
     name = sfx_name.strip()
     if not name:
@@ -313,12 +459,21 @@ def resolve_sfx_path(sfx_name: str, project_dir: Path, cfg: EditorConfig, *, all
     # 1. Project-local audio folder
     proj_audio = _find_in_dir(project_dir / "01_input" / "audio", name, SUPPORTED_AUDIO_EXTS)
     if proj_audio:
-        return proj_audio
+        ok_proj, _ = enforce_copyright_free(target_format, f"{name} {proj_audio.name}", source="project_audio", cleared=True)
+        if ok_proj:
+            return proj_audio
 
-    # 2. Explicit global_library/sfx file match (skipping excluded, preferring cleared)
+    # 2. Explicit global_library/sfx file match (skipping excluded, preferring cleared, enforcing format gate)
     reg_map = _load_license_registry_map(cfg, auto_create=False)
     lib_sfx_dir = cfg.global_library_root / "sfx"
-    lib_match = _find_in_dir(lib_sfx_dir, name, SUPPORTED_AUDIO_EXTS, cfg=cfg, reg_map=reg_map)
+    lib_match = _find_in_dir(
+        lib_sfx_dir,
+        name,
+        SUPPORTED_AUDIO_EXTS,
+        cfg=cfg,
+        reg_map=reg_map,
+        target_format=target_format,
+    )
     if lib_match:
         return lib_match
 
@@ -326,16 +481,24 @@ def resolve_sfx_path(sfx_name: str, project_dir: Path, cfg: EditorConfig, *, all
     alias_cands: list[Path] = []
     for alias_rel in _SFX_ALIAS_MAP.get(name.lower(), ()):
         cand = lib_sfx_dir / alias_rel
-        if cand.is_file() and not _is_excluded_lib_path(cand, cfg, reg_map):
+        if cand.is_file() and not _is_excluded_lib_path(cand, cfg, reg_map) and _passes_format_gate_for_lib_path(
+            cand, cfg, reg_map, target_format
+        ):
             alias_cands.append(cand)
     if alias_cands:
         alias_cands.sort(key=lambda p: (0 if _is_cleared_lib_path(p, cfg, reg_map) else 1, str(p)))
         return alias_cands[0]
 
-    # 3b. Opt-in Universal Resources catalog (blocked unless --allow-unknown-license or asset cleared)
+    # 3b. Opt-in Universal Resources catalog (blocked unless --allow-unknown-license or asset cleared, and gated by target_format)
     from .universal_resources import resolve_catalog_effect
 
-    ur_sfx = resolve_catalog_effect(name, "sfx", cfg, allow_unknown_license=allow_unknown_license)
+    ur_sfx = resolve_catalog_effect(
+        name,
+        "sfx",
+        cfg,
+        allow_unknown_license=allow_unknown_license,
+        target_format=target_format,
+    )
     if ur_sfx is not None:
         return ur_sfx
 
@@ -345,23 +508,45 @@ def resolve_sfx_path(sfx_name: str, project_dir: Path, cfg: EditorConfig, *, all
     return fallback if fallback.is_file() else None
 
 
-def resolve_music_path(music_track: str | None, project_dir: Path, cfg: EditorConfig, *, allow_unknown_license: bool = False) -> Path | None:
+def resolve_music_path(
+    music_track: str | None,
+    project_dir: Path,
+    cfg: EditorConfig,
+    *,
+    allow_unknown_license: bool = False,
+    target_format: FormatType = "format_1_shorts",
+) -> Path | None:
     """Resolve music bed from project audio, global_library/music, universal_resources (gated), or assets_default/music."""
     if not music_track:
         return None
     name = music_track.strip()
     proj_match = _find_in_dir(project_dir / "01_input" / "audio", name, SUPPORTED_AUDIO_EXTS)
     if proj_match:
-        return proj_match
+        ok_proj, _ = enforce_copyright_free(target_format, f"{name} {proj_match.name}", source="project_audio", cleared=True)
+        if ok_proj:
+            return proj_match
 
     reg_map = _load_license_registry_map(cfg, auto_create=False)
-    lib_match = _find_in_dir(cfg.global_library_root / "music", name, SUPPORTED_AUDIO_EXTS, cfg=cfg, reg_map=reg_map)
+    lib_match = _find_in_dir(
+        cfg.global_library_root / "music",
+        name,
+        SUPPORTED_AUDIO_EXTS,
+        cfg=cfg,
+        reg_map=reg_map,
+        target_format=target_format,
+    )
     if lib_match:
         return lib_match
 
     from .universal_resources import resolve_catalog_effect
 
-    ur_mus = resolve_catalog_effect(name, "music", cfg, allow_unknown_license=allow_unknown_license)
+    ur_mus = resolve_catalog_effect(
+        name,
+        "music",
+        cfg,
+        allow_unknown_license=allow_unknown_license,
+        target_format=target_format,
+    )
     if ur_mus is not None:
         return ur_mus
 
@@ -370,30 +555,61 @@ def resolve_music_path(music_track: str | None, project_dir: Path, cfg: EditorCo
     return fallback if fallback.is_file() else None
 
 
-def resolve_ambient_path(ambient_track: str | None, project_dir: Path, cfg: EditorConfig) -> Path | None:
+def resolve_ambient_path(
+    ambient_track: str | None,
+    project_dir: Path,
+    cfg: EditorConfig,
+    *,
+    target_format: FormatType = "format_1_shorts",
+) -> Path | None:
     """Resolve subtle background room-tone/ambience bed cleanly."""
     if not ambient_track:
         return None
     name = ambient_track.strip()
     proj_match = _find_in_dir(project_dir / "01_input" / "audio", name, SUPPORTED_AUDIO_EXTS)
     if proj_match:
-        return proj_match
+        ok_proj, _ = enforce_copyright_free(target_format, f"{name} {proj_match.name}", source="project_audio", cleared=True)
+        if ok_proj:
+            return proj_match
     reg_map = _load_license_registry_map(cfg, auto_create=False)
-    return _find_in_dir(cfg.global_library_root / "sfx" / "ambient", name, SUPPORTED_AUDIO_EXTS, cfg=cfg, reg_map=reg_map)
+    return _find_in_dir(
+        cfg.global_library_root / "sfx" / "ambient",
+        name,
+        SUPPORTED_AUDIO_EXTS,
+        cfg=cfg,
+        reg_map=reg_map,
+        target_format=target_format,
+    )
 
 
-def resolve_overlay_path(overlay_ref: str | None, project_dir: Path, cfg: EditorConfig, *, allow_unknown_license: bool = False) -> Path | None:
+def resolve_overlay_path(
+    overlay_ref: str | None,
+    project_dir: Path,
+    cfg: EditorConfig,
+    *,
+    allow_unknown_license: bool = False,
+    target_format: FormatType = "format_1_shorts",
+) -> Path | None:
     """Resolve texture/film overlay .mov/.mp4 from project overlays, global_library, universal_resources (gated), or assets_default."""
     if not overlay_ref:
         return None
     name = overlay_ref.strip()
     proj_cand = project_dir / name.replace("\\", "/")
     if proj_cand.is_file() and _safe_under_root(proj_cand, project_dir):
-        return proj_cand
+        ok_proj, _ = enforce_copyright_free(target_format, f"{name} {proj_cand.name}", source="project_overlay", cleared=True)
+        if ok_proj:
+            return proj_cand
     reg_map = _load_license_registry_map(cfg, auto_create=False)
     matches: list[Path] = []
     for sub in ("overlays", "packs"):
-        hit = _find_in_dir(cfg.global_library_root / sub, name, SUPPORTED_VIDEO_EXTS, cfg=cfg, reg_map=reg_map)
+        hit = _find_in_dir(
+            cfg.global_library_root / sub,
+            name,
+            SUPPORTED_VIDEO_EXTS,
+            cfg=cfg,
+            reg_map=reg_map,
+            target_format=target_format,
+        )
         if hit:
             matches.append(hit)
     if matches:
@@ -401,7 +617,13 @@ def resolve_overlay_path(overlay_ref: str | None, project_dir: Path, cfg: Editor
         return matches[0]
     from .universal_resources import resolve_catalog_effect
 
-    ur_ov = resolve_catalog_effect(name, "transition_overlay", cfg, allow_unknown_license=allow_unknown_license)
+    ur_ov = resolve_catalog_effect(
+        name,
+        "transition_overlay",
+        cfg,
+        allow_unknown_license=allow_unknown_license,
+        target_format=target_format,
+    )
     if ur_ov is not None:
         return ur_ov
     fallback = ASSETS_DEFAULT_DIR / "overlays" / Path(name).name
@@ -762,12 +984,16 @@ def audit_used_assets_for_risk(
     *,
     write_report: bool = True,
     client_delivery: bool = False,
+    target_format: FormatType | None = None,
 ) -> dict[str, Any]:
     """
-    Check every asset referenced by `blueprint` for UNKNOWN license, excluded=true, or suspicious filename.
-    Cleared global_library assets (cleared=true & safe_for_client_delivery=yes) do not raise warnings.
+    Check every asset referenced by `blueprint` for UNKNOWN license, excluded=true, suspicious filename,
+    or format-policy violations (long-form formats strictly require verified copyright-free/commercial assets).
+    Cleared global_library assets (cleared=true & safe_for_client_delivery=yes) do not raise warnings when format-compliant.
     Writes `04_output/ASSET_RISK.md` and returns render-summary warnings. Never deletes anything.
     """
+    eff_format = _normalize_format_type(target_format or getattr(blueprint, "target_format", None) or "format_1_shorts")
+    is_longform = eff_format in LONGFORM_FORMATS
     reg_map = _load_license_registry_map(cfg)
     index = manifest.by_id()
     unknown_assets: list[dict[str, str]] = []
@@ -775,6 +1001,23 @@ def audit_used_assets_for_risk(
 
     def _check_resolved_path(role: str, ref_name: str, resolved: Path | None) -> None:
         if not resolved or not resolved.is_file():
+            ok_ref, ref_reason = enforce_copyright_free(eff_format, ref_name, cleared=True)
+            if not ok_ref:
+                key = f"{role}:{ref_name}"
+                if key not in seen_keys:
+                    seen_keys.add(key)
+                    unknown_assets.append(
+                        {
+                            "role": role,
+                            "ref": ref_name,
+                            "path": ref_name,
+                            "origin": "blueprint_ref",
+                            "license": "DISALLOWED_LONGFORM" if is_longform else "DISALLOWED",
+                            "safe_for_client_delivery": "no",
+                            "excluded": "false",
+                            "flag": ref_reason,
+                        }
+                    )
             return
         if _safe_under_root(resolved, ASSETS_DEFAULT_DIR):
             return  # Proven CC0 in tools/video_editor/assets_default/LICENSES.md
@@ -787,9 +1030,17 @@ def audit_used_assets_for_risk(
             origin = str(row.get("origin") or "global_library")
             safe = str(row.get("safe_for_client_delivery") or "unknown")
             flag = detect_suspicious_asset_name(rel) or ""
-            if cleared and safe == "yes" and not excluded and lic.upper() != "UNKNOWN":
+            ok_fmt, fmt_reason = enforce_copyright_free(
+                eff_format,
+                lic,
+                source=f"{origin} {rel}",
+                license_text=str(row.get("license_kind") or ""),
+                excluded=excluded,
+                cleared=cleared,
+            )
+            if cleared and safe == "yes" and not excluded and lic.upper() != "UNKNOWN" and ok_fmt:
                 return
-            if lic.upper() == "UNKNOWN" or safe != "yes" or excluded or flag:
+            if lic.upper() == "UNKNOWN" or safe != "yes" or excluded or flag or not ok_fmt:
                 key = f"{role}:{rel}"
                 if key not in seen_keys:
                     seen_keys.add(key)
@@ -800,9 +1051,37 @@ def audit_used_assets_for_risk(
                             "path": f"global_library/{rel}",
                             "origin": origin,
                             "license": lic,
-                            "safe_for_client_delivery": safe,
+                            "safe_for_client_delivery": "no" if not ok_fmt else safe,
                             "excluded": "true" if excluded else "false",
-                            "flag": flag or ("excluded_from_library" if excluded else ""),
+                            "flag": flag or (fmt_reason if not ok_fmt else "") or ("excluded_from_library" if excluded else ""),
+                        }
+                    )
+        else:
+            flag = detect_suspicious_asset_name(resolved.name) or detect_suspicious_asset_name(ref_name) or ""
+            ok_fmt, fmt_reason = enforce_copyright_free(
+                eff_format,
+                f"{ref_name} {resolved.name}",
+                source=f"project_local {resolved.name}",
+                cleared=True,
+            )
+            if flag or not ok_fmt:
+                try:
+                    rel_proj = resolved.resolve().relative_to(project_dir.resolve()).as_posix()
+                except ValueError:
+                    rel_proj = str(resolved)
+                key = f"{role}:{rel_proj}"
+                if key not in seen_keys:
+                    seen_keys.add(key)
+                    unknown_assets.append(
+                        {
+                            "role": role,
+                            "ref": ref_name,
+                            "path": rel_proj,
+                            "origin": "project_local",
+                            "license": "DISALLOWED_LONGFORM" if (not ok_fmt and is_longform) else "UNKNOWN",
+                            "safe_for_client_delivery": "no",
+                            "excluded": "false",
+                            "flag": flag or fmt_reason,
                         }
                     )
 
@@ -812,7 +1091,14 @@ def audit_used_assets_for_risk(
             lic = (it.license or "").strip() or "UNKNOWN"
             flag = detect_suspicious_asset_name(it.orig_filename) or ""
             manual_clr = "needs_manual_clearance" in (it.risk or "").lower()
-            is_unverified = lic.upper() == "UNKNOWN" or bool(flag) or manual_clr
+            ok_fmt, fmt_reason = enforce_copyright_free(
+                eff_format,
+                lic,
+                source=it.source_id or it.source or it.source_url or "",
+                license_text=f"{it.license_kind} {it.risk} {it.scope_notes}",
+                license_tier=it.license_tier or "",
+            )
+            is_unverified = lic.upper() == "UNKNOWN" or bool(flag) or manual_clr or not ok_fmt
             if is_unverified:
                 key = f"broll:{it.clip_id}"
                 if key not in seen_keys:
@@ -824,29 +1110,30 @@ def audit_used_assets_for_risk(
                             "path": it.relative_path,
                             "origin": it.source_url or it.source or "project_manifest",
                             "license": lic,
-                            "safe_for_client_delivery": "no" if (flag or manual_clr) else "unknown",
+                            "safe_for_client_delivery": "no" if (flag or manual_clr or not ok_fmt) else "unknown",
                             "excluded": "false",
-                            "flag": flag or ("needs_manual_clearance" if manual_clr else ""),
+                            "flag": flag or ("needs_manual_clearance" if manual_clr else (fmt_reason if not ok_fmt else "")),
                         }
                     )
 
+    # Resolve with format_1_shorts + allow_unknown_license=True just to locate on-disk asset for inspection
     if getattr(blueprint, "music_track", None):
-        _check_resolved_path("music", blueprint.music_track, resolve_music_path(blueprint.music_track, project_dir, cfg, allow_unknown_license=True))
+        _check_resolved_path("music", blueprint.music_track, resolve_music_path(blueprint.music_track, project_dir, cfg, allow_unknown_license=True, target_format="format_1_shorts"))
     if getattr(blueprint, "ambient_track", None):
-        _check_resolved_path("ambient", blueprint.ambient_track, resolve_ambient_path(blueprint.ambient_track, project_dir, cfg))
+        _check_resolved_path("ambient", blueprint.ambient_track, resolve_ambient_path(blueprint.ambient_track, project_dir, cfg, target_format="format_1_shorts"))
     for sx in getattr(blueprint, "sfx", []) or []:
-        _check_resolved_path("sfx", sx.sfx_name, resolve_sfx_path(sx.sfx_name, project_dir, cfg, allow_unknown_license=True))
+        _check_resolved_path("sfx", sx.sfx_name, resolve_sfx_path(sx.sfx_name, project_dir, cfg, allow_unknown_license=True, target_format="format_1_shorts"))
     if getattr(blueprint, "texture_overlay", None):
-        _check_resolved_path("texture_overlay", blueprint.texture_overlay, resolve_overlay_path(blueprint.texture_overlay, project_dir, cfg, allow_unknown_license=True))
+        _check_resolved_path("texture_overlay", blueprint.texture_overlay, resolve_overlay_path(blueprint.texture_overlay, project_dir, cfg, allow_unknown_license=True, target_format="format_1_shorts"))
     for tr in getattr(blueprint, "transition_overlays", []) or []:
-        _check_resolved_path("transition_overlay", tr.overlay_ref, resolve_overlay_path(tr.overlay_ref, project_dir, cfg, allow_unknown_license=True))
+        _check_resolved_path("transition_overlay", tr.overlay_ref, resolve_overlay_path(tr.overlay_ref, project_dir, cfg, allow_unknown_license=True, target_format="format_1_shorts"))
 
     warnings: list[str] = []
     if unknown_assets:
         names = ", ".join(a["ref"] for a in unknown_assets[:5])
         extra = f" (+{len(unknown_assets) - 5} more)" if len(unknown_assets) > 5 else ""
         warnings.append(
-            f"ASSET_LICENSE_RISK: {len(unknown_assets)} used asset(s) have UNKNOWN/unproven license ({names}{extra}). See 04_output/ASSET_RISK.md."
+            f"ASSET_LICENSE_RISK: {len(unknown_assets)} used asset(s) have UNKNOWN/unproven or format-incompatible license ({names}{extra}). See 04_output/ASSET_RISK.md."
         )
 
     risk_md = project_dir / "04_output" / "ASSET_RISK.md"
@@ -854,8 +1141,9 @@ def audit_used_assets_for_risk(
         lines = [
             f"# Asset License Risk Report — `{manifest.project_slug}`",
             "",
+            f"- **Target format:** `{eff_format}`",
             f"- **Client delivery strict mode:** {'enabled' if client_delivery else 'disabled (warning only)'}",
-            f"- **Assets with UNKNOWN / unproven license:** {len(unknown_assets)}",
+            f"- **Assets with UNKNOWN / unproven / format-restricted license:** {len(unknown_assets)}",
             "",
         ]
         if unknown_assets:
@@ -868,12 +1156,13 @@ def audit_used_assets_for_risk(
                     f"| `{a['role']}` | {a['ref']} | `{a['path']}` | {a['origin']} | `{a['license']}` | `{a['safe_for_client_delivery']}` | {a['flag'] or '-'} |"
                 )
         else:
-            lines.append("All used assets have proven licenses (no UNKNOWN-license assets detected).")
+            lines.append("All used assets have proven format-compliant licenses (no UNKNOWN-license assets detected).")
         atomic_write_text(risk_md, "\n".join(lines) + "\n")
 
     return {
         "unknown_assets": unknown_assets,
         "warnings": warnings,
-        "blocked": bool(client_delivery and unknown_assets),
+        "blocked": bool((client_delivery or is_longform) and unknown_assets),
         "report_path": str(risk_md),
+        "target_format": eff_format,
     }

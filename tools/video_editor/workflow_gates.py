@@ -20,63 +20,268 @@ _TRADING_CLAIMS_RE = re.compile(
 _STAT_TOKEN_RE = re.compile(r"(?:[₹$€]\s*\d[\d,\.]*[kKmMbB]?|\d+(?:\.\d+)?\s*%|\b\d{2,}(?:\.\d+)?\s*[kKmMbB+]\b)")
 
 
+_REQUIRES_FACTS_NAMES = frozenset({"counter_card", "liquid_glass_graph", "over_the_shoulder_zoom"})
+
+_FALLBACK_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "punch_zoom": ("free", "edge", "secret", "mistake", "important", "key", "first", "stop"),
+    "moody_grade": ("strategy", "system", "moody", "dark", "focus", "deep", "problem"),
+    "golden_hour_slider": ("warm", "sunset", "golden", "before", "after", "transform"),
+    "rgb_glitch": ("glitch", "error", "bug", "hack", "ai", "code", "digital"),
+    "bw_beat": ("truth", "never", "stop", "wrong", "dead", "contrast"),
+    "cinema_bars_grain": ("story", "film", "cinema", "documentary", "journey"),
+    "whip_pan_blur": ("next", "shift", "switch", "fast", "pivot"),
+    "light_leak": ("reveal", "bright", "morning", "light", "idea"),
+    "spotlight": ("attention", "spotlight", "watch", "look", "main"),
+    "word_slam": ("boom", "zero", "one", "rule", "must", "now"),
+    "before_after_slider": ("before", "after", "compare", "upgrade", "result"),
+    "speed_ramp": ("fast", "speed", "quick", "skip", "timeline"),
+    "camera_shake_impact": ("crash", "drop", "impact", "hit", "shock"),
+    "film_burn_transition": ("chapter", "part", "transition", "vintage"),
+    "prompt_bar": ("prompt", "ai", "ask", "type", "chatgpt", "claude"),
+    "apple_toggles": ("setting", "toggle", "enable", "feature", "turn", "switch"),
+    "checklist": ("checklist", "steps", "list", "three", "rules", "audit"),
+    "glass_widgets": ("dashboard", "specs", "widget", "metrics", "stack"),
+    "counter_card": ("percent", "million", "thousand", "views", "revenue", "growth"),
+    "tools_card": ("tool", "tools", "software", "app", "stack", "workflow"),
+    "dm_cta": ("comment", "dm", "below", "join", "link", "free"),
+    "editorial_lower_third": ("chapter", "episode", "guest", "host", "framework", "system"),
+    "text_behind_head": ("title", "topic", "brand", "big", "headline"),
+    "face_bubble": ("reaction", "react", "commentary", "screen"),
+    "clones": ("scale", "team", "clone", "multiply", "duplicate"),
+    "sticker_freeze": ("freeze", "pause", "wait", "moment", "stop"),
+    "3x3_wall": ("examples", "grid", "collection", "many", "all"),
+    "orbit_ring": ("ecosystem", "circle", "orbit", "around", "cycle"),
+}
+
+
+def _has_sourced_facts(project_dir: Path | None) -> bool:
+    if project_dir is None:
+        return False
+    facts_p = project_dir / "01_input" / "facts.json"
+    if not facts_p.is_file():
+        return False
+    try:
+        raw = json.loads(facts_p.read_text(encoding="utf-8"))
+        entries = raw if isinstance(raw, list) else raw.get("facts", [])
+        return any(
+            isinstance(e, dict) and str(e.get("source") or "").strip()
+            for e in (entries if isinstance(entries, list) else [])
+        )
+    except Exception:
+        return False
+
+
+def _max_effects_for_blueprint(blueprint: EditBlueprint) -> int:
+    if blueprint.target_format == "format_1_shorts":
+        return 8
+    total_dur = sum((c.source_end - c.source_start) / max(0.01, c.speed) for c in blueprint.cuts)
+    return max(8, int(round(total_dur / 60.0 * 2.0)))
+
+
 def select_catalog_effects_for_blueprint(
     blueprint: EditBlueprint,
     remapped_words: list[Any],
     project_dir: Path,
+    *,
+    target_format: str | None = None,
 ) -> tuple[list[EffectChoice], list[str]]:
     """
-    Deterministically pick catalog-approved effects from `catalog.json` anchored to transcript words,
+    Deterministically pick catalog-approved effects across all entries in `catalog.json`
+    filtered by `formats`, transcript `keywords`, and `requires_facts` (`01_input/facts.json`),
     and log every selection + rationale to `03_blueprint/effect_log.json`.
     """
-    load_effects_catalog()
-    total_dur = sum((c.source_end - c.source_start) / c.speed for c in blueprint.cuts)
-    log_entries: list[dict[str, Any]] = []
-    choices: list[EffectChoice] = []
+    catalog = load_effects_catalog()
+    eff_fmt = target_format or blueprint.target_format
+    has_facts = _has_sourced_facts(project_dir)
+    total_dur = max(0.5, sum((c.source_end - c.source_start) / max(0.01, c.speed) for c in blueprint.cuts))
+    max_effects = 8 if eff_fmt == "format_1_shorts" else max(8, int(round(total_dur / 60.0 * 2.0)))
 
-    def _find_anchor_word(preferred_tokens: set[str], target_frac: float) -> tuple[str, float]:
-        if not remapped_words:
-            return "", round(total_dur * target_frac, 2)
-        target_t = total_dur * target_frac
-        best = None
-        for w in remapped_words:
-            tok = re.sub(r"[^\w]+", "", str(getattr(w, "word", "")).lower())
-            if tok in preferred_tokens:
-                return str(w.word), round(float(w.out_start), 2)
-        # Fallback to word closest to target_t
-        best = min(remapped_words, key=lambda w: abs(float(w.out_start) - target_t))
-        return str(best.word), round(float(best.out_start), 2)
-
-    # 1. Hook emphasis punch_zoom on first stressed / early word
-    aw1, t1 = _find_anchor_word({"free", "edge", "institutional", "secret", "claude", "mistake", "trade"}, 0.08)
-    if aw1:
-        ec1 = EffectChoice(effect_name="punch_zoom", anchor_word=aw1, timeline_at=t1, duration=0.45, rationale="Hook emphasis crop on stressed keyword")
-        choices.append(ec1)
-
-    # 2. Mid-reel clean visual reset (moody_grade or spotlight) on second half if reel >= 12s
-    if total_dur >= 12.0:
-        aw2, t2 = _find_anchor_word({"strategy", "concept", "system", "prompt", "color", "moody", "workflow"}, 0.45)
-        if aw2:
-            ec2 = EffectChoice(effect_name="moody_grade", anchor_word=aw2, timeline_at=t2, duration=2.0, rationale="Visual contrast shift on mid-reel concept change")
-            choices.append(ec2)
-
-    # 3. CTA-matching ending effect when cta_style requires comment/dm keyword
-    eff_cta = blueprint.cta_style
-    if eff_cta in {"comment_keyword", "dm_keyword"} and (blueprint.cta_keyword or "").strip():
-        aw3, t3 = _find_anchor_word({"comment", "dm", "below", "join", "link", "free"}, 0.88)
-        ec3 = EffectChoice(
-            effect_name="dm_cta",
-            anchor_word=aw3,
-            timeline_at=max(0.5, round(total_dur - 2.6, 2)),
-            duration=2.4,
-            rationale=f"Closing CTA matching cta_style={eff_cta}",
-            parameters={"keyword": blueprint.cta_keyword.strip().upper()},
+    eligible_specs: list[dict[str, Any]] = []
+    for spec in catalog.get("effects", []):
+        if spec.get("status") == "not_practical":
+            continue
+        fmts = spec.get("formats")
+        if isinstance(fmts, list) and fmts and eff_fmt not in fmts:
+            continue
+        req_facts = bool(
+            spec.get("requires_facts")
+            or (spec.get("parameters") or {}).get("requires_facts_json")
+            or spec.get("name") in _REQUIRES_FACTS_NAMES
         )
-        choices.append(ec3)
+        if req_facts and not has_facts:
+            continue
+        eligible_specs.append(spec)
 
-    for c in choices:
-        log_entries.append(c.model_dump())
+    word_records: list[tuple[str, str, float]] = []
+    for w in remapped_words or []:
+        raw_w = str(getattr(w, "word", "") or "").strip()
+        tok = re.sub(r"[^\w]+", "", raw_w.lower())
+        t_out = float(getattr(w, "out_start", 0.0) or 0.0)
+        if tok:
+            word_records.append((raw_w, tok, t_out))
 
+    def _find_anchor_word(preferred_tokens: set[str], target_frac: float, min_t: float = 0.0, max_t: float | None = None) -> tuple[str, float]:
+        if not word_records:
+            return "", round(total_dur * target_frac, 2)
+        hi_t = max_t if max_t is not None else total_dur
+        windowed = [wr for wr in word_records if min_t <= wr[2] <= hi_t] or word_records
+        target_t = total_dur * target_frac
+        for raw_w, tok, t_out in windowed:
+            if tok in preferred_tokens:
+                return raw_w, round(t_out, 2)
+        best = min(windowed, key=lambda wr: abs(wr[2] - target_t))
+        return best[0], round(best[2], 2)
+
+    def _spec_keywords(spec: dict[str, Any]) -> set[str]:
+        kws = [str(k).strip().lower() for k in (spec.get("keywords") or []) if str(k).strip()]
+        if not kws:
+            kws = list(_FALLBACK_KEYWORDS.get(str(spec.get("name", "")), ()))
+        out_toks: set[str] = set()
+        for kw in kws:
+            for part in re.split(r"[\s_-]+", kw):
+                clean = re.sub(r"[^\w]+", "", part)
+                if len(clean) >= 2:
+                    out_toks.add(clean)
+        return out_toks
+
+    def _default_dur(spec: dict[str, Any]) -> float:
+        d = spec.get("duration_default_sec")
+        if d is None:
+            d = (spec.get("parameters") or {}).get("duration_sec")
+        if d is None:
+            tier = str(spec.get("tier", "A")).upper()
+            d = 0.55 if tier == "A" else (2.0 if tier == "B" else 1.2)
+        return max(0.25, min(4.0, float(d)))
+
+    choices: list[EffectChoice] = []
+    used_names: set[str] = set()
+    used_grade: str | None = None
+    occupied_spans: list[tuple[float, float]] = []
+
+    def _is_clear(t_at: float, dur: float, min_gap: float = 1.6) -> bool:
+        for s0, s1 in occupied_spans:
+            if t_at < (s1 + min_gap) and (t_at + dur) > (s0 - min_gap):
+                return False
+        return True
+
+    def _add_choice(spec: dict[str, Any], anchor_word: str, t_at: float, dur: float, rationale: str, extra_params: dict[str, Any] | None = None) -> bool:
+        nonlocal used_grade
+        ename = str(spec["name"])
+        if len(choices) >= max_effects:
+            return False
+        if ename in used_names:
+            return False
+        if ename in {"moody_grade", "golden_hour_slider"}:
+            if used_grade and used_grade != ename:
+                return False
+        if spec.get("anchor_type") == "word" and not anchor_word.strip():
+            return False
+        eff_t = max(0.05, min(max(0.05, total_dur - 0.30), round(t_at, 2)))
+        eff_d = round(max(0.25, min(dur, max(0.25, total_dur - eff_t))), 2)
+        if not _is_clear(eff_t, eff_d, min_gap=0.8 if total_dur < 10.0 else 1.8):
+            return False
+        choices.append(
+            EffectChoice(
+                effect_name=ename,
+                anchor_word=anchor_word,
+                timeline_at=eff_t,
+                duration=eff_d,
+                rationale=rationale,
+                parameters=extra_params or {},
+            )
+        )
+        used_names.add(ename)
+        if ename in {"moody_grade", "golden_hour_slider"}:
+            used_grade = ename
+        occupied_spans.append((eff_t, eff_t + eff_d))
+        return True
+
+    by_name = {str(s["name"]): s for s in eligible_specs}
+
+    # Reserve CTA slot if cta_style requires dm/comment keyword
+    eff_cta = blueprint.cta_style
+    cta_reserved = eff_cta in {"comment_keyword", "dm_keyword"} and bool((blueprint.cta_keyword or "").strip()) and ("dm_cta" in by_name)
+
+    # 1. Early hook effect (within first 20% of timeline)
+    early_tokens = {tok for _, tok, t_out in word_records if t_out <= max(3.5, total_dur * 0.25)}
+    hook_cands = []
+    for spec in eligible_specs:
+        if spec["name"] == "dm_cta":
+            continue
+        kws = _spec_keywords(spec)
+        hits = len(kws & early_tokens)
+        if hits > 0 and spec["name"] in {"punch_zoom", "screen_push_digital", "word_slam", "match_cut_editorial", "rgb_glitch", "editorial_lower_third", "prompt_box"}:
+            hook_cands.append((hits, spec))
+    hook_cands.sort(key=lambda x: x[0], reverse=True)
+    if hook_cands:
+        h_spec = hook_cands[0][1]
+        aw1, t1 = _find_anchor_word(_spec_keywords(h_spec), 0.08, 0.0, max(3.5, total_dur * 0.25))
+        _add_choice(h_spec, aw1, t1, _default_dur(h_spec), f"Hook emphasis ({h_spec['name']}) matched on '{aw1}'")
+    elif "punch_zoom" in by_name:
+        aw1, t1 = _find_anchor_word({"free", "edge", "secret", "mistake", "stop", "watch", "first"}, 0.08)
+        if aw1:
+            _add_choice(by_name["punch_zoom"], aw1, t1, 0.45, "Hook emphasis crop on stressed keyword")
+
+    # 2. Keyword-driven selection across the entire 45-effect catalog
+    scored_matches: list[tuple[int, int, str, float, dict[str, Any]]] = []
+    for spec in eligible_specs:
+        ename = str(spec["name"])
+        if ename in used_names or ename == "dm_cta":
+            continue
+        kws = _spec_keywords(spec)
+        if not kws:
+            continue
+        matched_words = [(raw_w, t_out) for raw_w, tok, t_out in word_records if tok in kws]
+        if matched_words:
+            # Prefer mid-timeline placements that avoid very end if CTA is reserved
+            raw_w, t_out = matched_words[len(matched_words) // 2]
+            tier_bonus = 1 if str(spec.get("tier", "A")).upper() == "B" else 0
+            scored_matches.append((len(matched_words), tier_bonus, raw_w, t_out, spec))
+    scored_matches.sort(key=lambda r: (r[0], r[1]), reverse=True)
+
+    slot_cap = max_effects - (1 if cta_reserved else 0)
+    for hit_cnt, _tb, raw_w, t_out, spec in scored_matches:
+        if len(choices) >= slot_cap:
+            break
+        if cta_reserved and t_out >= max(1.0, total_dur - 2.8):
+            continue
+        _add_choice(
+            spec,
+            raw_w,
+            t_out,
+            _default_dur(spec),
+            f"Keyword match ({hit_cnt} hit(s)) on '{raw_w}' from catalog",
+        )
+
+    # 3. Ensure mid-timeline visual reset for clips >= 12s if only hook was chosen
+    if total_dur >= 12.0 and len(choices) < slot_cap:
+        for fallback_name in ("editorial_lower_third", "moody_grade", "spotlight", "cinema_bars_grain", "lut_cinema_grade"):
+            spec_fb = by_name.get(fallback_name)
+            if spec_fb and fallback_name not in used_names:
+                aw2, t2 = _find_anchor_word(_spec_keywords(spec_fb), 0.45, total_dur * 0.25, total_dur * 0.78)
+                if _add_choice(spec_fb, aw2, t2, _default_dur(spec_fb), f"Mid-timeline visual reset ({fallback_name})"):
+                    break
+
+    # 4. Closing CTA when cta_style requires comment/dm keyword
+    raw_total_dur = sum((c.source_end - c.source_start) / max(0.01, c.speed) for c in blueprint.cuts)
+    if cta_reserved and "dm_cta" in by_name and raw_total_dur >= 1.0:
+        aw3, t3 = _find_anchor_word({"comment", "dm", "below", "join", "link", "free"}, 0.88)
+        cta_start = max(0.25, round(raw_total_dur - 2.6, 2))
+        cta_avail = round(max(0.0, raw_total_dur - cta_start), 2)
+        cta_dur = min(2.4, cta_avail)
+        if cta_dur >= 0.4 and (cta_start + cta_dur) <= (raw_total_dur + 1e-6):
+            ec3 = EffectChoice(
+                effect_name="dm_cta",
+                anchor_word=aw3,
+                timeline_at=cta_start,
+                duration=cta_dur,
+                rationale=f"Closing CTA matching cta_style={eff_cta}",
+                parameters={"keyword": blueprint.cta_keyword.strip().upper()},
+            )
+            choices.append(ec3)
+
+    choices.sort(key=lambda c: c.timeline_at)
+    log_entries = [c.model_dump() for c in choices]
     log_path = project_dir / "03_blueprint" / "effect_log.json"
     atomic_write_text(log_path, json.dumps({"catalog_effects": log_entries}, indent=2), encoding="utf-8")
     notes = [f"Selected catalog effect '{c.effect_name}' @ {c.timeline_at:.2f}s (anchor='{c.anchor_word}'): {c.rationale}" for c in choices]
@@ -87,14 +292,17 @@ def validate_blueprint_effects(
     blueprint: EditBlueprint,
     remapped_words: list[Any] | None = None,
 ) -> list[str]:
-    """Ensure every effect in blueprint.effects exists in catalog.json and has a valid transcript anchor word."""
+    """Ensure every effect in blueprint.effects exists in catalog.json, matches target_format, and has a valid transcript anchor word."""
     errors: list[str] = []
     transcript_tokens = {
         re.sub(r"[^\w]+", "", str(getattr(w, "word", "")).lower())
         for w in (remapped_words or [])
     }
-    if len(blueprint.effects) > 8:
-        errors.append(f"EFFECT_RESTRAINT_MAX_8: {len(blueprint.effects)} catalog effects exceeds 8-effect cap.")
+    max_effects = _max_effects_for_blueprint(blueprint)
+    if len(blueprint.effects) > max_effects:
+        errors.append(
+            f"EFFECT_RESTRAINT_MAX_{max_effects}: {len(blueprint.effects)} catalog effects exceeds {max_effects}-effect cap."
+        )
 
     grade_fx = {e.effect_name for e in blueprint.effects if e.effect_name in {"moody_grade", "golden_hour_slider"}}
     if {"moody_grade", "golden_hour_slider"}.issubset(grade_fx):
@@ -109,6 +317,11 @@ def validate_blueprint_effects(
             continue
         if spec.get("status") == "not_practical":
             errors.append(f"CATALOG_EFFECT_NOT_PRACTICAL: '{eff.effect_name}' is marked NOT PRACTICAL ON THIS MACHINE.")
+        fmts = spec.get("formats")
+        if isinstance(fmts, list) and fmts and blueprint.target_format not in fmts:
+            errors.append(
+                f"CATALOG_EFFECT_FORMAT_MISMATCH: '{eff.effect_name}' does not support target_format='{blueprint.target_format}'."
+            )
         counts[eff.effect_name] = counts.get(eff.effect_name, 0) + 1
         if eff.effect_name == "punch_zoom":
             if counts[eff.effect_name] > 2:
@@ -233,11 +446,12 @@ def write_storyboard_md(
 ) -> Path:
     """Write `03_blueprint/storyboard.md` table BEFORE build and enforce storyboard.approved gate."""
     fx_summary = ", ".join(f"{e.effect_name}@{e.timeline_at:.2f}s(anchor={e.anchor_word or '-'})" for e in blueprint.effects) or "none"
+    max_fx = _max_effects_for_blueprint(blueprint)
     lines = [
         f"# Storyboard — `{blueprint.project_slug}`",
         "",
         f"> Build stops until `03_blueprint/storyboard.approved` exists.",
-        f"> **Catalog Effects ({len(blueprint.effects)}/8 max)**: {fx_summary} | **Grade**: `{blueprint.unified_grade}` | **Cards**: `FREE MASTERCLASS`, `CLICK BELOW TO JOIN`",
+        f"> **Catalog Effects ({len(blueprint.effects)}/{max_fx} max)**: {fx_summary} | **Grade**: `{blueprint.unified_grade}` | **Cards**: `FREE MASTERCLASS`, `CLICK BELOW TO JOIN`",
         "",
         "| # | time | spoken line | on screen | catalog effect | anchor word | cost class |",
         "|---:|---|---|---|---|---|---|",

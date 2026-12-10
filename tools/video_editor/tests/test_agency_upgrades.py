@@ -152,10 +152,33 @@ def test_integrated_workflow_raw_ig_style_trends_and_phase_b_guard(tmp_path: Pat
     mf_pod = ProjectManifest(
         project_slug="pod",
         target_format="format_3_podcast",
-        items=[MediaItem(clip_id="raw_001", category="raw", orig_filename="raw.mp4", relative_path="01_input/raw/raw.mp4")],
+        items=[MediaItem(clip_id="raw_001", category="raw", orig_filename="raw.mp4", relative_path="01_input/raw/raw.mp4", duration_sec=4.0)],
     )
-    with pytest.raises(ValueError, match="PHASE_B_UNIMPLEMENTED"):
-        scaffold_draft_blueprint(proj_dir, mf_pod, [TranscriptSegment(id=0, clip_id="raw_001", start=0.0, end=1.0, text="hi", words=[])], cfg)
+    bp_pod, _, _ = scaffold_draft_blueprint(
+        proj_dir,
+        mf_pod,
+        [TranscriptSegment(id=0, clip_id="raw_001", start=0.0, end=2.0, text="Welcome to the creator podcast", words=[])],
+        cfg,
+    )
+    assert bp_pod.target_format == "format_3_podcast"
+    assert (bp_pod.width, bp_pod.height) == (1920, 1080)
+    assert bp_pod.caption_style == "selective_emphasis"
+    bp_pod.validate_against_manifest(mf_pod)
+
+    mf_faceless = ProjectManifest(
+        project_slug="faceless",
+        target_format="format_4_faceless",
+        items=[MediaItem(clip_id="raw_001", category="raw", orig_filename="raw.mp4", relative_path="01_input/raw/raw.mp4", duration_sec=4.0)],
+    )
+    bp_fl, _, _ = scaffold_draft_blueprint(
+        proj_dir,
+        mf_faceless,
+        [TranscriptSegment(id=0, clip_id="raw_001", start=0.0, end=2.0, text="How this system works step by step", words=[])],
+        cfg,
+    )
+    assert bp_fl.target_format == "format_4_faceless"
+    assert (bp_fl.width, bp_fl.height) == (1920, 1080)
+    bp_fl.validate_against_manifest(mf_faceless)
 
     # Verify all 5 ig_style grades validate in EditBlueprint and style_targets drives music_track & unified_grade
     from tools.video_editor.schemas import EditBlueprint, EditCut
