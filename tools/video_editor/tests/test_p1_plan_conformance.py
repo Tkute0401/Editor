@@ -212,3 +212,87 @@ def test_phase6_beat_sheet_no_todos_and_accurate_niche(tmp_path: Path) -> None:
     assert "creator & business growth" not in hb_txt.lower()
     assert json.loads(hb_txt)["niche"] == niche
 
+
+def test_phase7_delivery_bitrate_and_not_client_deliverable_naming(tmp_path: Path) -> None:
+    import subprocess
+    from tools.video_editor.render_ffmpeg import render_final_mp4
+    from tools.video_editor.schemas import EditCut, SfxTrigger
+
+    cfg = load_config()
+    if not cfg.ffmpeg_bin:
+        return
+    proj = tmp_path / "p7_deliv"
+    (proj / "01_input" / "raw").mkdir(parents=True, exist_ok=True)
+    (proj / "02_index").mkdir(parents=True, exist_ok=True)
+    (proj / "03_blueprint").mkdir(parents=True, exist_ok=True)
+    raw_mp4 = proj / "01_input" / "raw" / "raw_001.mp4"
+    subprocess.run(
+        [
+            str(cfg.ffmpeg_bin),
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=576x1024:r=30:d=2.0",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=48000:cl=mono:d=2.0",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-c:a",
+            "aac",
+            str(raw_mp4),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    manifest = ProjectManifest(
+        project_slug="p7-deliv",
+        target_format="format_1_shorts",
+        items=[
+            MediaItem(
+                clip_id="raw_001",
+                category="raw",
+                media_kind="video",
+                orig_filename="raw_001.mp4",
+                relative_path="01_input/raw/raw_001.mp4",
+                width=576,
+                height=1024,
+                duration_sec=2.0,
+            )
+        ],
+    )
+    bp = EditBlueprint(
+        project_slug="p7-deliv",
+        target_format="format_1_shorts",
+        mentor_council=["hayden-hillier-smith"],
+        lead_editor="hayden-hillier-smith",
+        cuts=[EditCut(clip_id="raw_001", source_start=0.0, source_end=2.0)],
+        sfx=[SfxTrigger(sfx_name="whoosh", timeline_at=0.2)],
+    )
+    (proj / "03_blueprint" / "storyboard.md").write_text("# ok\n", encoding="utf-8")
+    (proj / "03_blueprint" / "storyboard.approved").write_text("ok", encoding="utf-8")
+    metrics = render_final_mp4(bp, manifest, [], proj, cfg)
+    out_p = Path(metrics["output_mp4"])
+    assert out_p.is_file()
+    if metrics.get("asset_risk_warnings"):
+        assert out_p.name == "draft_not_client_deliverable.mp4"
+        assert metrics["delivery_status"] == "not_client_deliverable"
+    else:
+        assert out_p.name == "final_ready.mp4"
+
+    pr = subprocess.run(
+        [str(cfg.ffprobe_bin), "-v", "quiet", "-print_format", "json", "-show_streams", "-show_format", str(out_p)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    info = json.loads(pr.stdout)
+    a_strms = [s for s in info.get("streams", []) if s.get("codec_type") == "audio"]
+    assert a_strms and int(a_strms[0]["sample_rate"]) == 48000
+    bit_rate = int((info.get("format") or {}).get("bit_rate") or 0)
+    assert bit_rate <= 13_000_000
+
