@@ -740,8 +740,22 @@ def render_catalog_effect(
         merged_params.update(params)
     if effect_name == "apple_toggles":
         raw_lbls = merged_params.get("labels")
-        if not raw_lbls or not isinstance(raw_lbls, (list, tuple)) or not [str(x).strip() for x in raw_lbls if str(x).strip()]:
+        clean_lbls = [str(x).strip() for x in raw_lbls if str(x).strip()] if isinstance(raw_lbls, (list, tuple)) else []
+        if not clean_lbls and facts_json is not None and facts_json.is_file():
+            try:
+                f_raw = json.loads(facts_json.read_text(encoding="utf-8"))
+                entries = f_raw.get("facts", []) if isinstance(f_raw, dict) else (f_raw if isinstance(f_raw, list) else [])
+                clean_lbls = [
+                    str(e.get("label") or e.get("claim") or e.get("value") or "").strip()[:28]
+                    for e in entries
+                    if isinstance(e, dict) and str(e.get("source") or "").strip()
+                ]
+                clean_lbls = [x for x in clean_lbls if x][:3]
+            except Exception:
+                clean_lbls = []
+        if not clean_lbls:
             raise ValueError("apple_toggles requires content-derived 'labels' parameter; skipping hardcoded defaults.")
+        merged_params["labels"] = clean_lbls
 
     requires_facts = (
         bool(spec.get("requires_facts"))

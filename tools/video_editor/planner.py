@@ -962,7 +962,7 @@ def enforce_target_conformance(
             ec.timeline_at < (s1 + 1.0) and (ec.timeline_at + ec.duration) > (s0 - 1.0)
             for s0, s1 in card_broll_spans
         )
-        collides_accent = (not is_grade) and (last_accent_end > -5.0) and (ec.timeline_at < last_accent_end + 1.0)
+        collides_accent = (not is_grade) and (ec.effect_name != "dm_cta") and (last_accent_end > -5.0) and (ec.timeline_at < last_accent_end + 1.0)
         over_cap = len(kept_fx) >= max_fx
         if collides_card or collides_accent or over_cap:
             reason = "collides_card_or_broll" if collides_card else ("collides_accent" if collides_accent else f"over_max_{max_fx}")
@@ -1334,7 +1334,8 @@ _CARD_FILLER_WORDS = _STOPWORDS | _LEADING_FILLERS | frozenset(
 _TRADING_NICHE_TERMS = frozenset(
     {
         "trading", "trader", "nifty", "banknifty", "forex", "stock", "stocks", "candlestick",
-        "orderflow", "liquidity", "breakout", "support", "resistance", "crypto", "options",
+        "orderflow", "order flow", "institutional", "footprints", "price levels", "market",
+        "liquidity", "breakout", "support", "resistance", "crypto", "options",
         "futures", "scalping", "swing", "bid", "ask", "pips", "drawdown",
     }
 )
@@ -1348,7 +1349,11 @@ def is_trading_niche(project_dir: Path, brand_kit: BrandKitConfig, segments: lis
     if any(t in bname for t in ("trade", "trading", "nifty", "forex", "capital", "invest")):
         return True
     transcript_blob = " ".join(str(s.text or "") for s in segments).lower()
-    hits = sum(1 for t in _TRADING_NICHE_TERMS if re.search(r"\b" + re.escape(t) + r"\b", transcript_blob))
+    hits = sum(
+        1
+        for t in _TRADING_NICHE_TERMS
+        if (t in transcript_blob if " " in t else bool(re.search(r"\b" + re.escape(t) + r"\b", transcript_blob)))
+    )
     return hits >= 2
 
 
