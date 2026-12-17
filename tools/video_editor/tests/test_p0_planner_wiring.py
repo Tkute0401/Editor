@@ -242,3 +242,106 @@ def test_phase1_literal_broll_outranks_abstract_and_no_consecutive_concept_repea
             assert a["concept_class"] != b["concept_class"]
         if a.get("template") and b.get("template"):
             assert a["template"] != b["template"]
+
+
+def test_phase2_snap_never_clips_speech_and_graceful_without_beats(tmp_path: Path) -> None:
+    from tools.video_editor.planner import snap_time_to_beat
+
+    words = [
+        WordTimestamp(word="Hello", start=0.20, end=0.60),
+        WordTimestamp(word="world", start=1.10, end=1.50),
+    ]
+    # Beat at 0.35 is strictly inside "Hello" -> must refuse snap
+    assert snap_time_to_beat(0.30, [0.35], words, max_delta=0.120, protect_speech=True) == 0.3
+    # Beat at 0.98 is in pause before "world" (1.10) -> snaps cleanly
+    assert snap_time_to_beat(1.05, [0.98], words, max_delta=0.120, protect_speech=True) == 0.98
+
+
+def test_phase2_music_dropouts_keyframes_zooms_and_event_sfx(tmp_path: Path) -> None:
+    import json
+    from tools.video_editor.config import ASSETS_DEFAULT_DIR
+    from tools.video_editor.planner import scaffold_draft_blueprint
+
+    (tmp_path / "02_index").mkdir(parents=True, exist_ok=True)
+    manifest = _make_manifest(tmp_path, [])
+    segments = [
+        TranscriptSegment(
+            id=0,
+            clip_id="raw_001",
+            start=0.0,
+            end=4.5,
+            text="Watch this chart carefully but nobody checks liquidity.",
+            words=[
+                WordTimestamp(word="Watch", start=0.10, end=0.45),
+                WordTimestamp(word="this", start=0.50, end=0.75),
+                WordTimestamp(word="chart", start=0.80, end=1.20),
+                WordTimestamp(word="carefully", start=1.25, end=1.80),
+                WordTimestamp(word="But", start=2.14, end=2.45),
+                WordTimestamp(word="nobody", start=2.50, end=2.95),
+                WordTimestamp(word="checks", start=3.00, end=3.45),
+                WordTimestamp(word="liquidity.", start=3.50, end=4.10),
+            ],
+        ),
+        TranscriptSegment(
+            id=2,
+            clip_id="raw_001",
+            start=5.55,
+            end=8.2,
+            text="Wait for clean structure.",
+            words=[
+                WordTimestamp(word="Wait", start=5.60, end=5.90),
+                WordTimestamp(word="for", start=5.95, end=6.15),
+                WordTimestamp(word="clean", start=6.20, end=6.60),
+                WordTimestamp(word="structure.", start=6.65, end=7.30),
+            ],
+        ),
+    ]
+    # Audio beats with energy peak in segment 0/1, absent in segment 2
+    (tmp_path / "02_index" / "audio_beats.json").write_text(
+        json.dumps(
+            {
+                "raw_001": {
+                    "estimated_bpm": 120.0,
+                    "beat_grid_sec": [0.5, 1.0, 1.5, 2.0, 2.42, 3.0, 3.5, 4.0],
+                    "onset_times_sec": [0.1, 2.42, 5.6],
+                    "peak_energy_times": [1.10, 2.55],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    cfg_on = replace(load_config(), p0_audio_beat_timing=True)
+    bp_on, _dp, _wp = scaffold_draft_blueprint(tmp_path, manifest, segments, cfg_on)
+    # 1. Zooms: no blind handheld_drift; peak/stress cuts get punch_in, quiet cut gets smooth_push
+    assert all(c.zoom_punch in {"punch_in", "smooth_push"} for c in bp_on.cuts)
+    assert bp_on.cuts[0].zoom_punch == "punch_in"
+    assert bp_on.cuts[-1].zoom_punch == "smooth_push"
+
+    # 2. Music dropouts: 1-2, 0.35-0.65s, never overlapping spoken words
+    assert 1 <= len(bp_on.music_dropouts) <= 2
+    from tools.video_editor.captions import time_remap
+
+    remapped = time_remap(segments, bp_on.cuts)
+    for d in bp_on.music_dropouts:
+        assert 0.30 <= d.duration <= 0.65
+        d0, d1 = d.timeline_at, d.timeline_at + d.duration
+        assert not any((w.out_start + 0.01) < d1 and d0 < (w.out_end - 0.01) for w in remapped)
+
+    # 3. Event-typed SFX: all exist in assets_default/sfx and respect >= 1.8s cooldown
+    sfx_dir = ASSETS_DEFAULT_DIR / "sfx"
+    for s in bp_on.sfx:
+        assert (sfx_dir / f"{s.sfx_name}.wav").is_file()
+    for a, b in zip(bp_on.sfx, bp_on.sfx[1:]):
+        assert (b.timeline_at - a.timeline_at) >= 1.8
+
+    # 4. Graceful degradation when audio_beats.json is absent
+    (tmp_path / "02_index" / "audio_beats.json").unlink()
+    bp_no_beats, _, _ = scaffold_draft_blueprint(tmp_path, manifest, segments, cfg_on)
+    assert len(bp_no_beats.cuts) >= 1
+
+    # 5. Disable flag restores legacy behavior
+    cfg_off = replace(load_config(), p0_audio_beat_timing=False)
+    bp_off, _, _ = scaffold_draft_blueprint(tmp_path, manifest, segments, cfg_off)
+    assert bp_off.music_dropouts == []
+

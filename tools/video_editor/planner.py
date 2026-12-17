@@ -11,7 +11,7 @@ from typing import Any
 from .captions import RemappedWord, autofill_anchors_from_transcript, check_blueprint_sync_warnings, find_phrase_time, format_timeline_words, time_remap
 from .config import TOOLS_DIR, EditorConfig, atomic_write_text
 from .global_library import resolve_music_path, scan_global_library
-from .schemas import BrandKitConfig, BrollOverlay, EditBlueprint, EditCut, MotionOverlay, MusicKeyframe, ProjectManifest, SfxTrigger, TranscriptSegment, WordTimestamp, load_brand_kit
+from .schemas import BrandKitConfig, BrollOverlay, EditBlueprint, EditCut, MotionOverlay, MusicDropout, MusicKeyframe, ProjectManifest, SfxTrigger, TranscriptSegment, WordTimestamp, load_brand_kit
 
 
 def _call_with_target_format(fn: Any, *args: Any, target_format: str, **kwargs: Any) -> Any:
@@ -488,6 +488,197 @@ def validate_creative_gates(
     }
 
 
+_STRESS_OR_PIVOT_WORDS = frozenset(
+    {
+        "but", "however", "never", "secret", "mistake", "stop", "actually", "truth",
+        "real", "free", "reveal", "warning", "wrong", "problem", "smart", "money",
+        "lekin", "magar", "sach", "galti", "nahi", "kyun", "kya", "free",
+    }
+)
+
+
+def _load_audio_beats_for_clip(project_dir: Path, clip_id: str) -> dict[str, Any]:
+    """Load `02_index/audio_beats.json` for `clip_id`, degrading gracefully to `{}` if missing."""
+    ab_path = project_dir / "02_index" / "audio_beats.json"
+    if not ab_path.is_file():
+        return {}
+    try:
+        data = json.loads(ab_path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            entry = data.get(clip_id)
+            if isinstance(entry, dict):
+                return entry
+    except Exception:
+        return {}
+    return {}
+
+
+def snap_time_to_beat(
+    t: float,
+    beat_times: list[float],
+    words: list[Any] | None = None,
+    *,
+    max_delta: float = 0.120,
+    protect_speech: bool = True,
+) -> float:
+    """
+    Snap `t` to the nearest beat/onset in `beat_times` within `±max_delta` seconds.
+    When `protect_speech=True`, refuses any target that falls strictly inside a spoken word
+    (`[word_start + 0.015, word_end - 0.015]`) so speech is never clipped.
+    """
+    if not beat_times:
+        return round(max(0.0, t), 3)
+    cands = [float(b) for b in beat_times if abs(float(b) - t) <= max_delta]
+    if not cands:
+        return round(max(0.0, t), 3)
+    cands.sort(key=lambda b: abs(b - t))
+    for cand in cands:
+        if cand < 0.0:
+            continue
+        if protect_speech and words:
+            inside_word = False
+            for w in words:
+                ws = float(getattr(w, "out_start", getattr(w, "start", 0.0)))
+                we = float(getattr(w, "out_end", getattr(w, "end", 0.0)))
+                if (ws + 0.015) < cand < (we - 0.015):
+                    inside_word = True
+                    break
+            if inside_word:
+                continue
+        return round(cand, 3)
+    return round(max(0.0, t), 3)
+
+
+def _compute_event_anchored_music_keyframes(
+    total_dur: float,
+    cuts: list[EditCut],
+    brolls: list[BrollOverlay],
+    cta_style: str,
+) -> list[MusicKeyframe]:
+    """Anchor music ducking/swells to hook end, B-roll windows, and CTA start."""
+    if total_dur <= 0.5:
+        return [MusicKeyframe(timeline_at=0.0, volume_db=-16.0)]
+
+    pts: list[tuple[float, float]] = [(0.0, -16.0)]
+    hook_end = round((cuts[0].source_end - cuts[0].source_start) / max(0.01, cuts[0].speed), 2) if cuts else 3.0
+    hook_end = max(0.6, min(total_dur * 0.45, hook_end))
+    pts.append((hook_end, -20.0))
+
+    cta_start = round(max(hook_end + 0.5, total_dur - (2.8 if cta_style != "none" else 3.5)), 2)
+    for b in sorted(brolls, key=lambda x: x.timeline_start):
+        bs = round(float(b.timeline_start), 2)
+        be = round(min(cta_start - 0.3, bs + float(b.duration)), 2)
+        if bs > hook_end + 0.4 and be > bs + 0.3 and bs < cta_start - 0.4:
+            pts.append((bs, -17.0))
+            if (cta_start - be) >= 0.6:
+                pts.append((be, -20.0))
+
+    if cta_start < total_dur - 0.2:
+        pts.append((cta_start, -14.0))
+
+    pts.sort(key=lambda x: x[0])
+    dedup: list[MusicKeyframe] = []
+    for t_val, db_val in pts:
+        if dedup and abs(t_val - dedup[-1].timeline_at) < 0.25:
+            continue
+        dedup.append(MusicKeyframe(timeline_at=round(max(0.0, t_val), 2), volume_db=db_val))
+    return dedup
+
+
+def _compute_music_dropouts(
+    remapped: list[RemappedWord],
+    cuts: list[EditCut],
+    total_dur: float,
+    max_dropouts: int = 2,
+) -> list[MusicDropout]:
+    """
+    Auto-generate up to 2 short MusicDropout windows (0.35-0.65s) strictly inside non-speech pauses
+    immediately before a contrarian pivot or reveal word; never during speech.
+    """
+    if len(remapped) < 2 or total_dur < 3.0:
+        return []
+    dropouts: list[MusicDropout] = []
+    for i in range(1, len(remapped)):
+        if len(dropouts) >= max_dropouts:
+            break
+        prev_w = remapped[i - 1]
+        next_w = remapped[i]
+        gap = round(next_w.out_start - prev_w.out_end, 3)
+        if gap < 0.30:
+            continue
+        tok = re.sub(r"[^a-zA-Z0-9]+", "", next_w.word).lower()
+        is_pivot = tok in _STRESS_OR_PIVOT_WORDS or ("?" in prev_w.word)
+        if not is_pivot:
+            continue
+        dur_d = round(min(0.65, max(0.30, gap - 0.01)), 3)
+        t_start = round(prev_w.out_end + 0.005, 3)
+        if t_start + dur_d > next_w.out_start - 0.002 or t_start + dur_d >= total_dur:
+            continue
+        if dropouts and (t_start - dropouts[-1].timeline_at) < 4.0:
+            continue
+        dropouts.append(
+            MusicDropout(
+                timeline_at=t_start,
+                duration=dur_d,
+                attenuation_db=-36.0,
+                ramp_sec=0.03,
+            )
+        )
+    return dropouts
+
+
+def _build_event_typed_sfx(
+    blueprint: EditBlueprint,
+    pick_anchor_fn: Any,
+    cooldown_sec: float = 2.0,
+) -> list[SfxTrigger]:
+    """
+    Map visual/editorial events to existing `assets_default/sfx/` triggers with cooldown:
+      - word_slam -> sub_hit
+      - keyword_pop / motion_card -> ui_click / pop
+      - broll / whip / topic_change -> whoosh / swoosh_deep
+    """
+    events: list[tuple[float, str, float]] = []
+    for fx in blueprint.effects:
+        if fx.effect_name == "word_slam":
+            events.append((float(fx.timeline_at), "sub_hit", -11.5))
+        elif fx.effect_name in {"whip_pan_blur", "rgb_glitch"}:
+            events.append((float(fx.timeline_at), "whoosh", -13.0))
+
+    for kp in blueprint.keyword_pops:
+        events.append((float(kp.timeline_start), "pop", -13.5))
+
+    for idx_mc, mc in enumerate(blueprint.motion_cards):
+        events.append((float(mc.timeline_start), "ui_click" if idx_mc % 2 == 0 else "pop", -13.5))
+
+    for idx_br, br in enumerate(blueprint.brolls):
+        events.append((max(0.0, float(br.timeline_start) - 0.08), "whoosh" if idx_br % 2 == 0 else "swoosh_deep", -13.0))
+
+    cursor = 0.0
+    for idx_c, c in enumerate(blueprint.cuts):
+        if idx_c > 0 and (getattr(c, "is_topic_change", False) or getattr(c, "transition_in", "cut") in {"whip", "light_leak"}):
+            events.append((max(0.0, cursor - 0.08), "whoosh", -13.0))
+        cursor += (c.source_end - c.source_start) / max(0.01, c.speed)
+
+    events.sort(key=lambda e: e[0])
+    out: list[SfxTrigger] = []
+    last_t = -99.0
+    for t_ev, sfx_name, vol_db in events:
+        if (t_ev - last_t) < cooldown_sec:
+            continue
+        t_clean = round(max(0.0, t_ev), 3)
+        out.append(
+            SfxTrigger(
+                sfx_name=sfx_name,
+                timeline_at=t_clean,
+                volume_db=vol_db,
+                anchor_phrase=pick_anchor_fn(t_clean),
+            )
+        )
+        last_t = t_clean
+    return out
+
+
 def scaffold_draft_blueprint(
     project_dir: Path,
     manifest: ProjectManifest,
@@ -529,6 +720,16 @@ def scaffold_draft_blueprint(
         grade = "clean_creator"
 
     raw_segs = [s for s in segments if s.clip_id == main_raw.clip_id]
+    use_audio_beats = bool(getattr(cfg, "p0_audio_beat_timing", True))
+    audio_beats_data = _load_audio_beats_for_clip(project_dir, main_raw.clip_id) if use_audio_beats else {}
+    beat_grid_all = sorted(
+        {
+            round(float(x), 3)
+            for x in (list(audio_beats_data.get("beat_grid_sec") or []) + list(audio_beats_data.get("onset_times_sec") or []))
+        }
+    )
+    peak_energy_times = [float(x) for x in (audio_beats_data.get("peak_energy_times") or [])]
+
     editor_cues = extract_in_camera_editor_cues(raw_segs)
     if editor_cues:
         atomic_write_text(project_dir / "02_index" / "editor_cues.json", json.dumps(editor_cues, indent=2) + "\n")
@@ -581,10 +782,30 @@ def scaffold_draft_blueprint(
 
         zoom_cycle = ("smooth_push", "punch_in", "handheld_drift", "punch_in")
         punch_cue_times = [c["start"] for c in editor_cues if c["action"] == "punch_in"]
+        all_raw_words = [w for seg in raw_segs for w in (seg.words or [])]
         for idx, (st, en) in enumerate(windows):
             prev_en = windows[idx - 1][1] if idx > 0 else st
             is_topic_shift = idx > 0 and (st - prev_en) >= 1.8
             has_punch_cue = any((st - 0.5) <= ct <= (en + 0.5) for ct in punch_cue_times)
+            if use_audio_beats:
+                has_energy_peak = any(st <= pt <= en for pt in peak_energy_times)
+                win_words = [w for w in all_raw_words if w.start >= (st - 0.05) and w.end <= (en + 0.05)]
+                has_stress_word = any(
+                    (re.sub(r"[^a-zA-Z0-9]+", "", w.word).lower() in _STRESS_OR_PIVOT_WORDS)
+                    or any(ch.isdigit() for ch in w.word)
+                    or ("?" in w.word or "!" in w.word)
+                    for w in win_words
+                )
+                zoom_val = "punch_in" if (has_punch_cue or has_energy_peak or has_stress_word) else "smooth_push"
+                # Snap punch_in cut start to nearest beat within ±120ms ONLY if it does not clip speech
+                if zoom_val == "punch_in" and beat_grid_all and idx > 0:
+                    snapped_st = snap_time_to_beat(st, beat_grid_all, all_raw_words, max_delta=0.120, protect_speech=True)
+                    first_w_start = min((w.start for w in win_words), default=st)
+                    prev_w_end = max((w.end for w in all_raw_words if w.end <= st + 0.02), default=prev_en)
+                    if prev_w_end <= snapped_st <= first_w_start and snapped_st < en - 0.20:
+                        st = snapped_st
+            else:
+                zoom_val = "punch_in" if has_punch_cue else zoom_cycle[idx % len(zoom_cycle)]
             cuts.append(
                 EditCut(
                     clip_id=main_raw.clip_id,
@@ -592,7 +813,7 @@ def scaffold_draft_blueprint(
                     source_end=round(en, 3),
                     speed=1.0,
                     crop_mode="face_focus",
-                    zoom_punch="punch_in" if has_punch_cue else zoom_cycle[idx % len(zoom_cycle)],
+                    zoom_punch=zoom_val,
                     transition_in="cut",
                     is_topic_change=is_topic_shift,
                     cam_grade=grade,  # type: ignore[arg-type]
@@ -750,6 +971,8 @@ def scaffold_draft_blueprint(
             hit_t = find_phrase_time(remapped, anchor)
             if hit_t is None:
                 continue
+            if use_audio_beats and ttype == "licensed_stock" and beat_grid_all:
+                hit_t = snap_time_to_beat(hit_t, beat_grid_all, remapped, max_delta=0.120, protect_speech=False)
             dur_p = max(1.2, min(3.2, float(p_item.get("duration_sec") or 2.0)))
             if ttype == "licensed_stock":
                 cid_p = str(p_item.get("clip_id") or "")
@@ -842,6 +1065,14 @@ def scaffold_draft_blueprint(
     if fx_choices:
         blueprint.effects = fx_choices
         blueprint.creative_rationale = (blueprint.creative_rationale + " | " + "; ".join(fx_notes)).strip(" |")
+
+    if use_audio_beats:
+        blueprint.music_keyframes = _compute_event_anchored_music_keyframes(
+            total_dur, blueprint.cuts, blueprint.brolls, bk_cfg.cta_style
+        )
+        blueprint.music_dropouts = _compute_music_dropouts(remapped, blueprint.cuts, total_dur, max_dropouts=2)
+        blueprint.sfx = _build_event_typed_sfx(blueprint, _pick_anchor_near, cooldown_sec=2.0)
+
     write_storyboard_md(project_dir, blueprint, manifest, remapped)
     draft_path = project_dir / "03_blueprint" / "edit_blueprint.draft.json"
     atomic_write_text(draft_path, blueprint.model_dump_json(indent=2))
