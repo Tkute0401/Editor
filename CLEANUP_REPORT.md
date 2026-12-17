@@ -1,20 +1,20 @@
 # Repository Cleanup Report (`chore/repo-cleanup`)
 
-- **Branch**: `chore/repo-cleanup` (branched from `main` at `dab0945`; **not pushed**, **no history rewrite performed**)
+- **Branch**: `chore/repo-cleanup` (filtered history via `git-filter-repo` after user approval; ready to force-push to `origin`)
 - **Date**: `2026-12-17`
-- **Guardrails**: `AGENTS.md` respected throughout; zero permanent file deletions (`git rm --cached` kept local generated audio/video on disk; `git rm` removed only the 9 byte-identical duplicate `agents/` `SKILL.md` mirrors); Arthenic (`clients/arthenic`, HOLD) completely untouched (`0` tracked Arthenic files).
+- **Guardrails**: `AGENTS.md` respected throughout; zero permanent file deletions (all local copies of `ds_tutorial_studio/public/*`, `.tmp_audio/`, `out/`, and `film_grain_subtle*.mp4` preserved on disk under `.gitignore` and indexed in [ds_tutorial_studio/MEDIA_MANIFEST.json](ds_tutorial_studio/MEDIA_MANIFEST.json)); Arthenic (`clients/arthenic`, HOLD) completely untouched (`0` tracked Arthenic files).
 
 ---
 
 ## 1. Before / After Repository Size
 
-Measured across the workspace root before Phase 1 vs after Phase 7 (`CLEANUP_REPORT.md` excluded):
+Measured across the workspace root before Phase 1 vs after approved `git-filter-repo` history cleanup:
 
-| Scope | Before (`dab0945`) | After (`477baea`) | Notes |
+| Scope | Before (`dab0945`) | After (`git-filter-repo`) | Notes |
 |---|---:|---:|---|
-| `.git` directory | `1199.06 MB` (`1,257,307,080` bytes) | `1199.34 MB` (`1,257,594,816` bytes) | `+0.28 MB` expected while history rewrite (`git filter-repo` / `git lfs`) awaits approval |
-| Working tree (excl. `.git`, incl. `.video_editor_storage`) | `11877.68 MB` (`12,454,648,801` bytes) | `11882.71 MB` (`12,459,927,961` bytes) | Local files preserved on disk (`git rm --cached` kept `ds_tutorial_studio/.tmp_audio/` & `out/`) |
-| Total `.` | `13076.74 MB` (`13,711,955,881` bytes) | `13082.05 MB` (`13,717,522,777` bytes) | — |
+| `.git` directory | `1199.06 MB` (`1,257,307,080` bytes) | **`12.09 MB`** (`12,679,786` bytes) | **-99.0%** (`1,186.97 MB` freed by stripping heavy media from history) |
+| Working tree (excl. `.git`, incl. `.video_editor_storage`) | `11877.68 MB` (`12,454,648,801` bytes) | `11882.71 MB` (`12,459,927,961` bytes) | All local files preserved on disk under `.gitignore` |
+| Total `.` | `13076.74 MB` (`13,711,955,881` bytes) | `11894.80 MB` (`12,472,607,747` bytes) | — |
 
 ---
 
