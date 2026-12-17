@@ -255,6 +255,7 @@ def test_skill_parity_sync_helper(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setattr(Path, "home", lambda: fake_home)
+    monkeypatch.delenv("VIDEO_EDITOR_SKILLS_DIR", raising=False)
 
     repo = tmp_path / "repo"
     canonical = repo / "skills" / "video-editor" / "SKILL.md"

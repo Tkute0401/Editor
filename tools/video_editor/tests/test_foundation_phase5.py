@@ -151,6 +151,7 @@ def test_skill_drift_normalizes_crlf_lf_and_trailing_whitespace(tmp_path: Path, 
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setattr(Path, "home", lambda: fake_home)
+    monkeypatch.delenv("VIDEO_EDITOR_SKILLS_DIR", raising=False)
 
     repo = tmp_path / "repo"
     canon = repo / "skills" / "video-editor" / "SKILL.md"
