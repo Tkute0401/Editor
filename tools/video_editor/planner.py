@@ -288,6 +288,26 @@ def load_reference_targets(project_dir: Path, manifest: ProjectManifest) -> dict
     return benchmark_references(project_dir, manifest)
 
 
+def validate_no_source_overlap(cuts: list[EditCut], max_overlap_sec: float = 0.10) -> list[str]:
+    """Fail if consecutive cuts on the same clip replay > `max_overlap_sec` of source footage."""
+    errs: list[str] = []
+    for i in range(len(cuts) - 1):
+        prev = cuts[i]
+        nxt = cuts[i + 1]
+        if prev.clip_id != nxt.clip_id:
+            continue
+        # Ignore intentional cold-open jump where nxt jumps cleanly to a non-overlapping later region
+        if nxt.source_end <= prev.source_start:
+            continue
+        overlap = round(float(prev.source_end) - float(nxt.source_start), 4)
+        if overlap > max_overlap_sec:
+            errs.append(
+                f"SOURCE_OVERLAP: cut_{i:02d} ends at {prev.source_end:.3f}s and cut_{i+1:02d} starts at "
+                f"{nxt.source_start:.3f}s (overlap={overlap:.3f}s > {max_overlap_sec:.2f}s)."
+            )
+    return errs
+
+
 def validate_creative_gates(
     blueprint: EditBlueprint,
     manifest: ProjectManifest,
@@ -316,6 +336,7 @@ def validate_creative_gates(
 
     if bk.disclaimer_enabled and not (bk.disclaimer_text or "").strip():
         errors.append("DISCLAIMER_TEXT_EMPTY: brand.json sets disclaimer_enabled=true but disclaimer_text is empty.")
+    errors.extend(validate_no_source_overlap(blueprint.cuts, max_overlap_sec=0.10))
 
     # Compute cut timeline & transitions
     cursor = 0.0
@@ -558,7 +579,7 @@ def scaffold_draft_blueprint(
                 kept_clauses.insert(0, promoted)
                 cut_notes.append(f"Promoted curiosity cold-open hook: '{' '.join(w.word for w in promoted)}'")
 
-        # Convert tight clauses into windows, keeping adjacent close clauses merged only if gap <= min_pause_trim_sec
+        # Convert tight clauses into windows; never allow overlapping source windows (merge or clamp)
         windows: list[list[float]] = []
         max_src = main_raw.duration_sec or kept_clauses[-1][-1].end
         for cl in kept_clauses:
@@ -566,10 +587,19 @@ def scaffold_draft_blueprint(
             en = min(max_src, cl[-1].end + pad_sec)
             if en - st < 0.20:
                 continue
-            if windows and -0.05 <= (st - windows[-1][1]) <= 0.14:
+            if windows and en > windows[-1][0] and st <= (windows[-1][1] + 0.14):
                 windows[-1][1] = max(windows[-1][1], en)
             else:
                 windows.append([st, en])
+
+        # Guarantee zero unintended source overlap across consecutive windows
+        clean_windows: list[list[float]] = []
+        for st, en in windows:
+            if clean_windows and en > clean_windows[-1][0] and st < clean_windows[-1][1]:
+                st = clean_windows[-1][1]
+            if (en - st) >= 0.20:
+                clean_windows.append([round(st, 3), round(en, 3)])
+        windows = clean_windows
 
         # Anti-arm-reach post-speech tail cutoff: cap trailing silence after final word at 0.15s
         if windows and main_raw.duration_sec > windows[-1][1]:
