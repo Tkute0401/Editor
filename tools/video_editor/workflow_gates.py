@@ -78,12 +78,101 @@ def _max_effects_for_blueprint(blueprint: EditBlueprint) -> int:
     return max(8, int(round(total_dur / 60.0 * 2.0)))
 
 
+GRADE_ATMOSPHERE_EFFECTS = frozenset(
+    {
+        "moody_grade",
+        "golden_hour_slider",
+        "cinema_bars_grain",
+        "lut_cinema_grade",
+        "bw_beat",
+        "spotlight",
+    }
+)
+
+
+def is_grade_atmosphere_effect(effect_name: str) -> bool:
+    """Return True if `effect_name` belongs on the Grade/Atmosphere track rather than Point-Accent."""
+    return str(effect_name or "").strip().lower() in GRADE_ATMOSPHERE_EFFECTS
+
+
+def schedule_effects_by_track(
+    effects: list[Any],
+    blueprint: EditBlueprint,
+    actual_dur: float,
+    *,
+    use_tracks: bool = True,
+) -> tuple[list[tuple[float, float, Any]], list[tuple[float, float, Any]]]:
+    """
+    Schedule `blueprint.effects` into `(grade_windows, accent_windows)`.
+    When `use_tracks=True`:
+      - Grade/Atmosphere effects run on the Grade track and never swallow Point-Accents.
+      - Point-Accents collapse/skip if within 1.0s of another Point-Accent or a card/B-roll/keyword_pop
+        (excluding closing `dm_cta`).
+    When `use_tracks=False`:
+      - Legacy single-pass non-overlapping scheduling (`t0 = max(prev_end, ...)`).
+    """
+    sorted_fx = sorted(effects, key=lambda e: float(e.timeline_at))
+    if not use_tracks:
+        windows: list[tuple[float, float, Any]] = []
+        prev_end = 0.0
+        for ec in sorted_fx:
+            t0 = max(prev_end, min(float(ec.timeline_at), max(0.0, actual_dur - 0.15)))
+            t1 = min(actual_dur, t0 + max(0.15, float(ec.duration)))
+            if (t1 - t0) < 0.15:
+                continue
+            windows.append((round(t0, 4), round(t1, 4), ec))
+            prev_end = t1
+        return [], windows
+
+    grade_windows: list[tuple[float, float, Any]] = []
+    accent_windows: list[tuple[float, float, Any]] = []
+    prev_grade_end = 0.0
+    prev_accent_end = -10.0
+
+    # Existing card / B-roll / keyword_pop windows that forbid colliding Point-Accents within 1.0s
+    card_broll_spans: list[tuple[float, float]] = []
+    for br in getattr(blueprint, "brolls", []) or []:
+        card_broll_spans.append((float(br.timeline_start), float(br.timeline_start) + float(br.duration)))
+    for mc in getattr(blueprint, "motion_cards", []) or []:
+        card_broll_spans.append((float(mc.timeline_start), float(mc.timeline_start) + float(mc.duration)))
+    for kp in getattr(blueprint, "keyword_pops", []) or []:
+        card_broll_spans.append((float(kp.timeline_start), float(kp.timeline_start) + float(kp.duration)))
+
+    for ec in sorted_fx:
+        ename = str(getattr(ec, "effect_name", "") or "")
+        if is_grade_atmosphere_effect(ename):
+            t0 = max(prev_grade_end, min(float(ec.timeline_at), max(0.0, actual_dur - 0.15)))
+            t1 = min(actual_dur, t0 + max(0.15, float(ec.duration)))
+            if (t1 - t0) < 0.15:
+                continue
+            grade_windows.append((round(t0, 4), round(t1, 4), ec))
+            prev_grade_end = t1
+        else:
+            t0 = min(float(ec.timeline_at), max(0.0, actual_dur - 0.15))
+            t1 = min(actual_dur, t0 + max(0.15, float(ec.duration)))
+            if (t1 - t0) < 0.15:
+                continue
+            # Two point accents within 1.0s of each other are forbidden -> collapse to earlier one
+            if prev_accent_end > -5.0 and t0 < (prev_accent_end + 1.0):
+                continue
+            # Card/B-roll/keyword_pop + accent within 1.0s are forbidden (except closing dm_cta)
+            if ename != "dm_cta" and any(
+                t0 < (s1 + 1.0) and t1 > (s0 - 1.0) for s0, s1 in card_broll_spans
+            ):
+                continue
+            accent_windows.append((round(t0, 4), round(t1, 4), ec))
+            prev_accent_end = t1
+
+    return grade_windows, accent_windows
+
+
 def select_catalog_effects_for_blueprint(
     blueprint: EditBlueprint,
     remapped_words: list[Any],
     project_dir: Path,
     *,
     target_format: str | None = None,
+    cfg: EditorConfig | None = None,
 ) -> tuple[list[EffectChoice], list[str]]:
     """
     Deterministically pick catalog-approved effects across all entries in `catalog.json`
@@ -153,13 +242,36 @@ def select_catalog_effects_for_blueprint(
             d = 0.55 if tier == "A" else (2.0 if tier == "B" else 1.2)
         return max(0.25, min(4.0, float(d)))
 
+    eff_cfg = cfg or load_config()
+    use_tracks = bool(getattr(eff_cfg, "p0_effects_tracks", True))
+    peak_energy_times: list[float] = []
+    if use_tracks:
+        ab_path = project_dir / "02_index" / "audio_beats.json"
+        if ab_path.is_file():
+            try:
+                ab_data = json.loads(ab_path.read_text(encoding="utf-8"))
+                main_cid = blueprint.cuts[0].clip_id if blueprint.cuts else ""
+                if isinstance(ab_data, dict) and main_cid in ab_data:
+                    peak_energy_times = [float(x) for x in (ab_data[main_cid].get("peak_energy_times") or [])]
+            except Exception:
+                peak_energy_times = []
+
     choices: list[EffectChoice] = []
     used_names: set[str] = set()
     used_grade: str | None = None
-    occupied_spans: list[tuple[float, float]] = []
+    occupied_grade_spans: list[tuple[float, float]] = []
+    occupied_accent_spans: list[tuple[float, float]] = []
+    if use_tracks:
+        for br in getattr(blueprint, "brolls", []) or []:
+            occupied_accent_spans.append((float(br.timeline_start), float(br.timeline_start) + float(br.duration)))
+        for mc in getattr(blueprint, "motion_cards", []) or []:
+            occupied_accent_spans.append((float(mc.timeline_start), float(mc.timeline_start) + float(mc.duration)))
+        for kp in getattr(blueprint, "keyword_pops", []) or []:
+            occupied_accent_spans.append((float(kp.timeline_start), float(kp.timeline_start) + float(kp.duration)))
 
-    def _is_clear(t_at: float, dur: float, min_gap: float = 1.6) -> bool:
-        for s0, s1 in occupied_spans:
+    def _is_clear(t_at: float, dur: float, min_gap: float = 1.6, *, is_grade: bool = False) -> bool:
+        spans = occupied_grade_spans if (use_tracks and is_grade) else occupied_accent_spans
+        for s0, s1 in spans:
             if t_at < (s1 + min_gap) and (t_at + dur) > (s0 - min_gap):
                 return False
         return True
@@ -178,7 +290,9 @@ def select_catalog_effects_for_blueprint(
             return False
         eff_t = max(0.05, min(max(0.05, total_dur - 0.30), round(t_at, 2)))
         eff_d = round(max(0.25, min(dur, max(0.25, total_dur - eff_t))), 2)
-        if not _is_clear(eff_t, eff_d, min_gap=0.8 if total_dur < 10.0 else 1.8):
+        is_grade = is_grade_atmosphere_effect(ename)
+        gap_req = (0.2 if is_grade else 1.0) if use_tracks else (0.8 if total_dur < 10.0 else 1.8)
+        if ename != "dm_cta" and not _is_clear(eff_t, eff_d, min_gap=gap_req, is_grade=is_grade):
             return False
         choices.append(
             EffectChoice(
@@ -193,7 +307,10 @@ def select_catalog_effects_for_blueprint(
         used_names.add(ename)
         if ename in {"moody_grade", "golden_hour_slider"}:
             used_grade = ename
-        occupied_spans.append((eff_t, eff_t + eff_d))
+        if use_tracks and is_grade:
+            occupied_grade_spans.append((eff_t, eff_t + eff_d))
+        else:
+            occupied_accent_spans.append((eff_t, eff_t + eff_d))
         return True
 
     by_name = {str(s["name"]): s for s in eligible_specs}
@@ -233,8 +350,25 @@ def select_catalog_effects_for_blueprint(
             continue
         matched_words = [(raw_w, t_out) for raw_w, tok, t_out in word_records if tok in kws]
         if matched_words:
-            # Prefer mid-timeline placements that avoid very end if CTA is reserved
-            raw_w, t_out = matched_words[len(matched_words) // 2]
+            if use_tracks:
+                is_gr = is_grade_atmosphere_effect(ename)
+                d_est = _default_dur(spec)
+                clear_m = [
+                    (rw, to)
+                    for rw, to in matched_words
+                    if _is_clear(to, d_est, min_gap=(0.2 if is_gr else 1.0), is_grade=is_gr)
+                ]
+                pool_m = clear_m or matched_words
+                if peak_energy_times:
+                    raw_w, t_out = min(
+                        pool_m,
+                        key=lambda pair: min(abs(pair[1] - pt) for pt in peak_energy_times),
+                    )
+                else:
+                    raw_w, t_out = pool_m[len(pool_m) // 2]
+            else:
+                # Prefer mid-timeline placements that avoid very end if CTA is reserved
+                raw_w, t_out = matched_words[len(matched_words) // 2]
             tier_bonus = 1 if str(spec.get("tier", "A")).upper() == "B" else 0
             scored_matches.append((len(matched_words), tier_bonus, raw_w, t_out, spec))
     scored_matches.sort(key=lambda r: (r[0], r[1]), reverse=True)

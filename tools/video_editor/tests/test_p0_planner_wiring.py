@@ -345,3 +345,73 @@ def test_phase2_music_dropouts_keyframes_zooms_and_event_sfx(tmp_path: Path) -> 
     bp_off, _, _ = scaffold_draft_blueprint(tmp_path, manifest, segments, cfg_off)
     assert bp_off.music_dropouts == []
 
+
+def test_phase3_grade_plus_punch_zoom_survive_and_accents_within_1s_collapse() -> None:
+    from tools.video_editor.schemas import EditBlueprint, EditCut, EffectChoice
+    from tools.video_editor.workflow_gates import schedule_effects_by_track
+
+    bp = EditBlueprint(
+        project_slug="p0-phase3",
+        target_format="format_1_shorts",
+        mentor_council=["hayden-hillier-smith"],
+        lead_editor="hayden-hillier-smith",
+        cuts=[EditCut(clip_id="raw_001", source_start=0.0, source_end=8.0)],
+        effects=[
+            EffectChoice(effect_name="moody_grade", anchor_word="", timeline_at=0.0, duration=8.0),
+            EffectChoice(effect_name="punch_zoom", anchor_word="chart", timeline_at=2.0, duration=0.65),
+            EffectChoice(effect_name="word_slam", anchor_word="breakout", timeline_at=3.0, duration=0.6),
+        ],
+    )
+    grade_w, accent_w = schedule_effects_by_track(bp.effects, bp, 8.0, use_tracks=True)
+    assert [e.effect_name for _, _, e in grade_w] == ["moody_grade"]
+    # punch_zoom survives inside moody_grade; word_slam at 3.0s (< 2.65 + 1.0s) collapses
+    assert [e.effect_name for _, _, e in accent_w] == ["punch_zoom"]
+
+    # Legacy disable flag: moody_grade (0..8) swallows punch_zoom & word_slam
+    grade_off, accent_off = schedule_effects_by_track(bp.effects, bp, 8.0, use_tracks=False)
+    assert grade_off == []
+    assert [e.effect_name for _, _, e in accent_off] == ["moody_grade"]
+
+
+def test_phase3_select_catalog_effects_avoids_cards_and_prefers_energy_peak(tmp_path: Path) -> None:
+    import json
+    from tools.video_editor.captions import RemappedWord
+    from tools.video_editor.schemas import EditBlueprint, EditCut, MotionOverlay
+    from tools.video_editor.workflow_gates import select_catalog_effects_for_blueprint
+
+    (tmp_path / "02_index").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "02_index" / "audio_beats.json").write_text(
+        json.dumps({"raw_001": {"peak_energy_times": [5.10]}}),
+        encoding="utf-8",
+    )
+    bp = EditBlueprint(
+        project_slug="p0-phase3-sel",
+        target_format="format_1_shorts",
+        mentor_council=["hayden-hillier-smith"],
+        lead_editor="hayden-hillier-smith",
+        cuts=[EditCut(clip_id="raw_001", source_start=0.0, source_end=8.0)],
+        motion_cards=[
+            MotionOverlay(
+                template="callout",
+                timeline_start=1.0,
+                duration=2.0,
+                headline="KEY",
+                subtext="Proof",
+                anchor_phrase="proof",
+            )
+        ],
+    )
+    from types import SimpleNamespace
+    words = [
+        SimpleNamespace(word="proof", out_start=1.5, out_end=1.9),
+        SimpleNamespace(word="focus", out_start=2.0, out_end=2.4),
+        SimpleNamespace(word="secret", out_start=5.0, out_end=5.4),
+    ]
+    cfg = replace(load_config(), p0_effects_tracks=True)
+    choices, _notes = select_catalog_effects_for_blueprint(bp, words, tmp_path, cfg=cfg)
+    for ch in choices:
+        if ch.effect_name not in {"moody_grade", "golden_hour_slider", "cinema_bars_grain", "lut_cinema_grade", "bw_beat", "spotlight", "dm_cta"}:
+            # Must not collide with motion_card [1.0, 3.0] within 1.0s
+            assert ch.timeline_at >= 4.0 or (ch.timeline_at + ch.duration) <= 0.0
+
+

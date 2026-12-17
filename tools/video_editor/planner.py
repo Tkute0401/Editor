@@ -1060,7 +1060,7 @@ def scaffold_draft_blueprint(
     from .workflow_gates import select_catalog_effects_for_blueprint, write_storyboard_md
 
     fx_choices, fx_notes = select_catalog_effects_for_blueprint(
-        blueprint, remapped, project_dir, target_format=manifest.target_format
+        blueprint, remapped, project_dir, target_format=manifest.target_format, cfg=cfg
     )
     if fx_choices:
         blueprint.effects = fx_choices
