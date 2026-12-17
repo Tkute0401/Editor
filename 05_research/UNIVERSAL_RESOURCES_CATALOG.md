@@ -1,9 +1,9 @@
 # Universal Resources Catalog
 
 - **Generated**: `2026-12-08T20:53:42.820325+00:00`
-- **Intake Root**: `C:\Users\Kutet\Downloads\Projects\Digital Supremacy\.video_editor_storage\global_library\universal_resources\_incoming`
+- **Intake Root**: `.video_editor_storage\global_library\universal_resources\_incoming`
 - **Unique Indexed Files**: `730` (`2118.05 MB` unique; `137` SHA-256 duplicates deduped)
-- **Excluded Items (`excluded=true`)**: `16` (files preserved on disk; see [EXCLUDED_REPORT.md](file:///C:/Users/Kutet/Downloads/Projects/Digital Supremacy/05_research/EXCLUDED_REPORT.md))
+- **Excluded Items (`excluded=true`)**: `16` (files preserved on disk; see [EXCLUDED_REPORT.md](EXCLUDED_REPORT.md))
 - **Rejected Executables / Shortcuts**: `1` (NOT downloaded / NOT executed / NOT registered)
 - **NOT_USED_BY_PIPELINE (`.aep/.prproj/.psd/.ai/.mogrt`)**: `0`
 - **Skipped >1 GB Files**: `0`
@@ -34,15 +34,15 @@
 ## 6-Frame Contact Sheets
 | Sheet | Path |
 |---|---|
-| `01` | [sheet_01_overlay_Best_Paper_Transition_pa.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital Supremacy/05_research/universal_resources_sheets/sheet_01_overlay_Best_Paper_Transition_pa.jpg) |
-| `02` | [sheet_02_overlay_Dollars_Money_Falling_Fr.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital Supremacy/05_research/universal_resources_sheets/sheet_02_overlay_Dollars_Money_Falling_Fr.jpg) |
-| `03` | [sheet_03_overlay_money_-_58760_1440p_.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital Supremacy/05_research/universal_resources_sheets/sheet_03_overlay_money_-_58760_1440p_.jpg) |
-| `04` | [sheet_04_overlay_money_currency_falling_-.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital Supremacy/05_research/universal_resources_sheets/sheet_04_overlay_money_currency_falling_-.jpg) |
-| `05` | [sheet_05_overlay_790f17___ff0303___Dark_R.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital Supremacy/05_research/universal_resources_sheets/sheet_05_overlay_790f17___ff0303___Dark_R.jpg) |
-| `06` | [sheet_06_overlay_Abstract_White_Satin_Tex.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital Supremacy/05_research/universal_resources_sheets/sheet_06_overlay_Abstract_White_Satin_Tex.jpg) |
-| `07` | [sheet_07_catalog.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital Supremacy/05_research/universal_resources_sheets/sheet_07_catalog.jpg) |
-| `08` | [sheet_08_catalog.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital Supremacy/05_research/universal_resources_sheets/sheet_08_catalog.jpg) |
-| `09` | [sheet_09_catalog.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital Supremacy/05_research/universal_resources_sheets/sheet_09_catalog.jpg) |
-| `10` | [sheet_10_catalog.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital Supremacy/05_research/universal_resources_sheets/sheet_10_catalog.jpg) |
-| `11` | [sheet_11_catalog.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital Supremacy/05_research/universal_resources_sheets/sheet_11_catalog.jpg) |
-| `12` | [sheet_12_catalog.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital Supremacy/05_research/universal_resources_sheets/sheet_12_catalog.jpg) |
+| `01` | [sheet_01_overlay_Best_Paper_Transition_pa.jpg](05_research/universal_resources_sheets/sheet_01_overlay_Best_Paper_Transition_pa.jpg) |
+| `02` | [sheet_02_overlay_Dollars_Money_Falling_Fr.jpg](05_research/universal_resources_sheets/sheet_02_overlay_Dollars_Money_Falling_Fr.jpg) |
+| `03` | [sheet_03_overlay_money_-_58760_1440p_.jpg](05_research/universal_resources_sheets/sheet_03_overlay_money_-_58760_1440p_.jpg) |
+| `04` | [sheet_04_overlay_money_currency_falling_-.jpg](05_research/universal_resources_sheets/sheet_04_overlay_money_currency_falling_-.jpg) |
+| `05` | [sheet_05_overlay_790f17___ff0303___Dark_R.jpg](05_research/universal_resources_sheets/sheet_05_overlay_790f17___ff0303___Dark_R.jpg) |
+| `06` | [sheet_06_overlay_Abstract_White_Satin_Tex.jpg](05_research/universal_resources_sheets/sheet_06_overlay_Abstract_White_Satin_Tex.jpg) |
+| `07` | [sheet_07_catalog.jpg](05_research/universal_resources_sheets/sheet_07_catalog.jpg) |
+| `08` | [sheet_08_catalog.jpg](05_research/universal_resources_sheets/sheet_08_catalog.jpg) |
+| `09` | [sheet_09_catalog.jpg](05_research/universal_resources_sheets/sheet_09_catalog.jpg) |
+| `10` | [sheet_10_catalog.jpg](05_research/universal_resources_sheets/sheet_10_catalog.jpg) |
+| `11` | [sheet_11_catalog.jpg](05_research/universal_resources_sheets/sheet_11_catalog.jpg) |
+| `12` | [sheet_12_catalog.jpg](05_research/universal_resources_sheets/sheet_12_catalog.jpg) |

@@ -158,7 +158,7 @@ Generate `03_blueprint/edit_blueprint.json` **from `beat_sheet.md`**, validate w
    - **Transitions & Ghosting Gate:** Prohibit `dissolve`/`blur_through`/`crossfade` across same-angle takes (`SAME_ANGLE_CROSSFADE`, use `cut`/`punch_in`), render optical presets (`light_leak`, `flash_white`, `glow_burst`) as hard video cuts with peak-aligned optical overlays (`0` crossfade overlap), verify ALL transitions (`cut`, `xfade`, `broll_in/out`, optical overlays) via `check_transition_ghosting()`, and batch ALL 3 vision reviewers to `<=2` frames/request (`max_tokens=400/600`, JSON retry-once -> `NOT REVIEWED`; verdict outputs `SCRIPTED PASS` plus separate vision status `PASS`/`NOT REVIEWED`).
 
 ### Step 8: Render Draft Preview & Full Master (`render`)
-Render a fast preview (`--preview`) or full 1080p master:
+Render a fast preview (`--fast-preview`) or full 1080p master:
 
 - **Render & Procedural Graphics (`render`, `graphic`):**
 

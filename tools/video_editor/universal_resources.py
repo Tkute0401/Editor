@@ -523,11 +523,43 @@ def deduplicate_by_sha256(paths: list[Path], root: Path) -> tuple[list[dict[str,
     return unique, dups
 
 
+def _to_portable_path(path: Path, cfg: EditorConfig) -> str:
+    """Return a repo- or storage-relative POSIX path so catalogs never leak machine-specific user paths."""
+    resolved = path.resolve()
+    for base in (cfg.storage_root.resolve(), cfg.repo_root.resolve()):
+        try:
+            return resolved.relative_to(base).as_posix()
+        except ValueError:
+            continue
+    return resolved.name
+
+
+def _resolve_item_path(item: dict[str, Any], cfg: EditorConfig | None = None) -> Path:
+    """Resolve an indexed universal resource item to a local Path from portable or legacy fields."""
+    raw_abs = str(item.get("abs_path") or "").strip()
+    if raw_abs:
+        p = Path(raw_abs)
+        if p.is_file():
+            return p
+    if cfg is not None:
+        srel = str(item.get("storage_rel_path") or "").strip()
+        if srel:
+            p = cfg.storage_root / srel
+            if p.is_file():
+                return p
+        rel = str(item.get("rel_path") or "").strip()
+        if rel:
+            p = cfg.global_library_root / "universal_resources" / "_incoming" / rel
+            if p.is_file():
+                return p
+    return Path(str(item.get("rel_path") or raw_abs or ""))
+
+
 def _sample_clip_for_item(item: dict[str, Any], cfg: EditorConfig, work_tmp: Path) -> tuple[list[str], float]:
     """Compute representative CLIP tags & heuristic quality score for visual assets."""
     import cv2
 
-    p = Path(item["abs_path"])
+    p = _resolve_item_path(item, cfg)
     role = item.get("role", "")
     frame_img: Any = None
     if role == "image_graphic":
@@ -585,7 +617,7 @@ def generate_universal_contact_sheets(
         return []
 
     def _grab_frames(it: dict[str, Any], n: int = 1) -> list[tuple[Any, str]]:
-        p = Path(it["abs_path"])
+        p = _resolve_item_path(it)
         label = f"{it['name'][:26]} ({it.get('width', 0)}x{it.get('height', 0)})"
         out_frames: list[tuple[Any, str]] = []
         if it.get("media_type") == "image":
@@ -742,7 +774,7 @@ def build_effects_catalog_selection(items: list[dict[str, Any]]) -> dict[str, An
             "id": re.sub(r"[^a-z0-9_-]+", "_", Path(it["name"]).stem.lower()).strip("_") or it["sha256"][:10],
             "name": it["name"],
             "rel_path": it["rel_path"],
-            "abs_path": it["abs_path"],
+            "storage_rel_path": it.get("storage_rel_path") or f"global_library/universal_resources/_incoming/{it['rel_path']}".replace("\\", "/"),
             "kind": cat_kind,
             "source": "universal_resources",
             "license": "UNKNOWN",
@@ -831,7 +863,7 @@ def resolve_catalog_effect(
             str(ent.get("rel_path", "")).replace("\\", "/").lower(),
         }
         if target_l in cand_names or target_stem in cand_names:
-            p = Path(str(ent.get("abs_path") or ""))
+            p = _resolve_item_path(ent, cfg)
             if p.is_file():
                 aspect_rank = 0 if str(ent.get("aspect") or "") == pref_aspect else 1
                 matches.append((aspect_rank, p))
@@ -876,10 +908,12 @@ def _write_markdown_reports(
         ext_counts[ext] = ext_counts.get(ext, 0) + 1
         total_bytes += int(it.get("size_bytes") or 0)
 
+    portable_incoming = _to_portable_path(incoming_dir, cfg)
+    portable_items = [{k: v for k, v in it.items() if k != "abs_path"} for it in items]
     payload = {
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
         "source_url": url,
-        "incoming_dir": str(incoming_dir),
+        "incoming_dir": portable_incoming,
         "truncation": truncation,
         "unique_indexed_count": len(items),
         "total_size_bytes": total_bytes,
@@ -893,13 +927,13 @@ def _write_markdown_reports(
         "skipped_large": skipped_large,
         "archive_reports": archive_reports,
         "download_errors": download_errors,
-        "contact_sheets": [str(s) for s in sheets],
+        "contact_sheets": [_to_portable_path(s, cfg) for s in sheets],
         "effects_catalog_counts": {
             "transition_overlays": len(effects_catalog.get("transition_overlays", [])),
             "sfx": len(effects_catalog.get("sfx", [])),
             "music": len(effects_catalog.get("music", [])),
         },
-        "items": items,
+        "items": portable_items,
         "duplicates": duplicates,
     }
     atomic_write_text(cat_json, json.dumps(payload, indent=2))
@@ -909,9 +943,9 @@ def _write_markdown_reports(
         "# Universal Resources Catalog",
         "",
         f"- **Generated**: `{payload['generated_at']}`",
-        f"- **Intake Root**: `{incoming_dir}`",
+        f"- **Intake Root**: `{portable_incoming}`",
         f"- **Unique Indexed Files**: `{len(items)}` (`{payload['total_size_mb']} MB` unique; `{len(duplicates)}` SHA-256 duplicates deduped)",
-        f"- **Excluded Items (`excluded=true`)**: `{len(excluded_items)}` (files preserved on disk; see [EXCLUDED_REPORT.md](file:///{excl_md.as_posix()}))",
+        f"- **Excluded Items (`excluded=true`)**: `{len(excluded_items)}` (files preserved on disk; see [EXCLUDED_REPORT.md]({excl_md.name}))",
         f"- **Rejected Executables / Shortcuts**: `{len(rejected)}` (NOT downloaded / NOT executed / NOT registered)",
         f"- **NOT_USED_BY_PIPELINE (`.aep/.prproj/.psd/.ai/.mogrt`)**: `{len(not_used)}`",
         f"- **Skipped >1 GB Files**: `{len(skipped_large)}`",
@@ -943,7 +977,7 @@ def _write_markdown_reports(
 
     md_lines.extend(["", "## 6-Frame Contact Sheets", "| Sheet | Path |", "|---|---|"])
     for idx_s, sp in enumerate(sheets, start=1):
-        md_lines.append(f"| `{idx_s:02d}` | [{sp.name}](file:///{sp.as_posix()}) |")
+        md_lines.append(f"| `{idx_s:02d}` | [{sp.name}]({_to_portable_path(sp, cfg)}) |")
 
     atomic_write_text(cat_md, "\n".join(md_lines) + "\n")
 
@@ -971,7 +1005,7 @@ def _write_markdown_reports(
         f"- **Default Classification**: `license=UNKNOWN`, `cleared=false`, `risk=unverified_pack`, `safe_for_client_delivery=false`",
         f"- **Client Delivery Policy**: Blocked automatically under `--client-delivery` (which writes `04_output/ASSET_RISK.md` if any referenced asset lacks a verified commercial license).",
         f"- **Personal / Scratch Opt-In**: Only top registered clean items in `effects_catalog.json` (`source=universal_resources`) are reachable, and ONLY when `--allow-unknown-license` is passed without `--client-delivery`.",
-        f"- **Commercial / Ripped Pack Exclusions**: `{len(excluded_items)}` items isolated in [EXCLUDED_REPORT.md](file:///{excl_md.as_posix()}).",
+        f"- **Commercial / Ripped Pack Exclusions**: `{len(excluded_items)}` items isolated in [EXCLUDED_REPORT.md]({excl_md.name}).",
         f"- **Download Errors / Unfetched**: `{len(download_errors)}`",
         "",
         "## Bundled License / ReadMe Texts Found Inside Intake",
@@ -1154,6 +1188,7 @@ def intake_universal_resources(
         rec: dict[str, Any] = {
             "name": p.name,
             "rel_path": rel,
+            "storage_rel_path": f"global_library/universal_resources/_incoming/{rel}".replace("\\", "/"),
             "abs_path": str(p),
             "sha256": u["sha256"],
             "role": role,
