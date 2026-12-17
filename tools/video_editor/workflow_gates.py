@@ -443,15 +443,24 @@ def write_storyboard_md(
     remapped_words: list[Any],
     *,
     repo_root: Path | None = None,
+    conformance: dict[str, Any] | None = None,
 ) -> Path:
     """Write `03_blueprint/storyboard.md` table BEFORE build and enforce storyboard.approved gate."""
     fx_summary = ", ".join(f"{e.effect_name}@{e.timeline_at:.2f}s(anchor={e.anchor_word or '-'})" for e in blueprint.effects) or "none"
     max_fx = _max_effects_for_blueprint(blueprint)
+    cards_summary = ", ".join(f"`{m.headline}`" for m in blueprint.motion_cards) or "none"
+    if conformance is not None:
+        status_lbl = "PASS" if conformance.get("passed") else f"FAIL ({len(conformance.get('violations') or [])} violation(s))"
+        dropped_cnt = len(conformance.get("dropped") or [])
+        conf_line = f"> **Conformance**: {status_lbl} (auto-trimmed={dropped_cnt}) | **Cards**: {len(blueprint.motion_cards)} ({cards_summary})"
+    else:
+        conf_line = f"> **Cards**: {len(blueprint.motion_cards)} ({cards_summary})"
     lines = [
         f"# Storyboard — `{blueprint.project_slug}`",
         "",
         f"> Build stops until `03_blueprint/storyboard.approved` exists.",
-        f"> **Catalog Effects ({len(blueprint.effects)}/{max_fx} max)**: {fx_summary} | **Grade**: `{blueprint.unified_grade}` | **Cards**: `FREE MASTERCLASS`, `CLICK BELOW TO JOIN`",
+        f"> **Catalog Effects ({len(blueprint.effects)}/{max_fx} max)**: {fx_summary} | **Grade**: `{blueprint.unified_grade}`",
+        conf_line,
         "",
         "| # | time | spoken line | on screen | catalog effect | anchor word | cost class |",
         "|---:|---|---|---|---|---|---|",
@@ -527,6 +536,17 @@ def check_storyboard_gate(project_dir: Path, repo_root: Path | None = None) -> N
         raise ValueError(
             "STORYBOARD_GATE_BLOCKED: 03_blueprint/storyboard.approved not found. Review 03_blueprint/storyboard.md and create storyboard.approved to proceed."
         )
+    conf_p = project_dir / "03_blueprint" / "conformance.json"
+    if conf_p.is_file():
+        try:
+            conf = json.loads(conf_p.read_text(encoding="utf-8"))
+            if not conf.get("passed", True):
+                viols = "; ".join(conf.get("violations") or [])
+                raise ValueError(f"STORYBOARD_GATE_BLOCKED: Unresolved target conformance violations: {viols}")
+        except ValueError:
+            raise
+        except Exception:
+            pass
 
 
 def validate_platform_safe_zone(

@@ -770,7 +770,9 @@ def scaffold_draft_blueprint(
             "comparison_split_card": "split_label",
         }
         last_card_end = 0.0
-        last_tpl_at: dict[str, float] = {}
+        last_card_start = -999.0
+        ref_targets = load_reference_targets(project_dir, manifest)
+        global_card_cadence = float(ref_targets.get("card_cadence_sec", 40.0) or 40.0)
         cta_reserve_after = (total_dur - 2.8) if bk_cfg.cta_style != "none" else (total_dur - 0.1)
         for p_item in plans_list:
             ttype = str(p_item.get("treatment_type") or "")
@@ -804,8 +806,7 @@ def scaffold_draft_blueprint(
             elif ttype.startswith("generated_"):
                 gen_tpl = str(p_item.get("template") or "")
                 mc_tpl = _TPL_MAP.get(gen_tpl, "callout")
-                prev_tpl_t = last_tpl_at.get(mc_tpl, -999.0)
-                if (hit_t - prev_tpl_t) < 40.0:
+                if (hit_t - last_card_start) < global_card_cadence:
                     continue
                 if hit_t < last_card_end + 0.35:
                     continue
@@ -827,7 +828,7 @@ def scaffold_draft_blueprint(
                     )
                 )
                 last_card_end = hit_t + dur_p
-                last_tpl_at[mc_tpl] = hit_t
+                last_card_start = hit_t
 
         # Podcast dual-cam layout when 2+ raw camera items exist in manifest
         if manifest.target_format == "format_3_podcast" and len(raw_items) >= 2 and total_dur >= 6.0 and not hydrated_brolls:
@@ -872,23 +873,136 @@ def scaffold_draft_blueprint(
     if fx_choices:
         blueprint.effects = fx_choices
         blueprint.creative_rationale = (blueprint.creative_rationale + " | " + "; ".join(fx_notes)).strip(" |")
-    write_storyboard_md(project_dir, blueprint, manifest, remapped)
+    conformance = enforce_target_conformance(blueprint, project_dir, manifest, ref_targets, auto_trim=True)
+    write_storyboard_md(project_dir, blueprint, manifest, remapped, conformance=conformance)
     draft_path = project_dir / "03_blueprint" / "edit_blueprint.draft.json"
     atomic_write_text(draft_path, blueprint.model_dump_json(indent=2))
-    ref_targets = benchmark_references(project_dir, manifest)
     scaffold_beat_sheet(project_dir, manifest, segments, ref_targets)
     return blueprint, draft_path, words_txt_path
 
 
+def enforce_target_conformance(
+    blueprint: EditBlueprint,
+    project_dir: Path,
+    manifest: ProjectManifest,
+    targets: dict[str, Any] | None = None,
+    *,
+    auto_trim: bool = True,
+) -> dict[str, Any]:
+    """
+    Compare `blueprint` against `targets.json` (card_cadence_sec global, broll_pct, transition_mix,
+    avg_shot_len_sec, min_speaker_ratio, effect count, and effect/card collisions).
+    When `auto_trim=True`, drops lowest-scoring/colliding cards and effects to fit targets and logs drops.
+    """
+    _grade_fx = frozenset({"moody_grade", "golden_hour_slider", "cinema_bars_grain", "lut_cinema_grade", "bw_beat", "spotlight"})
+    t = targets or load_reference_targets(project_dir, manifest)
+    total_dur = max(0.1, sum((c.source_end - c.source_start) / max(0.01, c.speed) for c in blueprint.cuts))
+    cadence = float(t.get("card_cadence_sec", 40.0) or 40.0)
+    min_speaker_ratio = float(t.get("min_speaker_ratio", 0.40) or 0.40)
+    broll_target = float(t.get("broll_pct_target", 0.45) or 0.45)
+    max_fx = int(t.get("max_effects") or (8 if blueprint.target_format == "format_1_shorts" else max(8, int(round(total_dur / 60.0 * 2.0)))))
+
+    dropped_log: list[str] = []
+    violations: list[str] = []
+    warnings: list[str] = []
+
+    # 1. Global card cadence enforcement (one card per cadence globally, not per template)
+    cards_sorted = sorted(list(blueprint.motion_cards), key=lambda m: float(m.timeline_start))
+    kept_cards: list[MotionOverlay] = []
+    last_c_t = -999.0
+    max_cards = max(1, int(total_dur // max(1.0, cadence)) + 1) if total_dur >= 5.0 else 0
+    for mc in cards_sorted:
+        if (mc.timeline_start - last_c_t) < cadence or len(kept_cards) >= max_cards:
+            if auto_trim:
+                dropped_log.append(f"Dropped card '{mc.headline}'@{mc.timeline_start:.2f}s (cadence {cadence:.1f}s / max {max_cards})")
+                continue
+            violations.append(f"CARD_CADENCE_VIOLATION: '{mc.headline}'@{mc.timeline_start:.2f}s violates global cadence {cadence:.1f}s")
+        kept_cards.append(mc)
+        last_c_t = float(mc.timeline_start)
+    if auto_trim and len(kept_cards) != len(blueprint.motion_cards):
+        blueprint.motion_cards = kept_cards
+
+    # 2. Effect count & card/B-roll/accent collision enforcement
+    card_broll_spans = [(b.timeline_start, b.timeline_start + b.duration) for b in blueprint.brolls] + [
+        (m.timeline_start, m.timeline_start + m.duration) for m in blueprint.motion_cards
+    ]
+    fx_sorted = sorted(list(blueprint.effects), key=lambda e: float(e.timeline_at))
+    kept_fx: list[Any] = []
+    last_accent_end = -10.0
+    for ec in fx_sorted:
+        is_grade = str(ec.effect_name or "").strip().lower() in _grade_fx
+        collides_card = (not is_grade) and (ec.effect_name != "dm_cta") and any(
+            ec.timeline_at < (s1 + 1.0) and (ec.timeline_at + ec.duration) > (s0 - 1.0)
+            for s0, s1 in card_broll_spans
+        )
+        collides_accent = (not is_grade) and (last_accent_end > -5.0) and (ec.timeline_at < last_accent_end + 1.0)
+        over_cap = len(kept_fx) >= max_fx
+        if collides_card or collides_accent or over_cap:
+            reason = "collides_card_or_broll" if collides_card else ("collides_accent" if collides_accent else f"over_max_{max_fx}")
+            if auto_trim:
+                dropped_log.append(f"Dropped effect '{ec.effect_name}'@{ec.timeline_at:.2f}s ({reason})")
+                continue
+            violations.append(f"EFFECT_CONFORMANCE_VIOLATION: '{ec.effect_name}'@{ec.timeline_at:.2f}s ({reason})")
+        kept_fx.append(ec)
+        if not is_grade:
+            last_accent_end = float(ec.timeline_at) + float(ec.duration)
+    if auto_trim and len(kept_fx) != len(blueprint.effects):
+        blueprint.effects = kept_fx
+
+    # 3. Speaker ratio, B-roll %, avg shot length, transition mix telemetry
+    fullscreen_broll_sec = sum(
+        float(b.duration) for b in blueprint.brolls if b.placement in {"fullscreen", "framed_landscape"}
+    )
+    total_broll_sec = sum(float(b.duration) for b in blueprint.brolls)
+    speaker_ratio = round(max(0.0, 1.0 - (fullscreen_broll_sec / total_dur)), 3)
+    broll_pct = round(total_broll_sec / total_dur, 3)
+    avg_shot = round(total_dur / max(1, len(blueprint.cuts)), 2)
+    if speaker_ratio < min_speaker_ratio:
+        violations.append(f"MIN_SPEAKER_RATIO: {speaker_ratio:.2f} < {min_speaker_ratio:.2f}")
+    if broll_pct < (broll_target * 0.5):
+        warnings.append(f"BROLL_PCT_BELOW_TARGET: actual={broll_pct:.2f} vs target={broll_target:.2f}")
+
+    res = {
+        "passed": len(violations) == 0,
+        "violations": violations,
+        "warnings": warnings,
+        "dropped": dropped_log,
+        "metrics": {
+            "total_dur_sec": round(total_dur, 2),
+            "card_count": len(blueprint.motion_cards),
+            "card_cadence_sec": cadence,
+            "effect_count": len(blueprint.effects),
+            "max_effects": max_fx,
+            "broll_pct": broll_pct,
+            "broll_pct_target": broll_target,
+            "speaker_ratio": speaker_ratio,
+            "min_speaker_ratio": min_speaker_ratio,
+            "avg_shot_len_sec": avg_shot,
+        },
+    }
+    conf_path = project_dir / "03_blueprint" / "conformance.json"
+    atomic_write_text(conf_path, json.dumps(res, indent=2))
+    return res
+
+
 def benchmark_references(project_dir: Path, manifest: ProjectManifest) -> dict[str, Any]:
-    """Extract numeric pacing targets from `00_reference` / `reference` clips or return format defaults."""
+    """Extract numeric pacing targets from `03_blueprint/targets.json` or `00_reference` / `reference` clips."""
+    targets_p = project_dir / "03_blueprint" / "targets.json"
+    if targets_p.is_file():
+        try:
+            loaded = json.loads(targets_p.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and "card_cadence_sec" in loaded:
+                return loaded
+        except Exception:
+            pass
     is_shorts = manifest.target_format == "format_1_shorts"
     defaults: dict[str, Any] = {
         "source": "format_default",
-        "avg_shot_len_sec": 3.5 if is_shorts else 7.0,
-        "max_visual_hold_sec": 5.0 if is_shorts else 10.0,
-        "card_cadence_sec": 10.0,
-        "min_speaker_ratio": 0.30,
+        "avg_shot_len_sec": 3.2 if is_shorts else 7.0,
+        "max_visual_hold_sec": 4.0 if is_shorts else 10.0,
+        "card_cadence_sec": 40.0,
+        "broll_pct_target": 0.45,
+        "min_speaker_ratio": 0.40,
         "default_transition": "cut",
     }
     ref_items = [it for it in manifest.items if it.category == "reference" and it.duration_sec > 0.5]

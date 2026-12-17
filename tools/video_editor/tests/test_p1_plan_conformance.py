@@ -64,3 +64,38 @@ def test_phase1_fixture_overlap_and_duplicate_words_fixed(tmp_path: Path) -> Non
     assert validate_no_source_overlap(new_bp.cuts, max_overlap_sec=0.0) == []
     new_dups = audit_duplicated_adjacent_words(new_bp, segs)
     assert new_dups["passed"], f"Unexpected adjacent duplicates: {new_dups['duplicates']}"
+
+
+def test_phase2_targets_binding_and_storyboard_gate(tmp_path: Path) -> None:
+    import pytest
+    from tools.video_editor.planner import enforce_target_conformance
+    from tools.video_editor.workflow_gates import check_storyboard_gate
+
+    old_bp = EditBlueprint.model_validate_json((FIXTURE_DIR / "edit_blueprint.json").read_text(encoding="utf-8"))
+    manifest, segs = _load_fixture_project(tmp_path)
+    cfg = load_config()
+
+    # Old 7-card fixture violates global 40.0s card_cadence_sec
+    old_conf = enforce_target_conformance(old_bp.model_copy(deep=True), tmp_path, manifest, auto_trim=False)
+    assert not old_conf["passed"]
+    assert any("CARD_CADENCE_VIOLATION" in v for v in old_conf["violations"])
+
+    # New planner enforces global card_cadence_sec (40.0s -> at most 2 cards in ~50s)
+    new_bp, _dp, _wp = scaffold_draft_blueprint(tmp_path, manifest, segs, cfg)
+    assert len(new_bp.motion_cards) <= 2
+    for a, b in zip(new_bp.motion_cards, new_bp.motion_cards[1:]):
+        assert (b.timeline_start - a.timeline_start) >= 40.0
+
+    sb_txt = (tmp_path / "03_blueprint" / "storyboard.md").read_text(encoding="utf-8")
+    assert "**Conformance**: PASS" in sb_txt
+
+    # Storyboard gate blocks if conformance.json has unresolved violations even when storyboard.approved exists
+    (tmp_path / "03_blueprint" / "storyboard.approved").write_text("ok", encoding="utf-8")
+    check_storyboard_gate(tmp_path)
+    (tmp_path / "03_blueprint" / "conformance.json").write_text(
+        json.dumps({"passed": False, "violations": ["CARD_CADENCE_VIOLATION: test"]}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="STORYBOARD_GATE_BLOCKED"):
+        check_storyboard_gate(tmp_path)
+
