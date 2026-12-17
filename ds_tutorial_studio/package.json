@@ -1,0 +1,29 @@
+{
+  "name": "ds-performance-os-tutorial-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Automated Playwright screen capture + Remotion video tutorial studio for Digital Supremacy Performance OS",
+  "scripts": {
+    "record": "node scripts/record_tutorials.mjs && node scripts/sync_footage_to_audio.mjs",
+    "sync": "node scripts/sync_footage_to_audio.mjs",
+    "audio": "node -e \"const fs=require('fs'),p=require('path'),{execFileSync}=require('child_process');const sr=process.env.VIDEO_EDITOR_STORAGE_ROOT||p.resolve('..','.video_editor_storage');const py=[p.join(sr,'.venv','Scripts','python.exe'),p.join(sr,'.venv','bin','python'),'python3','python'].find((c)=>!c.includes(p.sep)||fs.existsSync(c));execFileSync(py,['scripts/generate_voxcpm_audio.py'],{stdio:'inherit'});\"",
+    "studio": "npx remotion studio src/index.ts",
+    "render:employee": "node scripts/render_all_clean.mjs --track EMPLOYEE",
+    "render:manager": "node scripts/render_all_clean.mjs --track MANAGER",
+    "render:admin": "node scripts/render_all_clean.mjs --track ADMIN",
+    "render:complete": "node scripts/render_all_clean.mjs --track ALL",
+    "render:all": "node scripts/render_all_clean.mjs"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.242",
+    "playwright-core": "^1.50.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.242"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "18.3.12",
+    "typescript": "5.7.2"
+  }
+}

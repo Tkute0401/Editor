@@ -1,0 +1,92 @@
+[
+  {
+    "id": "01a_login",
+    "file": "footage_beats/01a_login.mp4",
+    "durationSec": 10.07,
+    "durationInFrames": 302
+  },
+  {
+    "id": "01b_themes_settings",
+    "file": "footage_beats/01b_themes_settings.mp4",
+    "durationSec": 22.7,
+    "durationInFrames": 681
+  },
+  {
+    "id": "02a_attendance_rules",
+    "file": "footage_beats/02a_attendance_rules.mp4",
+    "durationSec": 32.53,
+    "durationInFrames": 976
+  },
+  {
+    "id": "02b_geofence_modal",
+    "file": "footage_beats/02b_geofence_modal.mp4",
+    "durationSec": 15.67,
+    "durationInFrames": 470
+  },
+  {
+    "id": "02c_checkout_mismatch",
+    "file": "footage_beats/02c_checkout_mismatch.mp4",
+    "durationSec": 26.47,
+    "durationInFrames": 794
+  },
+  {
+    "id": "02d_my_history",
+    "file": "footage_beats/02d_my_history.mp4",
+    "durationSec": 9.07,
+    "durationInFrames": 272
+  },
+  {
+    "id": "03a_create_sync",
+    "file": "footage_beats/03a_create_sync.mp4",
+    "durationSec": 28.43,
+    "durationInFrames": 853
+  },
+  {
+    "id": "03b_start_asset_blocker",
+    "file": "footage_beats/03b_start_asset_blocker.mp4",
+    "durationSec": 20.73,
+    "durationInFrames": 622
+  },
+  {
+    "id": "03c_submit_review",
+    "file": "footage_beats/03c_submit_review.mp4",
+    "durationSec": 18,
+    "durationInFrames": 540
+  },
+  {
+    "id": "04a_client_pipeline",
+    "file": "footage_beats/04a_client_pipeline.mp4",
+    "durationSec": 22.53,
+    "durationInFrames": 676
+  },
+  {
+    "id": "04b_leave_math",
+    "file": "footage_beats/04b_leave_math.mp4",
+    "durationSec": 26.83,
+    "durationInFrames": 805
+  },
+  {
+    "id": "05_manager_review_assign",
+    "file": "footage_synced/05_manager_review_assign.mp4",
+    "durationSec": 23.6,
+    "durationInFrames": 708
+  },
+  {
+    "id": "06_admin_settings_gps",
+    "file": "footage_synced/06_admin_settings_gps.mp4",
+    "durationSec": 27.23,
+    "durationInFrames": 817
+  },
+  {
+    "id": "07_admin_attendance_clients",
+    "file": "footage_synced/07_admin_attendance_clients.mp4",
+    "durationSec": 25.53,
+    "durationInFrames": 766
+  },
+  {
+    "id": "08_admin_leaves_report",
+    "file": "footage_synced/08_admin_leaves_report.mp4",
+    "durationSec": 20.4,
+    "durationInFrames": 612
+  }
+]
