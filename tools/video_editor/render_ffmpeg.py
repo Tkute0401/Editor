@@ -610,10 +610,10 @@ def normalize_selected_subclips(
         )
         zoom_f = ""
         if cut.zoom_punch == "punch_in":
-            # Cubic ease-out 114% punch-in (avoids robotic linear keyframe ramps)
+            # Cubic ease-out 116% punch-in (>= 1.15x visible punch, avoids robotic linear keyframe ramps)
             zoom_f = (
-                f",scale=w='max({blueprint.width},trunc({blueprint.width}*(1+0.14*(1-pow(1-min(1,t/0.22),3)))/2)*2)'"
-                f":h='max({blueprint.height},trunc({blueprint.height}*(1+0.14*(1-pow(1-min(1,t/0.22),3)))/2)*2)':eval=frame"
+                f",scale=w='max({blueprint.width},trunc({blueprint.width}*(1+0.16*(1-pow(1-min(1,t/0.22),3)))/2)*2)'"
+                f":h='max({blueprint.height},trunc({blueprint.height}*(1+0.16*(1-pow(1-min(1,t/0.22),3)))/2)*2)':eval=frame"
                 f",crop={blueprint.width}:{blueprint.height}"
             )
         elif cut.zoom_punch == "smooth_push":

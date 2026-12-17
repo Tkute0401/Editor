@@ -513,6 +513,13 @@ def write_storyboard_md(
         "| # | time | spoken line | on screen | catalog effect | anchor word | cost class |",
         "|---:|---|---|---|---|---|---|",
     ]
+    nf_slots: list[dict[str, Any]] = []
+    nf_path = project_dir / "03_blueprint" / "needs_footage.json"
+    if nf_path.is_file():
+        try:
+            nf_slots = json.loads(nf_path.read_text(encoding="utf-8"))
+        except Exception:
+            nf_slots = []
     idx_map = manifest.by_id()
     cursor = 0.0
     for idx, cut in enumerate(blueprint.cuts, start=1):
@@ -531,12 +538,17 @@ def write_storyboard_md(
         active_pops = [
             k for k in getattr(blueprint, "keyword_pops", []) if k.timeline_start < t_hi and (k.timeline_start + k.duration) > t_lo
         ]
+        active_nf = [
+            nf for nf in nf_slots if float(nf.get("start", 0.0)) < t_hi and float(nf.get("end", 0.0)) > t_lo
+        ]
         active_fx = [
             e for e in blueprint.effects if t_lo - 0.15 <= e.timeline_at <= t_hi + 0.15
         ]
         on_screen_parts = [f"Speaker ({raw_name})"]
         if active_brolls:
             on_screen_parts.append(f"B-roll {active_brolls[0].placement} ({active_brolls[0].clip_id})")
+        if active_nf:
+            on_screen_parts.append(f"NEEDS FOOTAGE: {active_nf[0].get('slot_type')} [{active_nf[0].get('anchor_phrase')}]")
         if active_cards:
             on_screen_parts.append(f"Card [{active_cards[0].headline}]")
         if active_pops:

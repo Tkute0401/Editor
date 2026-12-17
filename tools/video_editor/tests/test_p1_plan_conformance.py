@@ -156,3 +156,26 @@ def test_phase4_reasoned_effects_no_stopword_anchors_or_hardcoded_toggles(tmp_pa
     with pytest.raises(ValueError, match="apple_toggles requires content-derived"):
         render_catalog_effect("apple_toggles", tmp_path / "in.mp4", tmp_path / "out.mp4", cfg, params={})
 
+
+def test_phase5_needs_footage_slots_and_varied_transitions(tmp_path: Path) -> None:
+    manifest, segs = _load_fixture_project(tmp_path)
+    cfg = load_config()
+    new_bp, _dp, _wp = scaffold_draft_blueprint(tmp_path, manifest, segs, cfg)
+
+    nf_path = tmp_path / "03_blueprint" / "needs_footage.json"
+    assert nf_path.is_file()
+    nf_slots = json.loads(nf_path.read_text(encoding="utf-8"))
+    assert len(nf_slots) >= 1
+    assert any(
+        "properties" in str(s.get("anchor_phrase", "")).lower() or "setup" in str(s.get("anchor_phrase", "")).lower()
+        for s in nf_slots
+    )
+    sb_txt = (tmp_path / "03_blueprint" / "storyboard.md").read_text(encoding="utf-8")
+    assert "NEEDS FOOTAGE:" in sb_txt
+
+    # Transitions: varied at topic shifts, not all 'cut', and not on every cut
+    trans_types = [c.transition_in for c in new_bp.cuts]
+    assert "cut" in trans_types
+    assert any(t != "cut" for t in trans_types)
+    assert trans_types.count("cut") >= len(trans_types) // 2
+

@@ -613,10 +613,29 @@ def scaffold_draft_blueprint(
 
         zoom_cycle = ("smooth_push", "punch_in", "handheld_drift", "punch_in")
         punch_cue_times = [c["start"] for c in editor_cues if c["action"] == "punch_in"]
+        all_raw_words = [w for seg in raw_segs for w in (seg.words or [])]
+        _stress_words = frozenset(
+            {
+                "fascinated", "problems", "problem", "wonder", "capable", "grow", "growth",
+                "properties", "property", "setup", "solutions", "solution", "opportunities",
+                "never", "secret", "mistake", "stop", "but", "suddenly", "however", "free",
+            }
+        )
+        _supported_non_cut_trans = ("whip", "flash_white", "light_leak")
+        last_non_cut_t = -99.0
+        cur_tl_t = 0.0
         for idx, (st, en) in enumerate(windows):
             prev_en = windows[idx - 1][1] if idx > 0 else st
-            is_topic_shift = idx > 0 and (st - prev_en) >= 1.8
+            win_words = [w for w in all_raw_words if w.start >= (st - 0.05) and w.end <= (en + 0.05)]
+            win_toks = {_clean_tok(w.word) for w in win_words}
+            has_stress = bool(win_toks & _stress_words) or any(any(ch.isdigit() for ch in w.word) or "?" in w.word or "!" in w.word for w in win_words)
+            is_topic_shift = idx > 0 and ((st - prev_en) >= 1.2 or bool(win_toks & {"but", "suddenly", "however", "see"}))
             has_punch_cue = any((st - 0.5) <= ct <= (en + 0.5) for ct in punch_cue_times)
+            zoom_val = "punch_in" if (has_punch_cue or has_stress) else "smooth_push"
+            trans_val = "cut"
+            if is_topic_shift and (cur_tl_t - last_non_cut_t) >= 5.0:
+                trans_val = _supported_non_cut_trans[idx % len(_supported_non_cut_trans)]
+                last_non_cut_t = cur_tl_t
             cuts.append(
                 EditCut(
                     clip_id=main_raw.clip_id,
@@ -624,12 +643,13 @@ def scaffold_draft_blueprint(
                     source_end=round(en, 3),
                     speed=1.0,
                     crop_mode="face_focus",
-                    zoom_punch="punch_in" if has_punch_cue else zoom_cycle[idx % len(zoom_cycle)],
-                    transition_in="cut",
+                    zoom_punch=zoom_val,
+                    transition_in=trans_val,  # type: ignore[arg-type]
                     is_topic_change=is_topic_shift,
                     cam_grade=grade,  # type: ignore[arg-type]
                 )
             )
+            cur_tl_t += (en - st)
     else:
         cuts.append(
             EditCut(
@@ -1797,6 +1817,32 @@ def build_beat_treatment_plan(
                 }
                 break
 
+        # Concrete object/topic with no literal stock/library match -> explicit needs_footage slot (never invent a card)
+        _concrete_terms = (
+            "square foot", "properties", "property", "setup", "laptop", "desk",
+            "screen", "dashboard", "office", "building", "apartment", "house", "product",
+        )
+        low_text = text.lower()
+        matched_concrete = next((ct for ct in _concrete_terms if re.search(r"\b" + re.escape(ct) + r"\b", low_text)), None)
+        if chosen is None and matched_concrete:
+            anchor_cf = _pick_spoken_anchor_word(text, [matched_concrete]) or matched_concrete
+            chosen = {
+                "beat_id": sb["beat_id"],
+                "sub_beat_id": sb["sub_beat_id"],
+                "start": sb["start"],
+                "end": sb["end"],
+                "duration_sec": dur,
+                "tier": 1,
+                "treatment_type": "needs_footage",
+                "usage_mode": "screen_recording_or_client_library",
+                "clip_id": None,
+                "template": None,
+                "needs_footage": True,
+                "anchor_phrase": anchor_cf,
+                "beat_text": text,
+                "reason": f"Concrete subject ('{matched_concrete}') named in speech with no literal stock/library match — needs footage (screen-recording / client-library).",
+            }
+
         # Short beats/punchlines OR speaker cadence alternation -> speaker variation (punch_in / alternate_crop)
         if chosen is None and (is_punchline or (need_speaker_now and idx % 2 == 1)):
             punch_modes = [v for v in ("punch_in", "alternate_crop") if v != last_mode] or ["punch_in"]
@@ -1936,6 +1982,19 @@ def build_beat_treatment_plan(
         lines.append(f"- **Reason:** {p['reason']}")
         lines.append("")
 
+    needs_footage_slots = [
+        {
+            "beat_id": p["beat_id"],
+            "start": p["start"],
+            "end": p["end"],
+            "anchor_phrase": p.get("anchor_phrase"),
+            "slot_type": p.get("usage_mode"),
+            "reason": p.get("reason"),
+        }
+        for p in plans
+        if p.get("treatment_type") == "needs_footage"
+    ]
+    atomic_write_text(project_dir / "03_blueprint" / "needs_footage.json", json.dumps(needs_footage_slots, indent=2))
     summary = {
         "raw_beats_count": len(raw_beats),
         "beats_count": len(plans),
