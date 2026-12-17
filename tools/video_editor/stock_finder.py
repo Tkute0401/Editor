@@ -1604,13 +1604,44 @@ def fetch_stock_broll(
                 except Exception as exc:
                     notes.append(f"Picsum query '{query}' skipped: {redact_secrets(str(exc), cfg)}")
 
-        # Sort candidates: portrait first, then framed_landscape, then higher resolution
-        candidates.sort(
-            key=lambda c: (
-                0 if int(c.get("height") or 0) > int(c.get("width") or 0) else 1,
-                -int(c.get("height") or 0),
+        # Sort candidates: metadata relevance first (when enabled), then portrait, then higher resolution
+        if getattr(cfg, "p0_broll_relevance", True) and candidates:
+            from .hybrid_search import hybrid_rank_candidates
+
+            docs = [
+                {
+                    "id": str(ci),
+                    "text": " ".join(
+                        [
+                            str(c.get("title") or ""),
+                            " ".join(str(t) for t in (c.get("tags") or [])),
+                            str(c.get("description") or ""),
+                            str(c.get("source") or ""),
+                        ]
+                    ).strip(),
+                }
+                for ci, c in enumerate(candidates)
+            ]
+            ranked = hybrid_rank_candidates(query, docs)
+            rel_by_idx = {int(r["id"]): float(r.get("rrf_score", 0.0)) for r in ranked}
+            candidates = [
+                cand
+                for _ci, cand in sorted(
+                    enumerate(candidates),
+                    key=lambda pair: (
+                        -round(rel_by_idx.get(pair[0], 0.0), 5),
+                        0 if int(pair[1].get("height") or 0) > int(pair[1].get("width") or 0) else 1,
+                        -int(pair[1].get("height") or 0),
+                    ),
+                )
+            ]
+        else:
+            candidates.sort(
+                key=lambda c: (
+                    0 if int(c.get("height") or 0) > int(c.get("width") or 0) else 1,
+                    -int(c.get("height") or 0),
+                )
             )
-        )
         downloaded = 0
         existing_names = {it.orig_filename for it in manifest.items}
         for cand in candidates:

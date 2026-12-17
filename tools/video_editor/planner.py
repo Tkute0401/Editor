@@ -1164,6 +1164,7 @@ def score_broll_candidates(
     items: list[Any],
     *,
     min_score: float = 0.25,
+    shortlist_scores: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Score candidate B-rolls against a spoken beat via Hybrid BM25 + Semantic RRF, resolution, and motion."""
     from .hybrid_search import hybrid_rank_candidates
@@ -1175,21 +1176,27 @@ def score_broll_candidates(
 
     docs: list[dict[str, Any]] = []
     item_by_id: dict[str, Any] = {}
+    sl_map = shortlist_scores or {}
     for it in broll_items:
         desc = " ".join(
             [
                 str(getattr(it, "orig_filename", "") or ""),
                 str(getattr(it, "clip_id", "") or ""),
+                str(getattr(it, "title", "") or ""),
+                str(getattr(it, "description", "") or ""),
                 " ".join(getattr(it, "tags", []) or []),
                 str(getattr(it, "ocr_text", "") or ""),
                 str(getattr(it, "transcript", "") or ""),
             ]
         ).strip()
+        dense_val = getattr(it, "clip_score", None)
+        if dense_val is None and it.clip_id in sl_map:
+            dense_val = sl_map[it.clip_id]
         docs.append(
             {
                 "id": it.clip_id,
                 "text": desc,
-                "dense_score": getattr(it, "clip_score", None),
+                "dense_score": dense_val,
             }
         )
         item_by_id[it.clip_id] = (it, desc)
@@ -1209,18 +1216,23 @@ def score_broll_candidates(
         w = int(getattr(it, "width", 0) or 0)
         res_score = 1.0 if w >= 1280 else (0.5 if w >= 720 else 0.1)
         mot_score = min(1.0, float(getattr(it, "motion_score", 0.5) or 0.5))
-        total = round(0.55 * rel_score + 0.30 * res_score + 0.15 * mot_score, 3)
+        total = round(0.55 * rel_score + 0.30 * res_score + 0.15 * mot_score, 3) if has_signal else round(0.30 * res_score + 0.15 * mot_score, 3)
+        # Never let a zero-signal clip clear a relevance threshold purely via resolution/motion
+        if not has_signal:
+            total = min(total, max(0.0, min_score - 0.05))
         scored.append(
             {
                 "clip_id": cid,
                 "score": total,
+                "literal_match": overlap > 0,
                 "kw_overlap": overlap,
                 "rrf_score": row["rrf_score"],
                 "bm25_score": row["bm25_score"],
                 "width": w,
             }
         )
-    scored.sort(key=lambda x: x["score"], reverse=True)
+    # Preserve literal-only B-roll rule: literal keyword overlap outranks non-literal/abstract matches
+    scored.sort(key=lambda x: (1 if x["literal_match"] else 0, x["score"]), reverse=True)
     top = scored[0] if scored and scored[0]["score"] >= min_score else None
     return {
         "decision": top["clip_id"] if top else "NO_BROLL_STAY_ON_SPEAKER",
@@ -1491,6 +1503,20 @@ def build_beat_treatment_plan(
     elapsed_plan_sec = 0.0
     last_tpl = ""
     last_mode = ""
+    last_concept_class = ""
+    use_relevance = bool(getattr(cfg, "p0_broll_relevance", True))
+    shortlist_scores: dict[str, float] = {}
+    if use_relevance:
+        sl_path = project_dir / "05_research" / "BROLL_SHORTLIST.md"
+        if sl_path.is_file():
+            try:
+                for line in sl_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    m_cid = re.search(r"\b((?:stock|broll|ai)_\d+|raw_\d+)\b", line)
+                    m_sc = re.search(r"(?:score|clip_score)\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)", line, re.IGNORECASE)
+                    if m_cid and m_sc:
+                        shortlist_scores[m_cid.group(1)] = float(m_sc.group(1))
+            except Exception:
+                pass
 
     for idx, sb in enumerate(sub_beats):
         dur = round(float(sb["end"]) - float(sb["start"]), 2)
@@ -1506,35 +1532,82 @@ def build_beat_treatment_plan(
         chosen: dict[str, Any] | None = None
 
         # Tier 1: Licensed stock/archival passing all hard gates (avoid fullscreen if we need speaker time)
-        for it in stock_pool:
-            if it.clip_id in used_stock_ids:
-                continue
-            errs = evaluate_hard_rejects(it, out_w, out_h, used_stock_ids, requested_mode="auto")
-            if errs:
-                continue
+        if use_relevance:
             from .stock_finder import recommended_usage_for_dims
 
-            umode = recommended_usage_for_dims(it.width, it.height)
-            if umode == "fullscreen" and (dur > 4.0 or need_speaker_now):
-                continue
-            if umode in {"fullscreen", "framed_landscape", "pip", "overlay_texture"}:
-                used_stock_ids.add(it.clip_id)
-                treatment_types_used.add("licensed_stock")
-                chosen = {
-                    "beat_id": sb["beat_id"],
-                    "sub_beat_id": sb["sub_beat_id"],
-                    "start": sb["start"],
-                    "end": sb["end"],
-                    "duration_sec": dur,
-                    "tier": 1,
-                    "treatment_type": "licensed_stock",
-                    "usage_mode": umode,
-                    "clip_id": it.clip_id,
-                    "template": None,
-                    "anchor_phrase": _pick_spoken_anchor_word(text),
-                    "reason": f"Tier 1 licensed stock '{it.clip_id}' ({it.source or it.category}, {umode}) passes all gates.",
-                }
-                break
+            eligible_cands: list[tuple[MediaItem, str]] = []
+            for it in stock_pool:
+                if it.clip_id in used_stock_ids:
+                    continue
+                errs = evaluate_hard_rejects(it, out_w, out_h, used_stock_ids, requested_mode="auto")
+                if errs:
+                    continue
+                umode = recommended_usage_for_dims(it.width, it.height)
+                if umode == "fullscreen" and (dur > 4.0 or need_speaker_now):
+                    continue
+                if umode in {"fullscreen", "framed_landscape", "pip", "overlay_texture"}:
+                    eligible_cands.append((it, umode))
+            if eligible_cands:
+                scored_res = score_broll_candidates(
+                    text,
+                    [it for it, _ in eligible_cands],
+                    min_score=0.25,
+                    shortlist_scores=shortlist_scores,
+                )
+                win_id = scored_res.get("decision")
+                if win_id and win_id != "NO_BROLL_STAY_ON_SPEAKER":
+                    win_pair = next(((it, um) for it, um in eligible_cands if it.clip_id == win_id), None)
+                    if win_pair is not None:
+                        it, umode = win_pair
+                        used_stock_ids.add(it.clip_id)
+                        treatment_types_used.add("licensed_stock")
+                        chosen = {
+                            "beat_id": sb["beat_id"],
+                            "sub_beat_id": sb["sub_beat_id"],
+                            "start": sb["start"],
+                            "end": sb["end"],
+                            "duration_sec": dur,
+                            "tier": 1,
+                            "treatment_type": "licensed_stock",
+                            "usage_mode": umode,
+                            "clip_id": it.clip_id,
+                            "template": None,
+                            "anchor_phrase": _pick_spoken_anchor_word(text),
+                            "reason": (
+                                f"Tier 1 relevance-scored stock '{it.clip_id}' "
+                                f"(score={scored_res.get('top_score', 0.0):.3f}, {it.source or it.category}, {umode}) passes all gates."
+                            ),
+                        }
+        else:
+            for it in stock_pool:
+                if it.clip_id in used_stock_ids:
+                    continue
+                errs = evaluate_hard_rejects(it, out_w, out_h, used_stock_ids, requested_mode="auto")
+                if errs:
+                    continue
+                from .stock_finder import recommended_usage_for_dims
+
+                umode = recommended_usage_for_dims(it.width, it.height)
+                if umode == "fullscreen" and (dur > 4.0 or need_speaker_now):
+                    continue
+                if umode in {"fullscreen", "framed_landscape", "pip", "overlay_texture"}:
+                    used_stock_ids.add(it.clip_id)
+                    treatment_types_used.add("licensed_stock")
+                    chosen = {
+                        "beat_id": sb["beat_id"],
+                        "sub_beat_id": sb["sub_beat_id"],
+                        "start": sb["start"],
+                        "end": sb["end"],
+                        "duration_sec": dur,
+                        "tier": 1,
+                        "treatment_type": "licensed_stock",
+                        "usage_mode": umode,
+                        "clip_id": it.clip_id,
+                        "template": None,
+                        "anchor_phrase": _pick_spoken_anchor_word(text),
+                        "reason": f"Tier 1 licensed stock '{it.clip_id}' ({it.source or it.category}, {umode}) passes all gates.",
+                    }
+                    break
 
         # Short beats/punchlines OR speaker cadence alternation -> speaker variation (punch_in / alternate_crop)
         if chosen is None and (is_punchline or (need_speaker_now and idx % 2 == 1)):
@@ -1561,10 +1634,13 @@ def build_beat_treatment_plan(
         # Tier 2: Generated graphic from visual_treatments.json (fullscreen <= 4.0s; prefer split_top_graphic when speaker needed)
         if chosen is None:
             low = (text + " " + anchor_context).lower()
-            ranked_classes: list[tuple[int, dict[str, Any]]] = []
+            ranked_classes: list[tuple[float, dict[str, Any]]] = []
             for entry in catalog:
                 kws = [str(k).lower() for k in (entry.get("keywords") or [])]
-                hits = sum(1 for k in kws if k in low)
+                hits = float(sum(1 for k in kws if k in low))
+                cclass = str(entry.get("concept_class") or "")
+                if use_relevance and last_concept_class and cclass == last_concept_class:
+                    hits -= 100.0
                 ranked_classes.append((hits, entry))
             ranked_classes.sort(key=lambda pair: pair[0], reverse=True)
 
@@ -1644,6 +1720,7 @@ def build_beat_treatment_plan(
         elapsed_plan_sec += dur
         last_tpl = str(chosen.get("template") or "")
         last_mode = str(chosen.get("usage_mode") or "")
+        last_concept_class = str(chosen.get("concept_class") or "")
         plans.append(chosen)
 
     # Final pass safety check: if speaker_visible_pct < 40%, flip longest fullscreen items to split_top_graphic
