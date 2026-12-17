@@ -610,27 +610,43 @@ def normalize_selected_subclips(
         )
         zoom_f = ""
         if cut.zoom_punch == "punch_in":
+            # Cubic ease-out 114% punch-in (avoids robotic linear keyframe ramps)
             zoom_f = (
-                f",scale=w='max({blueprint.width},trunc({blueprint.width}*(1+0.16*min(1,t/0.22))/2)*2)'"
-                f":h='max({blueprint.height},trunc({blueprint.height}*(1+0.16*min(1,t/0.22))/2)*2)':eval=frame"
+                f",scale=w='max({blueprint.width},trunc({blueprint.width}*(1+0.14*(1-pow(1-min(1,t/0.22),3)))/2)*2)'"
+                f":h='max({blueprint.height},trunc({blueprint.height}*(1+0.14*(1-pow(1-min(1,t/0.22),3)))/2)*2)':eval=frame"
                 f",crop={blueprint.width}:{blueprint.height}"
             )
         elif cut.zoom_punch == "smooth_push":
+            # Quadratic ease-out push across the cut duration
             zoom_f = (
-                f",scale=w='max({blueprint.width},trunc({blueprint.width}*(1+0.13*min(1,t/{out_dur:.3f}))/2)*2)'"
-                f":h='max({blueprint.height},trunc({blueprint.height}*(1+0.13*min(1,t/{out_dur:.3f}))/2)*2)':eval=frame"
+                f",scale=w='max({blueprint.width},trunc({blueprint.width}*(1+0.13*(1-pow(1-min(1,t/{out_dur:.3f}),2)))/2)*2)'"
+                f":h='max({blueprint.height},trunc({blueprint.height}*(1+0.13*(1-pow(1-min(1,t/{out_dur:.3f}),2)))/2)*2)':eval=frame"
                 f",crop={blueprint.width}:{blueprint.height}"
             )
         elif cut.zoom_punch == "pull_back":
+            # Cubic ease-out 115% -> 100.5% pull-back
             zoom_f = (
-                f",scale=w='max({blueprint.width},trunc({blueprint.width}*(1.16-0.155*min(1,t/0.55))/2)*2)'"
-                f":h='max({blueprint.height},trunc({blueprint.height}*(1.16-0.155*min(1,t/0.55))/2)*2)':eval=frame"
+                f",scale=w='max({blueprint.width},trunc({blueprint.width}*(1.15-0.145*(1-pow(1-min(1,t/0.55),3)))/2)*2)'"
+                f":h='max({blueprint.height},trunc({blueprint.height}*(1.15-0.145*(1-pow(1-min(1,t/0.55),3)))/2)*2)':eval=frame"
                 f",crop={blueprint.width}:{blueprint.height}"
             )
         elif cut.zoom_punch == "handheld_drift":
             zoom_f = (
                 f",scale=trunc({blueprint.width}*1.06/2)*2:trunc({blueprint.height}*1.06/2)*2"
                 f",crop={blueprint.width}:{blueprint.height}:x='(iw-ow)/2+(iw-ow)*0.28*sin(t*1.6)':y='(ih-oh)/2+(ih-oh)*0.22*cos(t*1.2)'"
+            )
+        elif cut.zoom_punch == "screen_zoom":
+            from .screen_zoom import build_screen_zoom_expr
+
+            cx = int(cut.zoom_cx) if getattr(cut, "zoom_cx", None) is not None else blueprint.width // 2
+            cy = int(cut.zoom_cy) if getattr(cut, "zoom_cy", None) is not None else blueprint.height // 2
+            zoom_f = "," + build_screen_zoom_expr(
+                cx,
+                cy,
+                zoom=1.5,
+                enter_sec=0.35,
+                width=blueprint.width,
+                height=blueprint.height,
             )
         elif cut.jump_zoom == "alt_112" or (
             cut.jump_zoom == "auto" and idx > 0 and blueprint.cuts[idx - 1].clip_id == cut.clip_id and idx % 2 == 1
@@ -1145,6 +1161,7 @@ def render_final_mp4(
     enforce_creative_gates: bool = False,
     autofill_anchors: bool = False,
     allow_unknown_license: bool = False,
+    master_quality: bool = False,
 ) -> dict:
     """Compile EditBlueprint deterministically to 04_output/final_ready.mp4 (or draft_preview.mp4) + verification metrics."""
     ff = cfg.ffmpeg_bin
@@ -1307,8 +1324,8 @@ def render_final_mp4(
         project_dir,
         cfg,
         norm_subdir=("norm_preview" if fast_preview else "norm"),
-        preset=("ultrafast" if fast_preview else "veryfast"),
-        crf=(26 if fast_preview else 19),
+        preset=("ultrafast" if fast_preview else ("slow" if master_quality else "veryfast")),
+        crf=(26 if fast_preview else (18 if master_quality else 19)),
         pre_handles=pre_handles,
         post_handles=post_handles,
     )
@@ -2029,6 +2046,22 @@ def render_final_mp4(
         filter_steps.append(f"{v_label}ass=03_blueprint/captions.ass:fontsdir=temp/fonts{out_sub}")
         v_label = out_sub
 
+    # Optional subtle upper-left transparent brand logo (01_input/brand_kit/logo.png)
+    brand_logo_p = project_dir / "01_input" / "brand_kit" / "logo.png"
+    if brand_logo_p.is_file():
+        local_logo = overlays_tmp / "brand_logo.png"
+        shutil.copy2(brand_logo_p, local_logo)
+        inputs.extend(["-i", local_logo.relative_to(project_dir).as_posix()])
+        logo_w = max(120, int(round(blueprint.width * 0.16)))
+        lx = max(32, int(round(blueprint.width * 0.04)))
+        ly = max(48, int(round(blueprint.height * 0.06)))
+        lg_lbl = "[vbrandlogo]"
+        out_lg = "[vwithlogo]"
+        filter_steps.append(f"[{next_idx}:v]scale={logo_w}:-2,format=rgba{lg_lbl}")
+        filter_steps.append(f"{v_label}{lg_lbl}overlay={lx}:{ly}:eof_action=repeat{out_lg}")
+        v_label = out_lg
+        next_idx += 1
+
     # Persistent bottom safe-zone disclaimer banner on every frame when brand.json enables it
     if brand_kit.disclaimer_enabled and (brand_kit.disclaimer_text or "").strip():
         disc_txt = _escape_drawtext(brand_kit.disclaimer_text.strip()[:120])
@@ -2079,6 +2112,7 @@ def render_final_mp4(
 
     audio_mix_labels: list[str] = [speech_label]
     last_trans_sfx_t = -99.0
+    sfx_use_counts: dict[str, int] = {}
     sorted_sfx = sorted(blueprint.sfx, key=lambda x: x.timeline_at)
     for s_idx, sfx_item in enumerate(sorted_sfx):
         low_s = sfx_item.sfx_name.lower()
@@ -2097,6 +2131,21 @@ def render_final_mp4(
         )
         if src_sfx is None or not src_sfx.exists():
             continue
+        # 3-variation SFX rotation: avoid repeating identical sound files back-to-back
+        occ = sfx_use_counts.get(low_s, 0)
+        sfx_use_counts[low_s] = occ + 1
+        if occ > 0:
+            stem_prefix = re.split(r"[\d_\-]+$", src_sfx.stem)[0].lower()
+            if len(stem_prefix) >= 3:
+                siblings = sorted(
+                    p
+                    for p in src_sfx.parent.iterdir()
+                    if p.is_file()
+                    and p.suffix.lower() in {".wav", ".mp3", ".m4a", ".aac", ".ogg"}
+                    and p.stem.lower().startswith(stem_prefix)
+                )[:4]
+                if len(siblings) > 1:
+                    src_sfx = siblings[occ % len(siblings)]
         local_sfx = assets_tmp / f"sfx_{s_idx}_{src_sfx.name}"
         shutil.copy2(src_sfx, local_sfx)
         audio_inputs.extend(["-i", local_sfx.relative_to(project_dir).as_posix()])
@@ -2238,9 +2287,9 @@ def render_final_mp4(
         "-c:v",
         "libx264",
         "-preset",
-        ("ultrafast" if fast_preview else "veryfast"),
+        ("ultrafast" if fast_preview else ("slow" if master_quality else "veryfast")),
         "-crf",
-        ("26" if fast_preview else "18"),
+        ("26" if fast_preview else ("16" if master_quality else "18")),
         "-pix_fmt",
         "yuv420p",
         "-c:a",

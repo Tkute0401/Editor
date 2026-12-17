@@ -96,6 +96,7 @@ python -m tools.video_editor.cli ingest --project my-edit --format format_1_shor
    ```
 2. **Mandatory Motion + Visual Review**:
    - Inspect `02_index/motion_profile.json`, `02_index/audio_beats.json`, `02_index/transcript.json`, and `02_index/manifest.json` (`motion_score`, `clean_windows`, `has_burned_captions`, `face_center_x/y`, `license_tier`).
+   - **Speaker-vs-Director Take Audit & Roman-Hinglish Purity**: Never select raw cuts from Whisper text alone; run RMS dBFS take separation (`filter_director_takes`) to exclude quiet off-camera director prompts (`>6 dB` below median lav-mic speech), preserve complete closing CTAs, and transliterate stray Devanagari tokens out of Hinglish captions.
    - **Watch moving footage & B-roll directly**: Read `02_index/proxies/*_watch.mp4` (and `02_index/sheets/*_sheet.jpg`) via `read_file` so the AI evaluates actual motion, camera shakes, text overlays, and visual continuity before selecting cuts or B-roll windows.
    - Always pick B-roll `source_start` inside `clean_windows` so title slates, blank frames, or frozen openers are never visible.
    - Inspect `00_reference/` motion telemetry & watch proxies strictly for pacing cadence, shot duration (`avg_cut_interval_sec`), layer density, and transition style.
@@ -133,6 +134,7 @@ python -m tools.video_editor.cli ingest --project my-edit --format format_1_shor
      python -m tools.video_editor.cli stock --project my-edit --kind all --query "brain MRI scan" --screenshot-url "https://ai.meta.com/blog/tribe-v2-brain-predictive-foundation-model/" --quote-card "@ai_research|TRIBE v2 predicts brain responses across video, audio & text.|Meta FAIR"
      ```
    - **Dynamic Opening 0–3s & No "Basic Stock" Clichés**: Avoid lingering on a blank A-cam frame or bare single still in `0–3s`. Layer **`hook_collage_opener`** (word-synced kinetic hook + staggered corner UI cutouts + live badge) or fast motion B-rolls with optional `texture_overlay` (`Vintage Flicker.mov` / `Retro Melt.mov`), and keep `captions_on_broll_only=true` whenever raw footage has burned-in captions.
+   - **Transparent Brand Logo & Smooth-Motion Split-Top B-Roll**: Key white/solid client logo backgrounds to transparent RGBA (`01_input/brand_kit/logo.png`) for subtle upper-left placement (`eof_action=repeat` — never `-loop 1` PNGs). Convert landscape client renders into smooth-motion `1080x1920` `split_top_graphic` clips (padded to `y=300` for `y=ih*0.16` crop) instead of tiny PiP cards, and reject unrelated abstract icons (e.g., lightning bolts).
    - **Zero-Key Documentary Footage via Wikimedia Commons (BetterSheets method) + Optional Pexels/Pixabay**:
      `cli.py stock` queries `commons.wikimedia.org/w/api.php` (400k+ real documentary/NASA/timelapse/historical videos `>=1280px` under Public Domain / CC0 / CC BY, auto-converting `.webm`/`.ogv` to `.mp4` and logging credits to `02_index/attributions.txt`), plus Pexels/Pixabay if keys are set in `.env`:
      ```powershell
@@ -141,10 +143,11 @@ python -m tools.video_editor.cli ingest --project my-edit --format format_1_shor
    - Visually inspect every generated `stock_*_sheet.jpg` via `read_file` before placing clips into `EditBlueprint.brolls`.
 
 ### Phase 4: Beat Sheet, Brand Kit, Creative Rules & Pre-Render Edit Review
-1. **Brand Kit, Taste Memory & Reference Targets**:
+1. **Brand Kit, `design.md`, Quantitative Style Bible & Taste Memory**:
    - Configure `01_input/brand_kit/brand.json` (overriding `design_system.json` palette/fonts cleanly using OFL fonts in `.video_editor_storage/fonts/`, and optional `disclaimer_text`/`disclaimer_enabled` — never invent legal disclaimers).
-   - Read `.video_editor_storage/global_library/lessons.md`, `golden_examples/`, and `tools/video_editor/design_system.json` (2 fonts max, `0.25s/0.20s` spring easing, `max_animated_elements <= 2`, 16:9 & 9:16 safe zones) before planning.
-   - Run `python -m tools.video_editor.cli plan --project my-edit` (or `analyze --srt` / `--language mr` for regional/Hinglish speech) to scaffold `03_blueprint/beat_sheet.md` and `02_index/timeline_words.txt`, and `plan --review` to write `03_blueprint/targets.json` from `01_input/reference/` (`00_reference/` fallback).
+   - Read `.video_editor_storage/global_library/lessons.md`, `golden_examples/`, and `tools/video_editor/design_system.json` (60-30-10 palette, 2 fonts max, `0.25s/0.20s` spring/cubic easing, `max_animated_elements <= 2`, 16:9 & 9:16 safe zones) before planning.
+   - Run `python -m tools.video_editor.cli plan --project my-edit` (or `analyze --srt` / `--language mr` for regional/Hinglish speech) to scaffold `03_blueprint/beat_sheet.md` and `02_index/timeline_words.txt`, and `plan --review` to write `03_blueprint/targets.json`, **`03_blueprint/design.md`**, and **`03_blueprint/style_bible.md` / `.json`** (VPM mode `snappy`/`balanced`/`unhurried`, `~15 words/scene` budget, `0.25–0.50s` pre-reveal silence-drop rules, and negative rules).
+   - When building standalone motion-graphic / 3D scenes, leverage the installed Antigravity companion skills (`hyperframes`, `motion-design-skill`, `earshot`, `pixelfx`, `rea-video`, `watch`, `threejs-skills`, `ytb-edit-kit`, `ytb-research-skills`, `grill-me`).
    - **Never build `edit_blueprint.json` from available assets alone**: fill `beat_sheet.md` from what each sentence *means* (`hook`/`claim`/`proof`/`transition`/`CTA`) and pick rich treatments (`talking_head`, `punch_in`, `split_top_graphic`, `split_left`/`split_right`, `pip_top_*`, `parallax_25d`, `screen_zoom`, `motion_card`, `full_graphic`) with an explicit `Why` and spoken `anchor_phrase`.
 2. **Hard Density, Captions, Transitions, AI Gate, Audio & Polish Rules**:
    - **Hook & Hold**: Motion + text within `1.0s` (unless `creative_rationale` overrides); never go >`3–5s` (Reels) or >`6–10s` (YouTube) without a visual change; fullscreen graphics capped at `<= 2.8s` (`<=20%` near-black area).
@@ -164,12 +167,14 @@ python -m tools.video_editor.cli ingest --project my-edit --format format_1_shor
    - Fix any pacing/density/cooldown/template/beat-sheet warnings before running `render` (enforce with `render --strict --client-delivery`).
 
 ### Phase 5 & 6: Automated Creative Review (`review`), Spot Frames & Rubric QA
-1. Approve the **15s hook** first (`--hook-only`), then render the full HD master & run `review`:
+1. Approve the **15s hook** (`--hook-only`) or a fast **720p review draft** (`--draft-720p`) first, then render the full HD master & run `review`:
    ```powershell
    python -m tools.video_editor.cli render --project my-edit --hook-only
+   python -m tools.video_editor.cli render --project my-edit --draft-720p
    python -m tools.video_editor.cli render --project my-edit --strict --client-delivery
    python -m tools.video_editor.cli review --project my-edit
    ```
+   - **In-Camera `"Editor, ..."` Cues & Dual-Ending Branching**: Spoken cues like `"Editor, zoom in on me"` are auto-extracted to `02_index/editor_cues.json` during `plan`. For short-form distribution, export a clean ending for Instagram Reels/TikTok (paired with Trial Reels hook testing, `~80 words / 30s`, `1.1x–1.2x` VO pacing, and spoken-audio SEO instead of hashtag stuffing) and a full-video pointer ending for YouTube Shorts.
    - `review` extracts 10–16 decision-point frames into `05_research/review_frames/`, runs deterministic scripted checks (`safe_zones`, `contrast`, `text_face_overlap`, `caption_occlusion`, `caption_fragmentation` writing `CAPTION_FRAGMENTS.csv` & `caption_short_events_sheet.jpg`, `graphic_title_overlap`, `flash_white_recovery`, `motion`, `transition_variety`, `ghost_all_transitions`, `card_spacing`, `caption_density`, `loudness`), executes up to 3 sequential router vision reviewers (`<=2` frames/req, JSON-only with retry-once -> `NOT REVIEWED`), and writes `04_output/REVIEW.md` (`SCRIPTED PASS` + separate vision status).
    - Enforces `verify_project_sources()`, `write_license_ledger()` (`04_output/LICENSE_LEDGER.csv`), `--client-delivery` UNKNOWN-license blocking, `audit_overlay_safety()`, `PRE_SPOKEN_VISUAL` blocking, `_probe_has_audio()` + `SILENT_RENDER_AUDIO` guard, `visual_qa.py`, `final_preview_dense_grid.jpg`, and `extract_spot_frames()`.
    - Log every rejected edit by category (`broll_relevance`, `pacing`, `typography`, `audio`, `framing`) via `log_qa_failure()` into `global_library/failure_log.jsonl`.
@@ -185,3 +190,13 @@ python -m tools.video_editor.cli ingest --project my-edit --format format_1_shor
   ```powershell
   python -m tools.video_editor.cli cleanup --project my-edit --keep-final
   ```
+
+
+## 5. Mandatory Feature & Quality Rules (Zero-Bypass)
+
+1. **Always Emit & Respect `design.md` + `style_bible.md`:** Never render without running `plan` first so `03_blueprint/design.md` (60-30-10 palette, 2 fonts max, safe zones, audio headroom) and `03_blueprint/style_bible.json` (VPM mode, word budget, silence-drop rule, negative rules) are generated and enforced. For client websites, run `brand-from-url --project <slug> --url <website>` first to auto-populate `brand.json` + `design.md`, and pick caption presets from `tools/video_editor/caption_presets.json` (`glass_pill`, `yellow_didone`, `hustle_bold`, `black_bar`, etc.).
+2. **Never Skip the Storyboard & Hook Variants Gate:** For Shorts/Reels, run `plan --project <slug> --hook-variants 3` to generate Trial Reels A/B hooks (`hook_variants.json`) and approve `03_blueprint/storyboard.approved` before final rendering.
+3. **Use Hybrid RRF B-Roll Search & In-Camera Cues:** Let `score_broll_candidates` rank local/Drive B-rolls via BM25 + semantic RRF, and never strip `02_index/editor_cues.json` (`"Editor, ..."` spoken cues).
+4. **Two-Tier Render Discipline:** Always validate timing/layout with `--hook-only` or `--draft-720p` first, then render the final delivery with `--strict --client-delivery --master-quality` (`-crf 16/18 -preset slow`), plus `export-xml` whenever handing off to DaVinci Resolve / Premiere Pro / FCP.
+5. **Multicam & Screen Recordings:** Align multi-cam shoots via `sync-multicam` (`02_index/multicam_sync.json`), and generate a 100px coordinate grid via `grid --image <frame>` before specifying `(cx, cy)` screen-zoom targets.
+6. **Zero-Bypass QA:** Every `review` pass must clear `av_sync_drift` (`<= 80ms` word-boundary tolerance) and `static_motion_guard` (`<= 2.5s` static frames) alongside all 14+ scripted checks.

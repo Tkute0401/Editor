@@ -164,6 +164,42 @@ def _pick_default_music(project_dir: Path, cfg: EditorConfig, brand_profile: dic
     return music_files[0]["rel_path"].replace("music/", "", 1)
 
 
+def extract_in_camera_editor_cues(segments: list[TranscriptSegment]) -> list[dict[str, Any]]:
+    """
+    Detect spoken in-camera editing cues (e.g. 'Editor, zoom in on me', 'Editor, freeze the frame',
+    'Editor, cut that') from transcript segments so editors/planners can act on them deterministically.
+    """
+    cues: list[dict[str, Any]] = []
+    cue_re = re.compile(r"\beditor\s*[,:\-]\s*(.+)", re.IGNORECASE)
+    for seg in segments:
+        txt = str(seg.text or "").strip()
+        m = cue_re.search(txt)
+        if not m:
+            continue
+        directive = m.group(1).strip()
+        low = directive.lower()
+        if any(k in low for k in ("zoom", "punch in", "punch-in", "close up", "closeup")):
+            action = "punch_in"
+        elif any(k in low for k in ("freeze", "pause frame", "hold frame")):
+            action = "freeze_frame"
+        elif any(k in low for k in ("cut", "delete", "remove", "retake", "redo")):
+            action = "cut_retake"
+        elif any(k in low for k in ("b-roll", "broll", "show ", "overlay")):
+            action = "broll_cue"
+        else:
+            action = "note"
+        cues.append(
+            {
+                "clip_id": seg.clip_id,
+                "start": round(float(seg.start), 3),
+                "end": round(float(seg.end), 3),
+                "directive": directive,
+                "action": action,
+            }
+        )
+    return cues
+
+
 def write_reference_targets(
     project_dir: Path,
     manifest: ProjectManifest,
@@ -232,6 +268,12 @@ def write_reference_targets(
 
     out_path = project_dir / "03_blueprint" / "targets.json"
     atomic_write_text(out_path, json.dumps(targets, indent=2) + "\n")
+
+    # Also emit persistent design.md & quantitative style_bible.md/.json alongside targets.json
+    from .style_bible import build_brand_design_doc, build_style_bible
+
+    build_brand_design_doc(project_dir, load_design_system())
+    build_style_bible(project_dir, manifest, targets)
     return out_path
 
 
@@ -487,8 +529,11 @@ def scaffold_draft_blueprint(
         grade = "clean_creator"
 
     raw_segs = [s for s in segments if s.clip_id == main_raw.clip_id]
+    editor_cues = extract_in_camera_editor_cues(raw_segs)
+    if editor_cues:
+        atomic_write_text(project_dir / "02_index" / "editor_cues.json", json.dumps(editor_cues, indent=2) + "\n")
     cuts: list[EditCut] = []
-    cut_notes: list[str] = []
+    cut_notes: list[str] = [f"In-camera cue ({c['start']:.2f}s): {c['action']} -> {c['directive']}" for c in editor_cues]
 
     if raw_segs:
         clauses = _split_segment_into_word_clauses(raw_segs, min_pause_trim_sec=min_pause_trim_sec)
@@ -526,13 +571,20 @@ def scaffold_draft_blueprint(
             else:
                 windows.append([st, en])
 
-        if windows and main_raw.duration_sec > windows[-1][1] and (main_raw.duration_sec - windows[-1][1]) <= 0.85:
-            windows[-1][1] = round(main_raw.duration_sec, 3)
+        # Anti-arm-reach post-speech tail cutoff: cap trailing silence after final word at 0.15s
+        if windows and main_raw.duration_sec > windows[-1][1]:
+            tail_gap = main_raw.duration_sec - windows[-1][1]
+            if tail_gap <= 0.15:
+                windows[-1][1] = round(main_raw.duration_sec, 3)
+            else:
+                cut_notes.append(f"Anti-arm-reach tail cutoff: trimmed {tail_gap:.2f}s post-speech tail at {windows[-1][1]:.2f}s")
 
         zoom_cycle = ("smooth_push", "punch_in", "handheld_drift", "punch_in")
+        punch_cue_times = [c["start"] for c in editor_cues if c["action"] == "punch_in"]
         for idx, (st, en) in enumerate(windows):
             prev_en = windows[idx - 1][1] if idx > 0 else st
             is_topic_shift = idx > 0 and (st - prev_en) >= 1.8
+            has_punch_cue = any((st - 0.5) <= ct <= (en + 0.5) for ct in punch_cue_times)
             cuts.append(
                 EditCut(
                     clip_id=main_raw.clip_id,
@@ -540,7 +592,7 @@ def scaffold_draft_blueprint(
                     source_end=round(en, 3),
                     speed=1.0,
                     crop_mode="face_focus",
-                    zoom_punch=zoom_cycle[idx % len(zoom_cycle)],
+                    zoom_punch="punch_in" if has_punch_cue else zoom_cycle[idx % len(zoom_cycle)],
                     transition_in="cut",
                     is_topic_change=is_topic_shift,
                     cam_grade=grade,  # type: ignore[arg-type]
@@ -1113,21 +1165,61 @@ def score_broll_candidates(
     *,
     min_score: float = 0.25,
 ) -> dict[str, Any]:
-    """Score candidate B-rolls against a spoken beat by concept overlap, resolution, and motion."""
+    """Score candidate B-rolls against a spoken beat via Hybrid BM25 + Semantic RRF, resolution, and motion."""
+    from .hybrid_search import hybrid_rank_candidates
+
     beat_tokens = {_clean_tok(t) for t in beat_text.split() if len(_clean_tok(t)) >= 3 and _clean_tok(t) not in _STOPWORDS}
+    broll_items = [it for it in items if getattr(it, "category", "") in {"broll_drive", "broll_stock"}]
+    if not broll_items:
+        return {"decision": "NO_BROLL_STAY_ON_SPEAKER", "top_score": 0.0, "candidates": []}
+
+    docs: list[dict[str, Any]] = []
+    item_by_id: dict[str, Any] = {}
+    for it in broll_items:
+        desc = " ".join(
+            [
+                str(getattr(it, "orig_filename", "") or ""),
+                str(getattr(it, "clip_id", "") or ""),
+                " ".join(getattr(it, "tags", []) or []),
+                str(getattr(it, "ocr_text", "") or ""),
+                str(getattr(it, "transcript", "") or ""),
+            ]
+        ).strip()
+        docs.append(
+            {
+                "id": it.clip_id,
+                "text": desc,
+                "dense_score": getattr(it, "clip_score", None),
+            }
+        )
+        item_by_id[it.clip_id] = (it, desc)
+
+    rrf_ranked = hybrid_rank_candidates(beat_text, docs)
     scored: list[dict[str, Any]] = []
-    for it in items:
-        if getattr(it, "category", "") not in {"broll_drive", "broll_stock"}:
-            continue
-        desc = f"{getattr(it, 'orig_filename', '')} {getattr(it, 'clip_id', '')} {' '.join(getattr(it, 'tags', []) or [])}"
+    for row in rrf_ranked:
+        cid = row["id"]
+        it, desc = item_by_id[cid]
         clip_tokens = {_clean_tok(t) for t in re.split(r"[^a-zA-Z0-9]+", desc) if len(_clean_tok(t)) >= 3}
         overlap = len(beat_tokens & clip_tokens)
         kw_score = min(1.0, overlap / max(1, min(3, len(beat_tokens)))) if beat_tokens else 0.0
+        has_signal = (overlap > 0) or (row["bm25_score"] > 0.0) or (row["dense_score"] > 0.08)
+        hybrid_rel = row["rrf_score"] if has_signal else 0.0
+        rel_score = max(kw_score, hybrid_rel * 0.85) if has_signal else 0.0
+
         w = int(getattr(it, "width", 0) or 0)
         res_score = 1.0 if w >= 1280 else (0.5 if w >= 720 else 0.1)
         mot_score = min(1.0, float(getattr(it, "motion_score", 0.5) or 0.5))
-        total = round(0.55 * kw_score + 0.30 * res_score + 0.15 * mot_score, 3)
-        scored.append({"clip_id": it.clip_id, "score": total, "kw_overlap": overlap, "width": w})
+        total = round(0.55 * rel_score + 0.30 * res_score + 0.15 * mot_score, 3)
+        scored.append(
+            {
+                "clip_id": cid,
+                "score": total,
+                "kw_overlap": overlap,
+                "rrf_score": row["rrf_score"],
+                "bm25_score": row["bm25_score"],
+                "width": w,
+            }
+        )
     scored.sort(key=lambda x: x["score"], reverse=True)
     top = scored[0] if scored and scored[0]["score"] >= min_score else None
     return {

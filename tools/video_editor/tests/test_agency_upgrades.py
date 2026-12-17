@@ -207,3 +207,34 @@ def test_integrated_workflow_raw_ig_style_trends_and_phase_b_guard(tmp_path: Pat
     )
     assert bp_st.unified_grade == "cool_editorial"
     assert bool(bp_st.music_track)
+
+
+def test_filter_director_takes_separates_quiet_dictation(tmp_path: Path) -> None:
+    import wave
+    import struct
+    import math
+    from tools.video_editor.audio_boundaries import filter_director_takes
+
+    cfg = load_config()
+    wav_p = tmp_path / "takes.wav"
+    sr = 16000
+    # 0..2s: quiet off-camera director (-28 dB), 2..4s: loud lav-mic speaker (-6 dB)
+    samples: list[float] = []
+    for i in range(sr * 4):
+        amp = 0.04 if i < sr * 2 else 0.50
+        samples.append(amp * math.sin(2.0 * math.pi * 220.0 * (i / sr)))
+    with wave.open(str(wav_p), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(b"".join(struct.pack("<h", int(max(-0.98, min(0.98, s)) * 32767)) for s in samples))
+
+    segs = [
+        TranscriptSegment(id=0, clip_id="raw_001", start=0.0, end=2.0, text="director prompt", words=[]),
+        TranscriptSegment(id=1, clip_id="raw_001", start=2.0, end=4.0, text="speaker delivery", words=[]),
+    ]
+    res = filter_director_takes(segs, wav_p, cfg)
+    assert len(res["director_segments"]) == 1
+    assert res["director_segments"][0]["text"] == "director prompt"
+    assert len(res["speaker_segments"]) == 1
+    assert res["speaker_segments"][0].text == "speaker delivery"

@@ -241,7 +241,9 @@ class EditCut(BaseModel):
     source_end: float = Field(..., gt=0.0)
     speed: float = Field(1.0, ge=0.5, le=4.0)
     crop_mode: Literal["center_fill", "fit_blur_pad", "face_focus"] = "center_fill"
-    zoom_punch: Literal["none", "punch_in", "smooth_push", "pull_back", "handheld_drift"] = "none"
+    zoom_punch: Literal["none", "punch_in", "smooth_push", "pull_back", "handheld_drift", "screen_zoom"] = "none"
+    zoom_cx: int | None = Field(None, ge=0)
+    zoom_cy: int | None = Field(None, ge=0)
     transition_in: Literal[
         "cut",
         "whip",

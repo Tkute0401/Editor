@@ -146,6 +146,10 @@ def _get_provider_keys(provider: str, cfg: EditorConfig) -> list[str]:
             if tok and tok not in seen:
                 seen.add(tok)
                 keys.append(tok)
+    if provider == "cloudflare" and getattr(cfg, "cloudflare_api_token", ""):
+        tok = str(cfg.cloudflare_api_token).strip()
+        if tok and tok not in seen:
+            keys.append(tok)
     return keys
 
 

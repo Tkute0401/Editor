@@ -357,3 +357,67 @@ def compare_against_golden_frames(spot_frames: list[Path], golden_dir: Path) -> 
             if abs(lum - ref_lum) > 85.0:
                 warnings.append(f"GOLDEN_LUMA_DRIFT: {sp.name} luma={lum:.1f} vs golden={ref_lum:.1f}")
     return {"checked": len(spot_frames), "passed": len(warnings) == 0, "warnings": warnings}
+
+
+def detect_static_motion_windows(
+    frame_diffs: list[float],
+    fps: float = 2.0,
+    *,
+    threshold_sec: float = 2.0,
+    diff_epsilon: float = 0.004,
+) -> list[dict[str, float]]:
+    """
+    Flag contiguous windows where frame-to-frame visual delta stays below `diff_epsilon`
+    for longer than `threshold_sec` (inspired by `check_parado.py`).
+    """
+    if not frame_diffs or fps <= 0:
+        return []
+    min_frames = max(2, int(round(threshold_sec * fps)))
+    static_windows: list[dict[str, float]] = []
+    run_start: int | None = None
+
+    for idx, d in enumerate(frame_diffs):
+        if float(d) < diff_epsilon:
+            if run_start is None:
+                run_start = idx
+        else:
+            if run_start is not None and (idx - run_start) >= min_frames:
+                st = round(run_start / fps, 2)
+                en = round(idx / fps, 2)
+                static_windows.append({"start_sec": st, "end_sec": en, "duration_sec": round(en - st, 2)})
+            run_start = None
+
+    if run_start is not None and (len(frame_diffs) - run_start) >= min_frames:
+        st = round(run_start / fps, 2)
+        en = round(len(frame_diffs) / fps, 2)
+        static_windows.append({"start_sec": st, "end_sec": en, "duration_sec": round(en - st, 2)})
+
+    return static_windows
+
+
+def audit_av_sync_drift(
+    cuts: list[Any],
+    segments: list[Any],
+    *,
+    tolerance_ms: float = 80.0,
+) -> dict[str, Any]:
+    """
+    Verify cut boundaries do not slice mid-word beyond `tolerance_ms` of spoken word boundaries.
+    """
+    word_spans: list[tuple[float, float, str]] = []
+    for seg in segments:
+        for w in getattr(seg, "words", []) or []:
+            word_spans.append((float(w.start), float(w.end), str(getattr(w, "word", ""))))
+
+    drifts: list[dict[str, Any]] = []
+    tol_sec = max(0.01, float(tolerance_ms) / 1000.0)
+    for idx, c in enumerate(cuts):
+        cs = float(c.source_start)
+        ce = float(c.source_end)
+        for ws, we, wtxt in word_spans:
+            if (ws + tol_sec) < cs < (we - tol_sec):
+                drifts.append({"cut_index": idx, "boundary": "start", "cut_sec": cs, "word": wtxt, "word_span": [ws, we]})
+            if (ws + tol_sec) < ce < (we - tol_sec):
+                drifts.append({"cut_index": idx, "boundary": "end", "cut_sec": ce, "word": wtxt, "word_span": [ws, we]})
+
+    return {"passed": len(drifts) == 0, "tolerance_ms": tolerance_ms, "drifts": drifts}

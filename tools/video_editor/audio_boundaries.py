@@ -631,3 +631,44 @@ def audit_audio_boundaries(
         "failing_joins": failing,
         "internal_pauses_ge_030s": internal_pauses,
     }
+
+
+def filter_director_takes(
+    segments: list[TranscriptSegment],
+    media_path: Path,
+    cfg: EditorConfig | None = None,
+    *,
+    drop_below_median_db: float = 6.0,
+) -> dict[str, Any]:
+    """
+    Separate on-camera lav-mic speaker takes from quieter off-camera director dictation
+    by comparing each segment's RMS dBFS against the active median speech level.
+    """
+    pcm = _extract_pcm_mono_16k(media_path, cfg)
+    prof = compute_rms_profile(pcm, sample_rate=16000, win_sec=0.025)
+    median_db = float(prof["median_speech_db"])
+    cutoff_db = median_db - float(drop_below_median_db)
+
+    speaker_segments: list[TranscriptSegment] = []
+    director_segments: list[dict[str, Any]] = []
+    sr = 16000
+    for seg in segments:
+        i0 = max(0, int(round(seg.start * sr)))
+        i1 = min(pcm.size, int(round(seg.end * sr)))
+        if i1 > i0 and pcm.size > 0:
+            chunk = pcm[i0:i1].astype(np.float64)
+            seg_rms = float(np.sqrt(np.mean(chunk * chunk)))
+            seg_db = round(20.0 * math.log10(max(seg_rms, 1e-6)), 2)
+        else:
+            seg_db = -120.0
+        if seg_db < cutoff_db:
+            director_segments.append({"id": seg.id, "start": seg.start, "end": seg.end, "rms_db": seg_db, "text": seg.text})
+        else:
+            speaker_segments.append(seg)
+
+    return {
+        "median_speech_db": round(median_db, 2),
+        "cutoff_db": round(cutoff_db, 2),
+        "speaker_segments": speaker_segments,
+        "director_segments": director_segments,
+    }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import socket
 import ipaddress
@@ -201,7 +202,12 @@ def ingest_drive_url(
             if ok_count == 0:
                 raise RuntimeError("No files succeeded from Drive folder (quota or permission limit).")
         else:
-            out = gdown.download(url=safe_url, output=str(stage_dir) + os.sep, fuzzy=True, quiet=False)
+            m_fid = re.search(r"/file/d/([A-Za-z0-9_-]+)|[?&]id=([A-Za-z0-9_-]+)", safe_url)
+            if m_fid:
+                fid = m_fid.group(1) or m_fid.group(2)
+                out = gdown.download(id=fid, output=str(stage_dir) + os.sep, quiet=False)
+            else:
+                out = gdown.download(url=safe_url, output=str(stage_dir) + os.sep, quiet=False)
             if not out:
                 raise RuntimeError("Drive file download failed (likely private permission or 24h quota limit).")
     except Exception as exc:

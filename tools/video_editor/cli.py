@@ -308,6 +308,51 @@ def cmd_brand_audit(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_export_xml(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    manifest = _load_or_init_manifest(project_dir, args.project, "format_1_shorts")
+    bp_path = Path(args.blueprint) if args.blueprint else (project_dir / "03_blueprint" / "edit_blueprint.json")
+    blueprint = EditBlueprint.model_validate(json.loads(bp_path.read_text(encoding="utf-8")))
+    from .fcp7_export import export_fcp7_xml
+
+    out_p = Path(args.out) if args.out else None
+    dest = export_fcp7_xml(blueprint, manifest, project_dir, out_path=out_p)
+    print(f"[Export XML] Wrote FCP7 XML timeline to {dest}")
+    return 0
+
+
+def cmd_sync_multicam(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    from .multicam_sync import sync_multicam_clips
+
+    out_json = project_dir / "02_index" / "multicam_sync.json"
+    res = sync_multicam_clips(Path(args.ref), [Path(c) for c in args.cams], cfg, out_json=out_json)
+    print(f"[Multicam Sync] Wrote {len(res['tracks'])} track offset(s) to {out_json}")
+    return 0
+
+
+def cmd_grid(args: argparse.Namespace) -> int:
+    from .screen_zoom import generate_coordinate_grid
+
+    inp = Path(args.image)
+    out = Path(args.out) if args.out else inp.with_name(f"{inp.stem}_grid.jpg")
+    dest = generate_coordinate_grid(inp, out, step=int(args.step))
+    print(f"[Grid] Wrote {args.step}px coordinate grid to {dest}")
+    return 0
+
+
+def cmd_brand_from_url(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    from .brand_from_url import build_brand_kit_from_url
+
+    bk_path, design_path, brand = build_brand_kit_from_url(project_dir, args.url)
+    print(f"[Brand From URL] Wrote {bk_path} & {design_path} (brand={brand.get('brand_name')}, accent={brand.get('accent_primary')})")
+    return 0
+
+
 def cmd_render(args: argparse.Namespace) -> int:
     cfg = load_config()
     project_dir = cfg.projects_root / args.project
@@ -320,6 +365,12 @@ def cmd_render(args: argparse.Namespace) -> int:
         TranscriptSegment.model_validate(item)
         for item in (json.loads(t_path.read_text(encoding="utf-8")) if t_path.exists() else [])
     ]
+
+    if getattr(args, "draft_720p", False):
+        is_portrait = int(blueprint.height) > int(blueprint.width)
+        draft_w, draft_h = (720, 1280) if is_portrait else (1280, 720)
+        blueprint = blueprint.model_copy(update={"width": draft_w, "height": draft_h})
+        print(f"[Stage 3/4] --draft-720p active: rendering fast {draft_w}x{draft_h} review draft...")
 
     if args.hook_only:
         args.fast_preview = True
@@ -437,6 +488,7 @@ def cmd_render(args: argparse.Namespace) -> int:
         client_delivery=client_delivery,
         enforce_creative_gates=bool(getattr(args, "strict", False)),
         allow_unknown_license=allow_unknown,
+        master_quality=bool(getattr(args, "master_quality", False)),
     )
     print(json.dumps(metrics, indent=2))
     return 0
@@ -568,6 +620,20 @@ def cmd_plan(args: argparse.Namespace) -> int:
         print(f"Wrote edit_blueprint.json ({len(bp.cuts)} cuts) & {words_path}")
     else:
         print(f"Wrote draft blueprint: {draft_path} ({len(bp.cuts)} cuts) & word timeline: {words_path}")
+    hv_n = int(getattr(args, "hook_variants", 0) or 0)
+    if hv_n > 0:
+        from .planner import generate_hook_variants
+
+        variants = generate_hook_variants(segments, max_variants=hv_n)
+        hv_json = project_dir / "03_blueprint" / "hook_variants.json"
+        hv_md = project_dir / "03_blueprint" / "hook_variants.md"
+        atomic_write_text(hv_json, json.dumps(variants, indent=2) + "\n")
+        md_lines = ["# Opening Hook Variants (Trial Reels A/B)", ""] + [
+            f"- **Variant {v['variant']}** (`score={v['score']}`, `{v['source_start']:.2f}s–{v['source_end']:.2f}s`): {v['text']}"
+            for v in variants
+        ]
+        atomic_write_text(hv_md, "\n".join(md_lines) + "\n")
+        print(f"Wrote {len(variants)} hook variants to {hv_json}")
     return 0
 
 
@@ -949,12 +1015,37 @@ def build_parser() -> argparse.ArgumentParser:
     p_ren.add_argument("--rerender-from-blueprint", "--tweak", dest="rerender", action="store_true")
     p_ren.add_argument("--yes-ffmpeg-cards", action="store_true")
     p_ren.add_argument("--fast-preview", action="store_true", help="Render fast 540x960@15fps draft_preview.mp4 without Remotion")
+    p_ren.add_argument("--draft-720p", action="store_true", help="Render fast 720p (720x1280 or 1280x720) review draft before 1080p/4K master")
+    p_ren.add_argument("--master-quality", action="store_true", help="Encode with CRF 16/18 and -preset slow for crisp motion-graphics typography")
     p_ren.add_argument("--hook-only", action="store_true", help="Render fast 15s hook-only draft_preview.mp4 for rapid approval")
     p_ren.add_argument("--strict", action="store_true", help="Block render if Edit Review pacing or beat_sheet gate fails")
     p_ren.add_argument("--client-delivery", action="store_true", help="Block render if any used asset has UNKNOWN or unverified license")
     p_ren.add_argument("--allow-unknown-license", action="store_true", help="Allow registered universal_resources assets with UNKNOWN license (disabled under --client-delivery)")
     p_ren.add_argument("--skip-storyboard-gate", dest="skip_storyboard_gate", action="store_true", help="Bypass 03_blueprint/storyboard.approved gate manually")
     p_ren.set_defaults(func=cmd_render)
+
+    p_xml = sub.add_parser("export-xml", help="Export EditBlueprint to editable FCP7 XML (Resolve/Premiere/FCP)")
+    p_xml.add_argument("--project", required=True)
+    p_xml.add_argument("--blueprint", default=None)
+    p_xml.add_argument("--out", default=None)
+    p_xml.set_defaults(func=cmd_export_xml)
+
+    p_mc = sub.add_parser("sync-multicam", help="Align 2+ camera angles via FFT acoustic cross-correlation")
+    p_mc.add_argument("--project", required=True)
+    p_mc.add_argument("--ref", required=True, help="Reference camera/audio file path")
+    p_mc.add_argument("--cams", nargs="+", required=True, help="Secondary camera/audio file paths")
+    p_mc.set_defaults(func=cmd_sync_multicam)
+
+    p_grd = sub.add_parser("grid", help="Overlay 100px coordinate grid on an image for exact Screen Studio zoom targeting")
+    p_grd.add_argument("--image", required=True, help="Input PNG/JPG frame path")
+    p_grd.add_argument("--out", default=None, help="Output grid image path (defaults to <stem>_grid.jpg)")
+    p_grd.add_argument("--step", type=int, default=100, help="Grid spacing in pixels (default 100)")
+    p_grd.set_defaults(func=cmd_grid)
+
+    p_bfu = sub.add_parser("brand-from-url", help="Extract Brand Kit (palette, fonts, tagline) from a website URL into brand.json + design.md")
+    p_bfu.add_argument("--project", required=True)
+    p_bfu.add_argument("--url", required=True, help="Business website URL to extract brand kit from")
+    p_bfu.set_defaults(func=cmd_brand_from_url)
 
     p_lib = sub.add_parser("library", help="Inspect, search, or pull universal assets from global_library")
     p_lib.add_argument("--list", action="store_true", help="Show local & cataloged remote library summary")
@@ -977,6 +1068,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pln.add_argument("--format", default="format_1_shorts", help="Target format: format_1_shorts, format_2_youtube, format_3_podcast, format_4_faceless")
     p_pln.add_argument("--min-pause", type=float, default=0.35, help="Inter-word pause threshold (sec) for surgical splitting")
     p_pln.add_argument("--cold-open-hook", action="store_true", help="Promote peak curiosity clause to 0.00s")
+    p_pln.add_argument("--hook-variants", type=int, default=0, help="Generate N ranked opening hook variants for Trial Reels A/B testing")
     p_pln.add_argument("--write", action="store_true", help="Also write directly to 03_blueprint/edit_blueprint.json")
     p_pln.add_argument("--review", action="store_true", help="Run pre-render Edit Review pacing/density gate on blueprint")
     p_pln.set_defaults(func=cmd_plan)

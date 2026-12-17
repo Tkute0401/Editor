@@ -2179,3 +2179,13 @@ def check_blueprint_sync_warnings(
                     f"before spoken '{sx.anchor_phrase}' at {sp:.2f}s."
                 )
     return warnings
+
+
+def load_caption_presets() -> dict[str, Any]:
+    """Load the 13 curated caption presets and motion templates from `caption_presets.json`."""
+    import json
+
+    p = Path(__file__).resolve().parent / "caption_presets.json"
+    if not p.is_file():
+        return {"caption_presets": {}, "motion_templates": []}
+    return json.loads(p.read_text(encoding="utf-8"))

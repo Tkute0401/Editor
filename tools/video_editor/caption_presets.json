@@ -1,0 +1,33 @@
+{
+  "version": "1.0",
+  "source_benchmark": "ootto.ai clean-room caption & motion preset taxonomy",
+  "caption_presets": {
+    "black_bar": { "bg": "#0B0B0E", "text": "#FFFFFF", "highlight": "#F59E0B", "style": "solid_bar", "uppercase": true },
+    "black_tape": { "bg": "#111111", "text": "#F8FAFC", "highlight": "#FACC15", "style": "tape_strip", "uppercase": true },
+    "editorial_mix": { "bg": "transparent", "text": "#FFFFFF", "highlight": "#F59E0B", "style": "serif_sans_mix", "uppercase": false },
+    "glass_pill": { "bg": "rgba(15,23,42,0.72)", "text": "#F8FAFC", "highlight": "#38BDF8", "style": "pill_blur", "uppercase": false },
+    "green_punch": { "bg": "#14532D", "text": "#FFFFFF", "highlight": "#4ADE80", "style": "pop_box", "uppercase": true },
+    "hustle_bold": { "bg": "transparent", "text": "#FFFFFF", "highlight": "#FACC15", "style": "heavy_outline", "uppercase": true },
+    "lime_round": { "bg": "#ECFCCB", "text": "#1A2E05", "highlight": "#65A30D", "style": "rounded_pill", "uppercase": false },
+    "medusa": { "bg": "#1E1B4B", "text": "#E0E7FF", "highlight": "#C084FC", "style": "glow_outline", "uppercase": false },
+    "pink_stack": { "bg": "#831843", "text": "#FDF2F8", "highlight": "#F472B6", "style": "stacked_pill", "uppercase": true },
+    "subtitle_strip": { "bg": "rgba(0,0,0,0.68)", "text": "#FFFFFF", "highlight": "#FFFFFF", "style": "clean_bottom_strip", "uppercase": false },
+    "violet_pop": { "bg": "#4C1D95", "text": "#FFFFFF", "highlight": "#A78BFA", "style": "pop_box", "uppercase": true },
+    "white_pill": { "bg": "#FFFFFF", "text": "#0F172A", "highlight": "#2563EB", "style": "rounded_pill", "uppercase": false },
+    "yellow_didone": { "bg": "transparent", "text": "#FACC15", "highlight": "#FFFFFF", "style": "editorial_serif", "uppercase": false }
+  },
+  "motion_templates": [
+    "brand_motion_explainer",
+    "archive_story_collage",
+    "three_step_setup",
+    "the_math",
+    "calendar_wall",
+    "podcast_clip",
+    "dark_studio_cuts",
+    "debate_cuts",
+    "paper_planes",
+    "editorial_magazine",
+    "3d_explainer",
+    "neon_3d_world"
+  ]
+}
