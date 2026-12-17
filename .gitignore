@@ -21,6 +21,11 @@ tools/hyperframes_eval/*.jpg
 tools/hyperframes_eval/*.log
 tools/hyperframes_eval/.hyperframes/
 tools/hyperframes_eval/.hf_*
+ds_tutorial_studio/.tmp_audio/
+ds_tutorial_studio/.tmp_render/
+ds_tutorial_studio/.tmp_recordings/
+ds_tutorial_studio/.tmp_beat_recordings/
+ds_tutorial_studio/out/
 C0069.MP4
 *.tmp
 *.bak
