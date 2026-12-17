@@ -242,7 +242,11 @@ def select_catalog_effects_for_blueprint(
             d = 0.55 if tier == "A" else (2.0 if tier == "B" else 1.2)
         return max(0.25, min(4.0, float(d)))
 
-    eff_cfg = cfg or load_config()
+    if cfg is None:
+        from .config import load_config
+        eff_cfg = load_config()
+    else:
+        eff_cfg = cfg
     use_tracks = bool(getattr(eff_cfg, "p0_effects_tracks", True))
     peak_energy_times: list[float] = []
     if use_tracks:
