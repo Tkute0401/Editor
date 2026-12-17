@@ -576,11 +576,7 @@
       "trigger_prompt": "Overlay an iOS-style switch card whose three labeled toggles flip green one-by-one on spoken beats.",
       "implementation": "ffmpeg",
       "parameters": {
-        "labels": [
-          "Hook Cut",
-          "Auto Color",
-          "Safe Captions"
-        ],
+        "labels": [],
         "y_top": 320
       },
       "anchor_type": "word",

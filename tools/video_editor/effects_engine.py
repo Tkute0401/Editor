@@ -388,7 +388,12 @@ def _render_tier_b_overlay_frames(
             d.text((bx - int(9 * u), by - int(18 * u)), "^", font=f_md, fill=(255, 255, 255, 255))
 
         elif effect_name == "apple_toggles":
-            labels = list(params.get("labels") or ["Hook Cut", "Auto Color", "Safe Captions"])[:3]
+            raw_labels = params.get("labels")
+            if not raw_labels or not isinstance(raw_labels, (list, tuple)):
+                raise ValueError("apple_toggles requires content-derived 'labels' parameter; skipping hardcoded defaults.")
+            labels = [str(x).strip() for x in raw_labels if str(x).strip()][:3]
+            if not labels:
+                raise ValueError("apple_toggles received empty 'labels' parameter.")
             y0, row_h = sy0 + int(28 * u), int(94 * u)
             tot_h = row_h * len(labels) + int(30 * u)
             d.rounded_rectangle([card_x, y0, card_x + card_w, y0 + tot_h], radius=int(28 * u), fill=(248, 250, 252, 242))
@@ -733,6 +738,10 @@ def render_catalog_effect(
     merged_params = dict(spec.get("parameters") or {})
     if params:
         merged_params.update(params)
+    if effect_name == "apple_toggles":
+        raw_lbls = merged_params.get("labels")
+        if not raw_lbls or not isinstance(raw_lbls, (list, tuple)) or not [str(x).strip() for x in raw_lbls if str(x).strip()]:
+            raise ValueError("apple_toggles requires content-derived 'labels' parameter; skipping hardcoded defaults.")
 
     requires_facts = (
         bool(spec.get("requires_facts"))

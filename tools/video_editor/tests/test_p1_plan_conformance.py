@@ -124,3 +124,35 @@ def test_phase3_speech_grounded_cards_no_trading_and_typography_floor(tmp_path: 
 
     assert validate_card_typography_floor(new_bp) == []
 
+
+def test_phase4_reasoned_effects_no_stopword_anchors_or_hardcoded_toggles(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    import pytest
+    from tools.video_editor.effects_engine import render_catalog_effect
+    from tools.video_editor.workflow_gates import _EFFECT_STOPWORDS, select_catalog_effects_for_blueprint
+
+    manifest, segs = _load_fixture_project(tmp_path)
+    cfg = load_config()
+    new_bp, _dp, _wp = scaffold_draft_blueprint(tmp_path, manifest, segs, cfg)
+
+    for ef in new_bp.effects:
+        tok = (ef.anchor_word or "").strip().lower().strip(".,!?")
+        assert tok not in _EFFECT_STOPWORDS
+        assert ef.effect_name != "apple_toggles"
+
+    # Explicit Recommended Effects: none with no pivot/reveal words -> 0 effects
+    (tmp_path / "03_blueprint" / "beat_sheet.md").write_text("Recommended Effects: none\n", encoding="utf-8")
+    plain_words = [
+        SimpleNamespace(word="every", out_start=1.0, out_end=1.3),
+        SimpleNamespace(word="day", out_start=1.4, out_end=1.7),
+        SimpleNamespace(word="on", out_start=2.0, out_end=2.2),
+        SimpleNamespace(word="new", out_start=2.4, out_end=2.7),
+        SimpleNamespace(word="next", out_start=3.0, out_end=3.3),
+    ]
+    ch_none, _ = select_catalog_effects_for_blueprint(new_bp, plain_words, tmp_path)
+    assert ch_none == []
+
+    # apple_toggles without content-derived labels must fail cleanly instead of rendering hardcoded defaults
+    with pytest.raises(ValueError, match="apple_toggles requires content-derived"):
+        render_catalog_effect("apple_toggles", tmp_path / "in.mp4", tmp_path / "out.mp4", cfg, params={})
+

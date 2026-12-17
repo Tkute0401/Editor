@@ -78,6 +78,41 @@ def _max_effects_for_blueprint(blueprint: EditBlueprint) -> int:
     return max(8, int(round(total_dur / 60.0 * 2.0)))
 
 
+_EFFECT_STOPWORDS = frozenset(
+    {
+        "a", "an", "the", "on", "in", "at", "of", "to", "for", "by", "from", "with", "into",
+        "over", "under", "about", "and", "or", "but", "so", "if", "then", "than", "when",
+        "where", "what", "which", "who", "why", "how", "is", "are", "was", "were", "be",
+        "been", "being", "am", "do", "does", "did", "have", "has", "had", "will", "would",
+        "can", "could", "should", "may", "might", "it", "its", "my", "you", "your", "we",
+        "our", "they", "their", "this", "that", "these", "those", "here", "there", "all",
+        "any", "no", "not", "only", "also", "just", "very", "more", "most", "some", "few",
+        "new", "next", "now", "square", "day", "every", "same", "good", "great", "best",
+        "one", "two", "make", "makes", "made", "comes", "come", "keep", "keeps", "wish",
+        "hope", "know", "think", "see", "guys", "way", "time", "right", "today", "tomorrow",
+        "ke", "mein", "me", "hai", "hain", "aur", "ko", "se", "ka", "ki", "yeh", "woh",
+        "par", "pe", "bhi", "hi", "toh", "hum", "aap", "jab", "tab", "agar", "lekin",
+    }
+)
+
+_PIVOT_REVEAL_TOKENS = frozenset(
+    {
+        "suddenly", "however", "never", "secret", "mistake", "problem", "problems", "solution",
+        "solutions", "reveal", "proof", "truth", "growth", "revenue", "subscribers", "users",
+        "percent", "first", "finally", "breakthrough", "turning", "shift", "transform",
+        "lekin", "sach", "galti", "properties", "setup",
+    }
+)
+
+
+def _is_meaningful_effect_anchor(token: str) -> bool:
+    """Return True if `token` is a meaningful non-stopword (>=4 chars or numeric)."""
+    t = re.sub(r"[^\w]+", "", (token or "").lower())
+    if not t or t in _EFFECT_STOPWORDS:
+        return False
+    return any(ch.isdigit() for ch in t) or len(t) >= 4
+
+
 def select_catalog_effects_for_blueprint(
     blueprint: EditBlueprint,
     remapped_words: list[Any],
@@ -95,6 +130,25 @@ def select_catalog_effects_for_blueprint(
     has_facts = _has_sourced_facts(project_dir)
     total_dur = max(0.5, sum((c.source_end - c.source_start) / max(0.01, c.speed) for c in blueprint.cuts))
     max_effects = 8 if eff_fmt == "format_1_shorts" else max(8, int(round(total_dur / 60.0 * 2.0)))
+    targets_p = project_dir / "03_blueprint" / "targets.json"
+    if targets_p.is_file():
+        try:
+            t_json = json.loads(targets_p.read_text(encoding="utf-8"))
+            if isinstance(t_json, dict) and t_json.get("max_effects") is not None:
+                max_effects = max(0, int(t_json["max_effects"]))
+        except Exception:
+            pass
+
+    # Respect beat_sheet `Recommended Effects: none` unless a reveal/pivot is detected
+    bs_path = project_dir / "03_blueprint" / "beat_sheet.md"
+    rec_effects_none = False
+    if bs_path.is_file():
+        try:
+            bs_txt = bs_path.read_text(encoding="utf-8", errors="ignore").lower()
+            if "recommended effects: none" in bs_txt or "recommended effects:** none" in bs_txt:
+                rec_effects_none = True
+        except Exception:
+            pass
 
     eligible_specs: list[dict[str, Any]] = []
     for spec in catalog.get("effects", []):
@@ -117,7 +171,7 @@ def select_catalog_effects_for_blueprint(
         raw_w = str(getattr(w, "word", "") or "").strip()
         tok = re.sub(r"[^\w]+", "", raw_w.lower())
         t_out = float(getattr(w, "out_start", 0.0) or 0.0)
-        if tok:
+        if tok and _is_meaningful_effect_anchor(tok):
             word_records.append((raw_w, tok, t_out))
 
     def _find_anchor_word(preferred_tokens: set[str], target_frac: float, min_t: float = 0.0, max_t: float | None = None) -> tuple[str, float]:
@@ -125,12 +179,10 @@ def select_catalog_effects_for_blueprint(
             return "", round(total_dur * target_frac, 2)
         hi_t = max_t if max_t is not None else total_dur
         windowed = [wr for wr in word_records if min_t <= wr[2] <= hi_t] or word_records
-        target_t = total_dur * target_frac
         for raw_w, tok, t_out in windowed:
-            if tok in preferred_tokens:
+            if tok in preferred_tokens and _is_meaningful_effect_anchor(tok):
                 return raw_w, round(t_out, 2)
-        best = min(windowed, key=lambda wr: abs(wr[2] - target_t))
-        return best[0], round(best[2], 2)
+        return "", round(total_dur * target_frac, 2)
 
     def _spec_keywords(spec: dict[str, Any]) -> set[str]:
         kws = [str(k).strip().lower() for k in (spec.get("keywords") or []) if str(k).strip()]
@@ -140,7 +192,7 @@ def select_catalog_effects_for_blueprint(
         for kw in kws:
             for part in re.split(r"[\s_-]+", kw):
                 clean = re.sub(r"[^\w]+", "", part)
-                if len(clean) >= 2:
+                if _is_meaningful_effect_anchor(clean):
                     out_toks.add(clean)
         return out_toks
 
@@ -216,30 +268,35 @@ def select_catalog_effects_for_blueprint(
     if hook_cands:
         h_spec = hook_cands[0][1]
         aw1, t1 = _find_anchor_word(_spec_keywords(h_spec), 0.08, 0.0, max(3.5, total_dur * 0.25))
-        _add_choice(h_spec, aw1, t1, _default_dur(h_spec), f"Hook emphasis ({h_spec['name']}) matched on '{aw1}'")
-    elif "punch_zoom" in by_name:
-        aw1, t1 = _find_anchor_word({"free", "edge", "secret", "mistake", "stop", "watch", "first"}, 0.08)
-        if aw1:
-            _add_choice(by_name["punch_zoom"], aw1, t1, 0.45, "Hook emphasis crop on stressed keyword")
+        if aw1 and (not rec_effects_none or re.sub(r"[^\w]+", "", aw1.lower()) in _PIVOT_REVEAL_TOKENS):
+            _add_choice(h_spec, aw1, t1, _default_dur(h_spec), f"Hook claim/reveal ({h_spec['name']}) anchored on '{aw1}'")
 
-    # 2. Keyword-driven selection across the entire 45-effect catalog
+    # 2. Reasoned keyword-driven selection across catalog (default = NO effect unless tied to a speech pivot/reveal/claim)
     scored_matches: list[tuple[int, int, str, float, dict[str, Any]]] = []
     for spec in eligible_specs:
         ename = str(spec["name"])
         if ename in used_names or ename == "dm_cta":
             continue
+        if ename == "apple_toggles":
+            # apple_toggles requires explicit content-derived labels; skip unprompted
+            continue
         kws = _spec_keywords(spec)
         if not kws:
             continue
-        matched_words = [(raw_w, t_out) for raw_w, tok, t_out in word_records if tok in kws]
-        if matched_words:
-            # Prefer mid-timeline placements that avoid very end if CTA is reserved
-            raw_w, t_out = matched_words[len(matched_words) // 2]
-            tier_bonus = 1 if str(spec.get("tier", "A")).upper() == "B" else 0
-            scored_matches.append((len(matched_words), tier_bonus, raw_w, t_out, spec))
+        matched_words = [(raw_w, t_out) for raw_w, tok, t_out in word_records if tok in kws and _is_meaningful_effect_anchor(tok)]
+        if not matched_words:
+            continue
+        # Require a reveal/pivot/claim connection if beat_sheet says Recommended Effects: none, or prefer pivot words
+        pivot_matches = [(rw, to) for rw, to in matched_words if re.sub(r"[^\w]+", "", rw.lower()) in _PIVOT_REVEAL_TOKENS]
+        if rec_effects_none and not pivot_matches:
+            continue
+        cands_m = pivot_matches or matched_words
+        raw_w, t_out = cands_m[len(cands_m) // 2]
+        tier_bonus = 1 if str(spec.get("tier", "A")).upper() == "B" else 0
+        scored_matches.append((len(cands_m), tier_bonus, raw_w, t_out, spec))
     scored_matches.sort(key=lambda r: (r[0], r[1]), reverse=True)
 
-    slot_cap = max_effects - (1 if cta_reserved else 0)
+    slot_cap = max(0, max_effects - (1 if cta_reserved else 0))
     for hit_cnt, _tb, raw_w, t_out, spec in scored_matches:
         if len(choices) >= slot_cap:
             break
@@ -250,19 +307,10 @@ def select_catalog_effects_for_blueprint(
             raw_w,
             t_out,
             _default_dur(spec),
-            f"Keyword match ({hit_cnt} hit(s)) on '{raw_w}' from catalog",
+            f"Speech-reasoned match ({hit_cnt} hit(s)) on meaningful anchor '{raw_w}'",
         )
 
-    # 3. Ensure mid-timeline visual reset for clips >= 12s if only hook was chosen
-    if total_dur >= 12.0 and len(choices) < slot_cap:
-        for fallback_name in ("editorial_lower_third", "moody_grade", "spotlight", "cinema_bars_grain", "lut_cinema_grade"):
-            spec_fb = by_name.get(fallback_name)
-            if spec_fb and fallback_name not in used_names:
-                aw2, t2 = _find_anchor_word(_spec_keywords(spec_fb), 0.45, total_dur * 0.25, total_dur * 0.78)
-                if _add_choice(spec_fb, aw2, t2, _default_dur(spec_fb), f"Mid-timeline visual reset ({fallback_name})"):
-                    break
-
-    # 4. Closing CTA when cta_style requires comment/dm keyword
+    # 3. Closing CTA when cta_style requires comment/dm keyword
     raw_total_dur = sum((c.source_end - c.source_start) / max(0.01, c.speed) for c in blueprint.cuts)
     if cta_reserved and "dm_cta" in by_name and raw_total_dur >= 1.0:
         aw3, t3 = _find_anchor_word({"comment", "dm", "below", "join", "link", "free"}, 0.88)
