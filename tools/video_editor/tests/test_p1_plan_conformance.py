@@ -179,3 +179,36 @@ def test_phase5_needs_footage_slots_and_varied_transitions(tmp_path: Path) -> No
     assert any(t != "cut" for t in trans_types)
     assert trans_types.count("cut") >= len(trans_types) // 2
 
+
+def test_phase6_beat_sheet_no_todos_and_accurate_niche(tmp_path: Path) -> None:
+    from tools.video_editor.planner import audit_beat_sheet_coverage
+    from tools.video_editor.trend_research import generate_viral_trends_report, infer_niche_from_project
+
+    manifest, segs = _load_fixture_project(tmp_path)
+    (tmp_path / "02_index" / "transcript.json").write_text(
+        (FIXTURE_DIR / "transcript.json").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    cfg = load_config()
+    new_bp, _dp, _wp = scaffold_draft_blueprint(tmp_path, manifest, segs, cfg)
+
+    bs_txt = (tmp_path / "03_blueprint" / "beat_sheet.md").read_text(encoding="utf-8")
+    assert "TODO" not in bs_txt.upper()
+    assert audit_beat_sheet_coverage(tmp_path, new_bp) == []
+
+    # Niche must reflect property/real estate speech, not "creator & business growth"
+    niche = infer_niche_from_project(tmp_path)
+    assert "property" in niche.lower() or "real estate" in niche.lower()
+    tr_res = generate_viral_trends_report(
+        tmp_path / "00_reference",
+        tmp_path / "05_research",
+        cfg,
+        local_only=True,
+        project_dir=tmp_path,
+    )
+    hb_txt = (tmp_path / "05_research" / "HOOK_BANK.json").read_text(encoding="utf-8")
+    assert "NOT AVAILABLE" not in hb_txt
+    assert "[KEYWORD]" not in hb_txt
+    assert "creator & business growth" not in hb_txt.lower()
+    assert json.loads(hb_txt)["niche"] == niche
+

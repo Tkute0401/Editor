@@ -563,20 +563,23 @@ def scaffold_draft_blueprint(
         kept_clauses, cut_notes = _trim_clause_fillers_and_false_starts(clauses)
 
         if cold_open_hook and len(kept_clauses) >= 2:
-            # Promote highest-curiosity/question clause (`?`, `wonder`, `problem`, `never`, `bug`) to 0.00s
-            hook_idx = 0
-            best_score = -1
-            for idx, cl in enumerate(kept_clauses):
+            # Promote highest-curiosity/question clause ONLY if strictly better than the opening line
+            def _hook_score(cl: list[WordTimestamp]) -> int:
                 txt = " ".join(w.word.lower() for w in cl)
-                score = sum(
+                return sum(
                     w_val
                     for kw, w_val in (("?", 3), ("wonder", 2), ("capable", 2), ("problem", 1), ("never", 2), ("secret", 2))
                     if kw in txt
                 )
+
+            hook_idx = 0
+            best_score = _hook_score(kept_clauses[0])
+            for idx, cl in enumerate(kept_clauses[1:], start=1):
+                score = _hook_score(cl)
                 if score > best_score and 1.2 <= (cl[-1].end - cl[0].start) <= 6.0:
                     best_score = score
                     hook_idx = idx
-            if hook_idx > 0 and best_score > 0:
+            if hook_idx > 0 and best_score > _hook_score(kept_clauses[0]):
                 promoted = kept_clauses.pop(hook_idx)
                 kept_clauses.insert(0, promoted)
                 cut_notes.append(f"Promoted curiosity cold-open hook: '{' '.join(w.word for w in promoted)}'")
@@ -901,7 +904,7 @@ def scaffold_draft_blueprint(
     write_storyboard_md(project_dir, blueprint, manifest, remapped, conformance=conformance)
     draft_path = project_dir / "03_blueprint" / "edit_blueprint.draft.json"
     atomic_write_text(draft_path, blueprint.model_dump_json(indent=2))
-    scaffold_beat_sheet(project_dir, manifest, segments, ref_targets)
+    scaffold_beat_sheet(project_dir, manifest, segments, ref_targets, blueprint=blueprint, plans=plans_list if raw_segs and remapped else None)
     return blueprint, draft_path, words_txt_path
 
 
@@ -1076,9 +1079,16 @@ def scaffold_beat_sheet(
     manifest: ProjectManifest,
     segments: list[TranscriptSegment],
     ref_targets: dict[str, Any] | None = None,
+    *,
+    blueprint: EditBlueprint | None = None,
+    plans: list[dict[str, Any]] | None = None,
 ) -> Path:
-    """Scaffold `03_blueprint/beat_sheet.md` with reference targets and sentence-level visual intent rows."""
+    """Scaffold `03_blueprint/beat_sheet.md` with reference targets and concrete visual intent rows (zero TODOs)."""
     targets = ref_targets or benchmark_references(project_dir, manifest)
+    if blueprint is not None:
+        fx_str = ", ".join(f"{e.effect_name}@{e.timeline_at:.2f}s" for e in blueprint.effects) or "none"
+    else:
+        fx_str = ", ".join(targets.get("recommended_effects") or []) or "none"
     lines = [
         f"# Beat Sheet — {manifest.project_slug} ({manifest.target_format})",
         "",
@@ -1087,21 +1097,40 @@ def scaffold_beat_sheet(
         f"- **Target Avg Shot Length:** `{targets['avg_shot_len_sec']}s` (max hold `{targets['max_visual_hold_sec']}s`)",
         f"- **MotionCard Cooldown:** `>= {targets['card_cadence_sec']}s` (zero overlapping cards)",
         f"- **Min Speaker Presence:** `{int(targets['min_speaker_ratio'] * 100)}%` (no cutaways on emotional/key claims)",
-        f"- **Default Transition:** `{targets.get('default_transition', 'cut')}` (`whip`/`crossfade` only at topic shifts)",
+        f"- **Default Transition:** `{targets.get('default_transition', 'cut')}` (`whip`/`flash_white` only at topic shifts)",
         f"- **Recommended Grade / Intent:** `{targets.get('recommended_grade', 'clean_creator')}` / `{targets.get('primary_intent', 'general_creator')}`",
-        f"- **Recommended Effects:** `{', '.join(targets.get('recommended_effects') or []) or 'none'}`",
+        f"- **Recommended Effects:** `{fx_str}`",
         "",
         "## Sentence-by-Sentence Edit Intent",
         "",
-        "| Time | What's said | Purpose (`hook`/`claim`/`proof`/`transition`/`CTA`) | Visual treatment (`talking_head`/`punch_in`/`broll`/`motion_card`/`full_graphic`) | Why |",
+        "| Time | What's said | Purpose (`hook`/`claim`/`proof`/`transition`/`CTA`) | Visual treatment (`talking_head`/`punch_in`/`broll`/`motion_card`/`needs_footage`) | Why |",
         "|---|---|---|---|---|",
     ]
+    plan_list = list(plans or [])
     for idx, seg in enumerate(segments):
         txt = seg.text.replace("|", "/").strip()
         if not txt:
             continue
         purpose = "hook" if idx == 0 else ("CTA" if idx == len(segments) - 1 else "claim")
-        lines.append(f"| `{seg.start:.2f}–{seg.end:.2f}` | {txt} | `{purpose}` | `talking_head` | <!-- TODO: explain visual choice --> |")
+        matched_plan = next(
+            (p for p in plan_list if float(p.get("start", 0.0)) < seg.end and float(p.get("end", 0.0)) > seg.start),
+            None,
+        )
+        if matched_plan is not None:
+            ttype = str(matched_plan.get("treatment_type") or "")
+            if ttype == "needs_footage":
+                vis = f"needs_footage ({matched_plan.get('usage_mode')})"
+            elif ttype == "licensed_stock":
+                vis = f"broll ({matched_plan.get('clip_id')})"
+            elif ttype.startswith("generated_"):
+                vis = f"motion_card ({matched_plan.get('template')})"
+            else:
+                vis = str(matched_plan.get("usage_mode") or "talking_head")
+            why = str(matched_plan.get("reason") or "Speaker delivery aligned with pacing targets.").replace("|", "/")
+        else:
+            vis = "talking_head"
+            why = "Opening hook on speaker." if idx == 0 else ("Closing CTA on speaker." if idx == len(segments) - 1 else "Maintain speaker presence and pacing.")
+        lines.append(f"| `{seg.start:.2f}–{seg.end:.2f}` | {txt} | `{purpose}` | `{vis}` | {why} |")
     if len(lines) == 13:
         lines.append("| `0.00–0.00` | *(No transcript segments yet)* | `hook` | `talking_head` | Populate after watching proxy |")
 
@@ -1508,14 +1537,14 @@ def score_broll_candidates(
 
 
 def audit_beat_sheet_coverage(project_dir: Path, blueprint: EditBlueprint) -> list[str]:
-    """Verify `03_blueprint/beat_sheet.md` exists and has no unfinished TODOs when cards/B-rolls are used."""
+    """Verify `03_blueprint/beat_sheet.md` exists and has zero TODO placeholders."""
     bs_path = project_dir / "03_blueprint" / "beat_sheet.md"
     if not bs_path.exists():
         return ["MISSING_BEAT_SHEET: 03_blueprint/beat_sheet.md not found (run `plan` first)."]
     txt = bs_path.read_text(encoding="utf-8")
-    todo_count = txt.count("<!-- TODO:")
-    if todo_count > 0 and (blueprint.brolls or blueprint.motion_cards):
-        return [f"UNFILLED_BEAT_SHEET: {todo_count} beat rows still have '<!-- TODO -->' placeholders."]
+    todo_count = len(re.findall(r"\btodo\b|<!--\s*todo", txt, flags=re.IGNORECASE))
+    if todo_count > 0:
+        return [f"UNFILLED_BEAT_SHEET: {todo_count} beat rows still have TODO placeholders."]
     return []
 
 
