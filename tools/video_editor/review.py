@@ -1646,6 +1646,61 @@ def run_scripted_qa(
         "detail": f"integrated={lufs} LUFS, true_peak={tp} dBFS",
     }
 
+    # 9. Cut-boundary A/V sync drift & static motion guard
+    from .visual_qa import audit_av_sync_drift, detect_static_motion_windows
+
+    sync_res = audit_av_sync_drift(blueprint.cuts, segments or [], tolerance_ms=80.0)
+    sync_delta = (metrics or {}).get("av_sync_delta_sec")
+    if sync_delta is None and cfg.ffprobe_bin and mp4_path.is_file():
+        pr_av = run_subprocess(
+            [str(cfg.ffprobe_bin), "-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "json", str(mp4_path)],
+            timeout_sec=15,
+            cfg=cfg,
+        )
+        if pr_av.returncode == 0:
+            try:
+                st_list = json.loads(pr_av.stdout).get("streams", [])
+                v_d = [float(s["duration"]) for s in st_list if s.get("codec_type") == "video" and s.get("duration")]
+                a_d = [float(s["duration"]) for s in st_list if s.get("codec_type") == "audio" and s.get("duration")]
+                if v_d and a_d:
+                    sync_delta = round(abs(v_d[0] - a_d[0]), 4)
+            except Exception:
+                pass
+    sync_ok = (abs(float(sync_delta)) <= 0.080) if sync_delta is not None else bool(sync_res.get("passed", True))
+    checks["av_sync_drift"] = {
+        "passed": sync_ok,
+        "detail": f"av_sync_delta_sec={sync_delta}, word_drifts={len(sync_res.get('drifts', []))}",
+    }
+
+    static_wins: list[dict[str, float]] = []
+    if mp4_path.is_file():
+        import cv2
+        import numpy as np
+
+        cap_sm = cv2.VideoCapture(str(mp4_path))
+        if cap_sm.isOpened():
+            src_fps = float(cap_sm.get(cv2.CAP_PROP_FPS) or 30.0)
+            step = max(1, int(round(src_fps / 2.0)))
+            prev_g: Any = None
+            diffs: list[float] = []
+            idx_f = 0
+            while len(diffs) < 120:
+                ok_f, fr_s = cap_sm.read()
+                if not ok_f or fr_s is None:
+                    break
+                if idx_f % step == 0:
+                    g = cv2.cvtColor(cv2.resize(fr_s, (180, 320)), cv2.COLOR_BGR2GRAY).astype(np.float32)
+                    if prev_g is not None:
+                        diffs.append(float(np.mean(np.abs(g - prev_g)) / 255.0))
+                    prev_g = g
+                idx_f += 1
+            cap_sm.release()
+            static_wins = detect_static_motion_windows(diffs, fps=2.0, threshold_sec=2.8)
+    checks["static_motion_guard"] = {
+        "passed": len(static_wins) == 0,
+        "detail": f"static_windows_gt_2.8s={len(static_wins)}",
+    }
+
     all_ok = all(bool(v["passed"]) for v in checks.values())
     return {
         "all_passed": all_ok,

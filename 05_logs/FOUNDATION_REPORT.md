@@ -1,7 +1,7 @@
 # Video Editor Upgrade — FOUNDATION PASS Report
 
 **Generated:** 2026-12-06  
-**Workspace:** `c:\Users\Kutet\Downloads\Projects\Digital Supremacy`  
+**Workspace:** ``  
 **Backup Snapshot:** `.video_editor_storage/backups/20261206_000033/` (56 code & small `global_library` files; existing projects `codehub-reel-v5` and `trade-with-edge` untouched)  
 **Test Suite Result (post-final edit):** **49 passed, 0 failed** in `72.89s`  
 **NOT AVAILABLE Count:** **7**
@@ -48,9 +48,9 @@
 ### Acceptance Output (`python -m tools.video_editor.cli preflight` & `smoke`, run post-final edit)
 
 ```text
-[INFO] Storage OK: C:\Users\Kutet\Downloads\Projects\Digital Supremacy\.video_editor_storage (327.99 GB free >= 5.0 GB gate).
+[INFO] Storage OK: .video_editor_storage (327.99 GB free >= 5.0 GB gate).
 [INFO] Hardware: CPU-only mode active (Whisper=medium/int8, threads=8; VoxCPM capped <=800 chars/pass).
-[INFO] FFmpeg OK: C:\Users\Kutet\Downloads\Projects\Digital Supremacy\.video_editor_storage\tools_cache\bin\ffmpeg.exe
+[INFO] FFmpeg OK: .video_editor_storage\tools_cache\bin\ffmpeg.exe
 [INFO] Stock APIs: PEXELS_API_KEY and PIXABAY_API_KEY not set (optional). Stage 2 council will use Drive/local B-roll + motion cards.
 [INFO] Remotion ready (@remotion/cli 4.0.242, browser=msedge.exe) under Node.
 [INFO] 3-way video-editor SKILL.md SHA-256 parity verified.
@@ -59,7 +59,7 @@
 ```json
 {
   "project_slug": "smoke-baseline",
-  "project_dir": "C:\\Users\\Kutet\\Downloads\\Projects\\Digital Supremacy\\.video_editor_storage\\projects\\smoke-baseline",
+  "project_dir": ".video_editor_storage\\projects\\smoke-baseline",
   "versions": {
     "python": "3.12.10",
     "node": "v26.14.0",
@@ -228,7 +228,7 @@ Current `python -m tools.video_editor.cli llm usage` output:
   - Verified on `trade-with-edge/01_input/raw/raw_001.mp4` (`t=2.0s`): `{'detected': True, 'status': 'ok', 'score': 0.9236, 'eyeline_y': 0.41, 'headroom_pct': 0.347, 'passed': True}`.
 - **WinError 5 Retry (`config.py`, `render_ffmpeg.py`):** Added `replace_with_retry(src, dst, retries=3, delay_sec=1.0)` handling `PermissionError` (`winerror == 5`) and applied to `atomic_write_text`, final MP4 rename, and `sync_video_editor_skills`.
 - **HTTPS SSL Context (`config.py`, `ingest.py`, `stock_finder.py`):** Added `build_https_ssl_context()` (`truststore` preferred, `certifi` fallback), `install_urllib_https_opener()` invoked in `load_config()`, and `urlopen_https()`.
-- **Doc & Label Alignment (`tools/video_editor/WORKFLOW.md`, `skills/video-editor/SKILL.md`, `agents/video-editor/SKILL.md`, `C:\Users\Kutet\.gemini\config\skills\video-editor\SKILL.md`, `schemas.py`):** Updated native 1x resolution claims (no 2x supersampling), `format_1_shorts`, `Mentor Council (<=12, default 8 specialists)`, and synced all 3 `SKILL.md` copies via `preflight --sync-skills`.
+- **Doc & Label Alignment (`tools/video_editor/WORKFLOW.md`, `skills/video-editor/SKILL.md`, `agents/video-editor/SKILL.md`, `~/.gemini/...`, `schemas.py`):** Updated native 1x resolution claims (no 2x supersampling), `format_1_shorts`, `Mentor Council (<=12, default 8 specialists)`, and synced all 3 `SKILL.md` copies via `preflight --sync-skills`.
 - **`SKILL_DRIFT` Normalization (`preflight.py`):** `_normalized_skill_sha256` normalizes CRLF/LF line endings and strips trailing line whitespace before SHA-256 comparison; `sync_video_editor_skills` writes canonical normalized LF output to all 3 locations.
 - Added `tools/video_editor/tests/test_foundation_phase5.py`.
 
@@ -240,9 +240,9 @@ Command: `.video_editor_storage\.venv\Scripts\python.exe -m pytest -v`
 
 ```text
 ============================= test session starts =============================
-platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\Kutet\Downloads\Projects\Digital Supremacy\.video_editor_storage\.venv\Scripts\python.exe
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- .video_editor_storage\.venv\Scripts\python.exe
 cachedir: .pytest_cache
-rootdir: C:\Users\Kutet\Downloads\Projects\Digital Supremacy
+rootdir: 
 configfile: pytest.ini
 testpaths: tests, tools/video_editor/tests
 plugins: anyio-4.16.0
@@ -343,7 +343,7 @@ tools/video_editor/tests/test_foundation_phase5.py::test_skill_drift_normalizes_
 - `tools/video_editor/WORKFLOW.md`
 - `skills/video-editor/SKILL.md`
 - `agents/video-editor/SKILL.md`
-- `C:\Users\Kutet\.gemini\config\skills\video-editor\SKILL.md` (synced copy)
+- `~/.gemini/...` (synced copy)
 
 ---
 

@@ -31,10 +31,10 @@
       - `audio_boundaries`: `13/13 PASS`
     - **PiP `flow_diagram` (`stock_006`)**: updated to `"SMART MONEY"` / `"RETAIL"` (`min_text_px=142`, `min_text_px_at_final=58`).
     - **Deliverables**:
-      - [final_ready.mp4](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/.video_editor_storage/projects/trade-with-edge-v6/04_output/final_ready.mp4)
-      - [CAPTION_LANES.csv](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/.video_editor_storage/projects/trade-with-edge-v6/04_output/CAPTION_LANES.csv)
-      - [caption_smallest_clearance_sheet.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/.video_editor_storage/projects/trade-with-edge-v6/05_research/caption_smallest_clearance_sheet.jpg)
-      - [REVIEW.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/.video_editor_storage/projects/trade-with-edge-v6/04_output/REVIEW.md)
+      - [final_ready.mp4](.video_editor_storage/projects/trade-with-edge-v6/04_output/final_ready.mp4)
+      - [CAPTION_LANES.csv](.video_editor_storage/projects/trade-with-edge-v6/04_output/CAPTION_LANES.csv)
+      - [caption_smallest_clearance_sheet.jpg](.video_editor_storage/projects/trade-with-edge-v6/05_research/caption_smallest_clearance_sheet.jpg)
+      - [REVIEW.md](.video_editor_storage/projects/trade-with-edge-v6/04_output/REVIEW.md)
 
 ---
 
@@ -60,7 +60,7 @@
   - Registered into `effects_catalog.json` (`source="universal_resources"`, usable **only** with `--allow-unknown-license` when `--client-delivery` is off): **`20` transition overlays** (`>=1080x1920` no-upscale), **`20` SFX**, and **`6` music beds**.
 - **Contact Sheets & Artifacts**:
   - `12` 6-frame contact sheets under `05_research/universal_resources_sheets/`.
-  - [UNIVERSAL_RESOURCES_CATALOG.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/05_research/UNIVERSAL_RESOURCES_CATALOG.md)
-  - [UNIVERSAL_RESOURCES_CATALOG.json](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/05_research/UNIVERSAL_RESOURCES_CATALOG.json)
-  - [EXCLUDED_REPORT.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/05_research/EXCLUDED_REPORT.md)
-  - [UNIVERSAL_RESOURCES_PROVENANCE.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/05_research/UNIVERSAL_RESOURCES_PROVENANCE.md)
+  - [UNIVERSAL_RESOURCES_CATALOG.md](05_research/UNIVERSAL_RESOURCES_CATALOG.md)
+  - [UNIVERSAL_RESOURCES_CATALOG.json](05_research/UNIVERSAL_RESOURCES_CATALOG.json)
+  - [EXCLUDED_REPORT.md](05_research/EXCLUDED_REPORT.md)
+  - [UNIVERSAL_RESOURCES_PROVENANCE.md](05_research/UNIVERSAL_RESOURCES_PROVENANCE.md)

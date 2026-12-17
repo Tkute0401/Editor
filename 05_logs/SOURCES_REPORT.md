@@ -1,7 +1,7 @@
 # Video Editor Upgrade — SUPPLY PASS Report
 
 **Generated:** 2026-12-06  
-**Workspace:** `c:\Users\Kutet\Downloads\Projects\Digital Supremacy`  
+**Workspace:** ``  
 **Backup Snapshot:** `.video_editor_storage/backups/supply_20261206_043419/` (`115` code & `global_library` small metadata files; existing projects `codehub-reel-v5` and `trade-with-edge` untouched)  
 **Test Suite Result (post-final edit):** **70 passed, 0 failed** in `117.02s (0:01:57)`  
 **Secret Leak Scan Result:** `SECRET_LEAK_SCAN_COUNT: 0 []` (`14` `.env` key/token values checked across code, docs, licenses, logs)  
@@ -121,20 +121,20 @@
   - `render_quote_screenshot` & `capture_webpage_screenshot` populate provenance (`generated` / `webpage_screenshot`) cleanly so `verify_project_sources` + `LICENSE_LEDGER.csv` pass on golden renders.
 
 ### Official License Pages Read (All Verified `2026-12-06`, Summary `<= 10` Quoted Words per File)
-- [licenses/archive_org.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/licenses/archive_org.md) — `https://archive.org/about/terms.php` (read `2026-12-06`)
-- [licenses/nasa.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/licenses/nasa.md) — `https://www.nasa.gov/multimedia/guidelines/index.html` (read `2026-12-06`)
-- [licenses/wikimedia.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/licenses/wikimedia.md) — `https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia` (read `2026-12-06`)
-- [licenses/openverse.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/licenses/openverse.md) — `https://openverse.org/about` (read `2026-12-06`)
-- [licenses/pond5_public_domain.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/licenses/pond5_public_domain.md) — `https://www.pond5.com/legal/license` (read `2026-12-06`)
-- [licenses/pond5_paid.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/licenses/pond5_paid.md) — `https://www.pond5.com/legal/license` (read `2026-12-06`)
-- [licenses/storyblocks.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/licenses/storyblocks.md) — `https://www.storyblocks.com/license` (read `2026-12-06`)
-- [licenses/artgrid.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/licenses/artgrid.md) — `https://artgrid.io/legal/license` (read `2026-12-06`)
-- [licenses/filmpac.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/licenses/filmpac.md) — `https://filmpac.com/license/` (read `2026-12-06`)
-- [licenses/clip_cafe.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/licenses/clip_cafe.md) — `https://clip.cafe/terms` (read `2026-12-06`)
-- [licenses/coverr.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/licenses/coverr.md) — `https://coverr.co/license` & `https://api.coverr.co/docs/` (read `2026-12-06`)
-- [licenses/pixabay.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/licenses/pixabay.md) — `https://pixabay.com/service/license-summary/` (read `2026-12-06`)
-- [licenses/pexels.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/licenses/pexels.md) — `https://www.pexels.com/license/` (read `2026-12-06`)
-- [licenses/cloudflare_flux.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/licenses/cloudflare_flux.md) — `https://huggingface.co/black-forest-labs/FLUX.1-schnell` & `https://developers.cloudflare.com/workers-ai/platform/pricing/` (read `2026-12-06`)
+- [licenses/archive_org.md](licenses/archive_org.md) — `https://archive.org/about/terms.php` (read `2026-12-06`)
+- [licenses/nasa.md](licenses/nasa.md) — `https://www.nasa.gov/multimedia/guidelines/index.html` (read `2026-12-06`)
+- [licenses/wikimedia.md](licenses/wikimedia.md) — `https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia` (read `2026-12-06`)
+- [licenses/openverse.md](licenses/openverse.md) — `https://openverse.org/about` (read `2026-12-06`)
+- [licenses/pond5_public_domain.md](licenses/pond5_public_domain.md) — `https://www.pond5.com/legal/license` (read `2026-12-06`)
+- [licenses/pond5_paid.md](licenses/pond5_paid.md) — `https://www.pond5.com/legal/license` (read `2026-12-06`)
+- [licenses/storyblocks.md](licenses/storyblocks.md) — `https://www.storyblocks.com/license` (read `2026-12-06`)
+- [licenses/artgrid.md](licenses/artgrid.md) — `https://artgrid.io/legal/license` (read `2026-12-06`)
+- [licenses/filmpac.md](licenses/filmpac.md) — `https://filmpac.com/license/` (read `2026-12-06`)
+- [licenses/clip_cafe.md](licenses/clip_cafe.md) — `https://clip.cafe/terms` (read `2026-12-06`)
+- [licenses/coverr.md](licenses/coverr.md) — `https://coverr.co/license` & `https://api.coverr.co/docs/` (read `2026-12-06`)
+- [licenses/pixabay.md](licenses/pixabay.md) — `https://pixabay.com/service/license-summary/` (read `2026-12-06`)
+- [licenses/pexels.md](licenses/pexels.md) — `https://www.pexels.com/license/` (read `2026-12-06`)
+- [licenses/cloudflare_flux.md](licenses/cloudflare_flux.md) — `https://huggingface.co/black-forest-labs/FLUX.1-schnell` & `https://developers.cloudflare.com/workers-ai/platform/pricing/` (read `2026-12-06`)
 
 ### Phase 3c Live Check Results
 - `COVERR_CHECK`: `{'ok': True, 'results': 1, 'first_title': 'coverr_2dBNwT4nlO', 'terms_confirmed': False}` (`stock_api_usage.json`: `coverr_requests_hour: 1` <= `40`)
@@ -194,7 +194,7 @@ templates_used: ['breakout_volume', 'candles_draw', 'checklist_reveal', 'flow_di
   - Added `cli library --clear <file> --license-kind <kind> --source-url <url> --proof <file>`.
   - Added `cli render --client-delivery` (blocks render if any used asset has `license=UNKNOWN` or unverified provenance; default non-flag render warns and writes `04_output/ASSET_RISK.md`).
 - **Guide & Skill Parity (`LIBRARY_CLEARING.md`, `WORKFLOW.md`, `skills/video-editor/SKILL.md`, `agents/video-editor/SKILL.md`):**
-  - Wrote [LIBRARY_CLEARING.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/LIBRARY_CLEARING.md).
+  - Wrote [LIBRARY_CLEARING.md](LIBRARY_CLEARING.md).
   - Updated `WORKFLOW.md` and `skills/video-editor/SKILL.md`.
   - Ran `cli preflight --sync-skills`: `[INFO] 3-way video-editor SKILL.md SHA-256 parity verified.`
 
@@ -212,9 +212,9 @@ Command: `.video_editor_storage\.venv\Scripts\python.exe -m pytest -v`
 
 ```text
 ============================= test session starts =============================
-platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\Kutet\Downloads\Projects\Digital Supremacy\.video_editor_storage\.venv\Scripts\python.exe
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- .video_editor_storage\.venv\Scripts\python.exe
 cachedir: .pytest_cache
-rootdir: C:\Users\Kutet\Downloads\Projects\Digital Supremacy
+rootdir: 
 configfile: pytest.ini
 testpaths: tests, tools/video_editor/tests
 plugins: anyio-4.16.0

@@ -85,9 +85,9 @@
 ### Preflight & 3-Way Skill Parity
 ```text
 Synced video-editor SKILL.md across skills/, agents/, and global config.
-[INFO] Storage OK: C:\Users\Kutet\Downloads\Projects\Digital Supremacy\.video_editor_storage (335.60 GB free >= 5.0 GB gate).
+[INFO] Storage OK: .video_editor_storage (335.60 GB free >= 5.0 GB gate).
 [INFO] Hardware: CPU-only mode active (Whisper=medium/int8, threads=8; VoxCPM capped <=800 chars/pass).
-[INFO] FFmpeg OK: C:\Users\Kutet\Downloads\Projects\Digital Supremacy\.video_editor_storage\tools_cache\bin\ffmpeg.exe
+[INFO] FFmpeg OK: .video_editor_storage\tools_cache\bin\ffmpeg.exe
 [INFO] Stock APIs: PEXELS_API_KEY and PIXABAY_API_KEY not set (optional). Stage 2 council will use Drive/local B-roll + motion cards.
 [INFO] Remotion ready (@remotion/cli 4.0.242, browser=msedge.exe) under Node.
 [INFO] 3-way video-editor SKILL.md SHA-256 parity verified.
@@ -96,9 +96,9 @@ Synced video-editor SKILL.md across skills/, agents/, and global config.
 ### Full Pytest Suite (`pytest -v`)
 ```text
 ============================= test session starts =============================
-platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\Kutet\Downloads\Projects\Digital Supremacy\.video_editor_storage\.venv\Scripts\python.exe
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- .video_editor_storage\.venv\Scripts\python.exe
 cachedir: .pytest_cache
-rootdir: C:\Users\Kutet\Downloads\Projects\Digital Supremacy
+rootdir: 
 configfile: pytest.ini
 testpaths: tests, tools/video_editor/tests
 plugins: anyio-4.16.0

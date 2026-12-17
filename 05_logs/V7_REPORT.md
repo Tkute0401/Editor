@@ -3,19 +3,19 @@
 - **Date**: `2026-12-09`
 - **Backup**: `.video_editor_storage/backups/v7_pass_20261209_222619` (`tools/video_editor` + `skills/video-editor-effects`; `trade-with-edge-v6` and Arthenic untouched)
 - **Preflight**: `python -m tools.video_editor.cli preflight` exited `0` (`310.21 GB free >= 5.0 GB`, CPU-only mode, Remotion `4.0.242`, 3-way `SKILL.md` SHA-256 parity verified)
-- **Full Pytest Suite**: `python -m pytest tests tools/video_editor/tests -v` -> **`126 passed in 462.04s (0:07:42)`** (`0` failed, `0` skipped; includes `7 passed` in [test_v7_regressions.py](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/tools/video_editor/tests/test_v7_regressions.py))
+- **Full Pytest Suite**: `python -m pytest tests tools/video_editor/tests -v` -> **`126 passed in 462.04s (0:07:42)`** (`0` failed, `0` skipped; includes `7 passed` in [test_v7_regressions.py](tools/video_editor/tests/test_v7_regressions.py))
 
 ---
 
 ## 1. Deliverables
 
 - **v7 Client Delivery Render** (`--client-delivery --strict --yes-ffmpeg-cards`, cleared assets only):
-  [trade-with-edge-v7_client/04_output/final_ready.mp4](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/.video_editor_storage/projects/trade-with-edge-v7_client/04_output/final_ready.mp4) (`1080x1920`, `30.0 fps`, `38.167 s`, `av_sync_delta = 0.0287 s`, `-14.0 LUFS`, `-1.0 dBFS`)
+  [trade-with-edge-v7_client/04_output/final_ready.mp4](.video_editor_storage/projects/trade-with-edge-v7_client/04_output/final_ready.mp4) (`1080x1920`, `30.0 fps`, `38.167 s`, `av_sync_delta = 0.0287 s`, `-14.0 LUFS`, `-1.0 dBFS`)
 - **v7 Draft Render** (`--allow-unknown-license --strict --yes-ffmpeg-cards`, `6` `universal_resources` assets + `DRAFT - UNCLEARED ASSETS` burn-in):
-  [trade-with-edge-v7_draft/04_output/final_ready.mp4](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/.video_editor_storage/projects/trade-with-edge-v7_draft/04_output/final_ready.mp4) (`1080x1920`, `30.0 fps`, `38.167 s`, `av_sync_delta = 0.0287 s`, `-14.0 LUFS`, `-1.0 dBFS`)
-- **Approved Storyboard**: [storyboard.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/03_blueprint/storyboard.md) (approved via `03_blueprint/storyboard.approved`)
-- **Reference Analysis (`DgkglznSK1M`)**: [REFERENCE_ANALYSIS.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/01_input/reference/ig/DgkglznSK1M/REFERENCE_ANALYSIS.md)
-- **Universal Resources Provenance**: [UNIVERSAL_RESOURCES_PROVENANCE.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/05_research/UNIVERSAL_RESOURCES_PROVENANCE.md)
+  [trade-with-edge-v7_draft/04_output/final_ready.mp4](.video_editor_storage/projects/trade-with-edge-v7_draft/04_output/final_ready.mp4) (`1080x1920`, `30.0 fps`, `38.167 s`, `av_sync_delta = 0.0287 s`, `-14.0 LUFS`, `-1.0 dBFS`)
+- **Approved Storyboard**: [storyboard.md](03_blueprint/storyboard.md) (approved via `03_blueprint/storyboard.approved`)
+- **Reference Analysis (`DgkglznSK1M`)**: [REFERENCE_ANALYSIS.md](01_input/reference/ig/DgkglznSK1M/REFERENCE_ANALYSIS.md)
+- **Universal Resources Provenance**: [UNIVERSAL_RESOURCES_PROVENANCE.md](05_research/UNIVERSAL_RESOURCES_PROVENANCE.md)
 
 ---
 
@@ -49,10 +49,10 @@ All non-regression gates remained clean across **both** final renders (`cli revi
 | `loudness` | `-14 LUFS`, `<= -1 dBFS` | `-14.0 LUFS`, `-1.0 dBFS` | **`-14.0 LUFS`, `-1.0 dBFS`** | **`-14.0 LUFS`, `-1.0 dBFS`** | **NO REGRESSION** |
 
 Review summaries:
-- [v7_client REVIEW.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/.video_editor_storage/projects/trade-with-edge-v7_client/04_output/REVIEW.md)
-- [v7_draft REVIEW.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/.video_editor_storage/projects/trade-with-edge-v7_draft/04_output/REVIEW.md)
-- [v7_client ASSET_RISK.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/.video_editor_storage/projects/trade-with-edge-v7_client/04_output/ASSET_RISK.md) (`0` unknown-license assets)
-- [v7_draft ASSET_RISK.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/.video_editor_storage/projects/trade-with-edge-v7_draft/04_output/ASSET_RISK.md) (`6` `universal_resources` assets flagged for non-client draft use)
+- [v7_client REVIEW.md](.video_editor_storage/projects/trade-with-edge-v7_client/04_output/REVIEW.md)
+- [v7_draft REVIEW.md](.video_editor_storage/projects/trade-with-edge-v7_draft/04_output/REVIEW.md)
+- [v7_client ASSET_RISK.md](.video_editor_storage/projects/trade-with-edge-v7_client/04_output/ASSET_RISK.md) (`0` unknown-license assets)
+- [v7_draft ASSET_RISK.md](.video_editor_storage/projects/trade-with-edge-v7_draft/04_output/ASSET_RISK.md) (`6` `universal_resources` assets flagged for non-client draft use)
 
 ---
 
@@ -62,25 +62,25 @@ Benchmarked on this CPU (`1080x1920`, `30 fps`, `3.0 s` sample via `render_catal
 
 | Effect | Timeline Window / Role | Tier / Impl | Cost Class | 3.0s Render Time | Contact Sheet |
 |---|---|---|---|---:|---|
-| `word_slam` | `0.08 s` (`Institutional`, Tier A/hook) | Tier A / `ass` | `cheap` | **`0.603 s`** | [word_slam_sheet.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/05_research/v7_effect_sheets/word_slam_sheet.jpg) |
-| `moody_grade` | `0.00 s`–`38.17 s` (`market`, reel-wide grade) | Tier A / `ffmpeg` | `cheap` | **`1.952 s`** | [moody_grade_sheet.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/05_research/v7_effect_sheets/moody_grade_sheet.jpg) |
-| `punch_zoom` | `7.51 s` (`buying`), `17.08 s` (`focus`) | Tier A / `ffmpeg` | `cheap` | **`0.599 s`** | [punch_zoom_sheet.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/05_research/v7_effect_sheets/punch_zoom_sheet.jpg) |
-| `light_leak` | `10.58 s` (`concepts`, topic switch) | Tier A / `ffmpeg` | `cheap` | **`0.999 s`** | [light_leak_sheet.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/05_research/v7_effect_sheets/light_leak_sheet.jpg) |
-| `flash_white` | `18.22 s` (`Agar`, cut transition) | Tier A / `ffmpeg` | `cheap` | **`1.157 s`** | [flash_white_sheet.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/05_research/v7_effect_sheets/flash_white_sheet.jpg) |
-| `glow_burst` | `23.12 s` (`Toh`, RGB24 accent screen blend) | Tier A / `ffmpeg` | `medium` | **`1.293 s`** | [glow_burst_sheet.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/05_research/v7_effect_sheets/glow_burst_sheet.jpg) |
-| `dm_cta` | `34.12 s` (`click`, CTA glass overlay) | Tier B / `ffmpeg` | `medium` | **`3.592 s`** | [dm_cta_sheet.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/05_research/v7_effect_sheets/dm_cta_sheet.jpg) |
-| `paper_tear_universal` | `5.68 s` & `30.11 s` (`v7_draft` B-roll overlays) | `universal_resources` / `ffmpeg` | `cheap` | **`0.783 s`** | [paper_tear_universal_sheet.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/05_research/v7_effect_sheets/paper_tear_universal_sheet.jpg) |
+| `word_slam` | `0.08 s` (`Institutional`, Tier A/hook) | Tier A / `ass` | `cheap` | **`0.603 s`** | [word_slam_sheet.jpg](05_research/v7_effect_sheets/word_slam_sheet.jpg) |
+| `moody_grade` | `0.00 s`–`38.17 s` (`market`, reel-wide grade) | Tier A / `ffmpeg` | `cheap` | **`1.952 s`** | [moody_grade_sheet.jpg](05_research/v7_effect_sheets/moody_grade_sheet.jpg) |
+| `punch_zoom` | `7.51 s` (`buying`), `17.08 s` (`focus`) | Tier A / `ffmpeg` | `cheap` | **`0.599 s`** | [punch_zoom_sheet.jpg](05_research/v7_effect_sheets/punch_zoom_sheet.jpg) |
+| `light_leak` | `10.58 s` (`concepts`, topic switch) | Tier A / `ffmpeg` | `cheap` | **`0.999 s`** | [light_leak_sheet.jpg](05_research/v7_effect_sheets/light_leak_sheet.jpg) |
+| `flash_white` | `18.22 s` (`Agar`, cut transition) | Tier A / `ffmpeg` | `cheap` | **`1.157 s`** | [flash_white_sheet.jpg](05_research/v7_effect_sheets/flash_white_sheet.jpg) |
+| `glow_burst` | `23.12 s` (`Toh`, RGB24 accent screen blend) | Tier A / `ffmpeg` | `medium` | **`1.293 s`** | [glow_burst_sheet.jpg](05_research/v7_effect_sheets/glow_burst_sheet.jpg) |
+| `dm_cta` | `34.12 s` (`click`, CTA glass overlay) | Tier B / `ffmpeg` | `medium` | **`3.592 s`** | [dm_cta_sheet.jpg](05_research/v7_effect_sheets/dm_cta_sheet.jpg) |
+| `paper_tear_universal` | `5.68 s` & `30.11 s` (`v7_draft` B-roll overlays) | `universal_resources` / `ffmpeg` | `cheap` | **`0.783 s`** | [paper_tear_universal_sheet.jpg](05_research/v7_effect_sheets/paper_tear_universal_sheet.jpg) |
 
 Additional verification sheets:
-- [v7_client caption_smallest_clearance_sheet.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/.video_editor_storage/projects/trade-with-edge-v7_client/05_research/caption_smallest_clearance_sheet.jpg)
-- [v7_client caption_tightest_content_sheet.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/.video_editor_storage/projects/trade-with-edge-v7_client/05_research/caption_tightest_content_sheet.jpg)
-- [v7_draft caption_smallest_clearance_sheet.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/.video_editor_storage/projects/trade-with-edge-v7_draft/05_research/caption_smallest_clearance_sheet.jpg)
+- [v7_client caption_smallest_clearance_sheet.jpg](.video_editor_storage/projects/trade-with-edge-v7_client/05_research/caption_smallest_clearance_sheet.jpg)
+- [v7_client caption_tightest_content_sheet.jpg](.video_editor_storage/projects/trade-with-edge-v7_client/05_research/caption_tightest_content_sheet.jpg)
+- [v7_draft caption_smallest_clearance_sheet.jpg](.video_editor_storage/projects/trade-with-edge-v7_draft/05_research/caption_smallest_clearance_sheet.jpg)
 
 ---
 
 ## 5. `universal_resources` Assets Used in `trade-with-edge-v7_draft`
 
-Recorded automatically in [UNIVERSAL_RESOURCES_PROVENANCE.md](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/05_research/UNIVERSAL_RESOURCES_PROVENANCE.md) (all `cleared = no`, blocked under `--client-delivery`):
+Recorded automatically in [UNIVERSAL_RESOURCES_PROVENANCE.md](05_research/UNIVERSAL_RESOURCES_PROVENANCE.md) (all `cleared = no`, blocked under `--client-delivery`):
 - `All Editing Pack/Paper Bg/Paper Animation/Paper Tear Overlays/Paper Tear Overlays/Paper Tear 14.mp4` (`transition_overlay`)
 - `All Editing Pack/Paper Bg/Paper Animation/Paper Tear Overlays/Paper Tear Overlays/Paper Tear 15.mp4` (`transition_overlay`)
 - `new sound effect/mixkit-in-and-out-zoom-sound-2622.wav` (`sfx`)

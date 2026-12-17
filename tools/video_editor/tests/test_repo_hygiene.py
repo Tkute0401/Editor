@@ -20,7 +20,6 @@ def test_no_hardcoded_machine_paths_in_tracked_files() -> None:
         if (
             "node_modules" in rel
             or rel.endswith("package-lock.json")
-            or rel.startswith("05_logs/")
             or rel.startswith("ds_tutorial_studio/.tmp_audio/")
             or rel == "tools/video_editor/tests/test_repo_hygiene.py"
         ):

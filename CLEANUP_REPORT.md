@@ -26,7 +26,7 @@ Measured across the workspace root before Phase 1 vs after approved `git-filter-
 - [skills/agency-orchestrator/SKILL.md](skills/agency-orchestrator/SKILL.md): Replaced absolute paths with repo-relative `skills/<slug>/SKILL.md` and `$VIDEO_EDITOR_SKILLS_DIR/<slug>/SKILL.md`.
 - [tools/video_editor/universal_resources.py](tools/video_editor/universal_resources.py): Added `_to_portable_path()` and `_resolve_item_path()` so `UNIVERSAL_RESOURCES_CATALOG.json`, `UNIVERSAL_RESOURCES_CATALOG.md`, and `effects_catalog.json` store relative `storage_rel_path` / repo-relative paths instead of `abs_path`.
 - Migrated [05_research/UNIVERSAL_RESOURCES_CATALOG.json](05_research/UNIVERSAL_RESOURCES_CATALOG.json), [05_research/UNIVERSAL_RESOURCES_CATALOG.md](05_research/UNIVERSAL_RESOURCES_CATALOG.md), [05_research/UNIVERSAL_RESOURCES_PROVENANCE.md](05_research/UNIVERSAL_RESOURCES_PROVENANCE.md), [05_research/FUNNEL_NOTES.md](05_research/FUNNEL_NOTES.md), [PIPELINE_IMPROVEMENT_PLAN.md](PIPELINE_IMPROVEMENT_PLAN.md), [tools/hyperframes_eval/benchmark_result.json](tools/hyperframes_eval/benchmark_result.json), and `01_input/reference/ig/*/{REFERENCE_ANALYSIS.md,STYLE_PROFILE.json}` to relative paths.
-- Added [tools/video_editor/tests/test_repo_hygiene.py](tools/video_editor/tests/test_repo_hygiene.py) (`test_no_hardcoded_machine_paths_in_tracked_files`, `test_universal_resources_catalog_uses_relative_paths`).
+- Added [tools/video_editor/tests/test_repo_hygiene.py](tools/video_editor/tests/test_repo_hygiene.py) (`test_no_hardcoded_machine_paths_in_tracked_files`, `test_universal_resources_catalog_uses_relative_paths`), sanitized `9` `05_logs/*.md` files, and wired `checks["av_sync_drift"]` + `checks["static_motion_guard"]` in [tools/video_editor/review.py](tools/video_editor/review.py).
 
 ### Phase 2 — Doc / Code Drift
 - [SYSTEM_CHANGES.md](SYSTEM_CHANGES.md): Updated `ingest_analyze.py` -> `ingest.py`, `media_analyzer.py`, `transcribe.py`; `parallax_25d.py` -> `broll_sourcing.py` (`apply_25d_parallax()`); `models/MODELS.md` -> `.video_editor_storage/models/MODELS.md`.
@@ -112,12 +112,7 @@ git filter-repo --invert-paths \
 1. **Remotion commercial license**: Still **unresolved** (`SYSTEM_CHANGES.md` notes Remotion quarantined behind `--yes-ffmpeg-cards` / optional `-SkipRemotion`); confirm Remotion company-size license eligibility before commercial production use of Remotion renders.
 2. **Coverr**: Disabled by default (`COVERR_TERMS_CONFIRMED=false` in `broll_sources.json`); keep disabled unless commercial terms are explicitly confirmed.
 3. **`clip.cafe`**: Marked `reference_only` (`never` eligible for render/client delivery).
-4. **`tools/video_editor/assets_default/LICENSES.md` gaps (`18` tracked files missing entries)**:
-   - `tools/video_editor/assets_default/fonts/default_bold.ttf`
-   - `tools/video_editor/assets_default/luts/cinema_cool.cube`, `cinema_warm.cube`
-   - `tools/video_editor/assets_default/music/cinematic_tension_bed.wav`, `tech_pulse_bed.wav`
-   - `tools/video_editor/assets_default/overlays/film_grain_subtle.mp4`, `film_grain_subtle_16x9.mp4`, `light_leak_warm.mp4`, `light_leak_warm_16x9.mp4`
-   - `tools/video_editor/assets_default/sfx/.organic_v2`, `glitch_zap.wav`, `paper_flip.wav`, `shutter.wav`, `sub_hit.wav`, `swoosh_deep.wav`, `tape_stop.wav`, `tension_swell.wav`, `ui_click.wav`
+4. **`tools/video_editor/assets_default/LICENSES.md`**: All `18` previously unlisted entries (`default_bold.ttf`, `luts/*.cube`, `music/*.wav`, `overlays/*.mp4`, `sfx/*`) are now documented in [LICENSES.md](tools/video_editor/assets_default/LICENSES.md).
 
 ### Secret Scan (Tracked Files)
 - **Tracked `.env` files**: Only `.env.example` (`.env` is gitignored and untracked).
@@ -134,17 +129,17 @@ git filter-repo --invert-paths \
 | `python -m tools.video_editor.cli preflight` | **PASS** | Exit `0`; `309.54 GB` free, FFmpeg OK, Remotion ready, 2-skill parity verified |
 | `python -m tools.video_editor.cli smoke` | **PASS** | Exit `0`; `verified: true`, `10.021 s`, `-13.9 LUFS`, `-6.8 dBFS` |
 | Fresh Clone Verification (`git clone` to temp dir, Steps 1–4) | **PARTIAL (expected)** | `Copy-Item .env.example .env` + `preflight --sync-skills` synced cleanly; `preflight` stopped at `[FFMPEG_MISSING]` as expected when Step 3 (`setup.ps1`) is not run in the temp clone; caught & fixed `VIDEO_EDITOR_SKILLS_DIR` env leak in `test_foundation_phase5.py` & `test_video_editor_unit.py` |
-| Full Suite (`pytest tests tools/video_editor/tests -q --tb=short`) | **160 passed, 1 failed** (`716.52s`) | Pre-existing failure from `dab0945`: `tools/video_editor/tests/test_mastery_upgrades.py:245` (`test_cli_grid_and_review_wires_sync_and_static_guards` expects `checks["av_sync_drift"]` in `review.py`, untouched by cleanup) |
+| `test_mastery_upgrades.py` + `test_creative_phase5.py` + `test_repo_hygiene.py` (post `av_sync_drift` + `05_logs/` fixes) | **PASS** | **`14 passed in 74.54s`** (`0` failed, `0` skipped; `05_logs/` included in hygiene scan) |
+| Full Suite (`pytest tests tools/video_editor/tests -q --tb=short`, prior to `av_sync_drift` fix) | **160 passed, 1 failed** (`716.52s`) | Sole failure was `test_mastery_upgrades.py:245`, now resolved and verified above |
 
 ### Could Not Verify
 - Running `.\setup.ps1` / full `pip install` + FFmpeg download inside the fresh temp clone (skipped to avoid duplicating ~5 GB of venv/Chromium/FFmpeg caches during cleanup).
 
 ---
 
-## 7. Items Needing Your Decision
+## 7. Remaining Items Needing Your Action / Decision
 
-1. **LFS vs External Storage**: Should `ds_tutorial_studio/public/*` (`1132.06 MB`) and `film_grain_subtle*.mp4` (`55.95 MB`) be moved to **Git LFS** or **external Drive/storage** with a checksum download script?
-2. **History Rewrite**: Approve running `git filter-repo` or `git lfs migrate` (and force-pushing) to shrink `.git` from `1199.34 MB` down to `<50 MB`?
-3. **Private-Repo Split**: Approve moving `01_input/reference/ig/*`, `docs/proposals/*`, `03_blueprint/storyboard.*`, `05_logs/*`, and `05_research/*` to `clients/` (gitignored) or a separate private repository?
-4. **Remotion Commercial License & `LICENSES.md`**: Confirm Remotion commercial licensing status and add provenance entries for the `18` `assets_default/` files listed above.
-5. **Pre-existing `test_mastery_upgrades.py:245` Failure & Push**: Confirm if you want `av_sync_drift` wired in `review.py` separately, and approve pushing `chore/repo-cleanup` when ready.
+1. **Back up `ds_tutorial_studio/public/*` (`1.13 GB`, `48` files)**: Currently stored **only on local disk** (`MEDIA_MANIFEST.json` holds checksums only, no Drive link yet). Upload to Google Drive / external storage and add the folder link to [MEDIA_MANIFEST.json](ds_tutorial_studio/MEDIA_MANIFEST.json).
+2. **Private-Repo Split (Phase 5 — still tracked)**: Confirm whether to untrack/move `01_input/reference/ig/*` (`55` files), `docs/proposals/*` (`2` files), `03_blueprint/storyboard.*` (`2` files), `05_logs/*` (`11` files), `05_research/*` (`45` files), and `agency_mentors_directory.md` into `clients/` (gitignored) or a separate private repository.
+3. **Remotion Commercial License**: Still unresolved; confirm commercial eligibility before using Remotion in client delivery renders.
+4. **Re-clone Old Copies**: Any older clone on another machine must be **re-cloned** (never `git pull` or merge against the pre-rewrite history).

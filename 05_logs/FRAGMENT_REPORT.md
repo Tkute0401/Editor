@@ -4,7 +4,7 @@
 - **Backup Snapshot:** `.video_editor_storage/backups/fragment_20261208_030356/` (`58` tool/doc files + `25` test files in `tests/`; `.env` in `.gitignore`; untouched prior projects: `trade-with-edge`, `trade-with-edge-v2`, `trade-with-edge-v2b`, `trade-with-edge-v3`, `trade-with-edge-v4`, `codehub-reel-v5`, Arthenic)
 - **Environment:** Python `3.12.10` (`.video_editor_storage\.venv\Scripts\python.exe`) | CPU-only limits | ZERO SPEND | No Remotion changes
 - **Secret-Leak Scan:** `0` matches across `tools/video_editor/`, `skills/video-editor/`, `.video_editor_storage/projects/trade-with-edge-v5/04_output/`, and `05_logs/`
-- **Final Render Output:** [final_ready.mp4](file:///c:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/.video_editor_storage/projects/trade-with-edge-v5/04_output/final_ready.mp4) (`82,143,164` bytes, `38.167s`, `av_sync_delta_sec=0.0287`, `-14.0 LUFS`, `-1.0 dBFS` true peak)
+- **Final Render Output:** [final_ready.mp4](.video_editor_storage/projects/trade-with-edge-v5/04_output/final_ready.mp4) (`82,143,164` bytes, `38.167s`, `av_sync_delta_sec=0.0287`, `-14.0 LUFS`, `-1.0 dBFS` true peak)
 
 ---
 
@@ -14,7 +14,7 @@
    - Added `emphasis_words: list[str]` to `EditBlueprint` (`schemas.py`) to support explicit single-word planner emphasis exceptions.
    - Added `snap_layout_changes_to_phrases()` in `planner.py` (Fix A): snaps B-roll and motion card boundaries to nearest phrase/word boundaries within `±0.30s` while keeping `anchor_phrase` visible, never moving cuts off word boundaries, and enforcing `FULLSCREEN_MAX_SEC = 2.8`.
    - Updated `_collect_timeline_boundaries()` (no splitting across unchanged-layout hard cuts or non-layout pops) and `_split_grouped_at_boundaries()` (deduplicated boundary words) plus Fix B fragment merge & neighbor rebalance (`_is_fragment_chunk`, `_can_merge_safely`) in `captions.py`, ensuring non-final/non-emphasis caption events are `>= 0.55s` and `>= 2` words without violating face/content clearance.
-   - Added `audit_caption_fragmentation()` in `review.py` generating [CAPTION_FRAGMENTS.csv](file:///c:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/.video_editor_storage/projects/trade-with-edge-v5/04_output/CAPTION_FRAGMENTS.csv) and [caption_short_events_sheet.jpg](file:///c:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/.video_editor_storage/projects/trade-with-edge-v5/05_research/caption_short_events_sheet.jpg).
+   - Added `audit_caption_fragmentation()` in `review.py` generating [CAPTION_FRAGMENTS.csv](.video_editor_storage/projects/trade-with-edge-v5/04_output/CAPTION_FRAGMENTS.csv) and [caption_short_events_sheet.jpg](.video_editor_storage/projects/trade-with-edge-v5/05_research/caption_short_events_sheet.jpg).
 
 2. **Phase 2 — Graphic Title Overlap Across All 11 Templates (`graphics_broll.py`, `review.py`):**
    - Identified root cause in `fullscreen`: `_draw_safe_text()` clamped `cy >= SAFE_Y_MIN (285)`, pushing fullscreen header text downward into upper chart bars/pills.

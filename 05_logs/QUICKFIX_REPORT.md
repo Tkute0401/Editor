@@ -1,12 +1,12 @@
 # Video Editor — QUICK FIXES + REVIEW SHEET Report
 
 **Generated:** 2026-12-06  
-**Workspace:** `c:\Users\Kutet\Downloads\Projects\Digital Supremacy`  
+**Workspace:** ``  
 **Backup Snapshot:** `.video_editor_storage/backups/quickfix_20261206_191659/` (`76` files; existing projects `codehub-reel-v5`, `trade-with-edge`, `trade-with-edge-eval` preserved non-destructively)  
 **Test Suite Result (post-final edit):** **74 passed, 0 failed** in `123.29s (0:02:03)`  
 **Preflight Check:** `[INFO] 3-way video-editor SKILL.md SHA-256 parity verified.`  
 **Secret Leak Scan:** `SECRET_LEAK_SCAN_COUNT: 0 []` (never printing values; `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` referenced strictly by variable name)  
-**Graphics Review Folder:** [05_research/GRAPHICS_REVIEW/](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/05_research/GRAPHICS_REVIEW/)
+**Graphics Review Folder:** [05_research/GRAPHICS_REVIEW/](05_research/GRAPHICS_REVIEW/)
 
 ---
 
@@ -121,9 +121,9 @@
 
 All review assets verified on disk and visually inspected:
 - **(a) Per-template 3-frame contact sheets (`360px` wide per frame, labeled with template name + timestamps `t=0.40s / 2.00s / 3.60s`):** 11 sheets (`candles_draw_sheet.jpg`, `liquidity_zone_sheet.jpg`, `breakout_volume_sheet.jpg`, `order_flow_ladder_sheet.jpg`, `flow_diagram_sheet.jpg`, `ticker_counter_sheet.jpg`, `heatmap_grid_sheet.jpg`, `scanner_line_sheet.jpg`, `checklist_reveal_sheet.jpg`, `icon_pop_sheet.jpg`, `kinetic_text_bg_sheet.jpg`).
-- **(b) Master sheet combining all 11 templates:** [MASTER_SHEET.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/05_research/GRAPHICS_REVIEW/MASTER_SHEET.jpg) (`878,249` bytes).
+- **(b) Master sheet combining all 11 templates:** [MASTER_SHEET.jpg](05_research/GRAPHICS_REVIEW/MASTER_SHEET.jpg) (`878,249` bytes).
 - **(c) Full-resolution `1080x1920` mid-frames (`t=2.00s`):** 11 JPEGs (`<template>_mid_1080x1920.jpg`).
-- **(d) FLUX parallax frames & sheet:** [flux_parallax_sheet.jpg](file:///C:/Users/Kutet/Downloads/Projects/Digital%20Supremacy/05_research/GRAPHICS_REVIEW/flux_parallax_sheet.jpg) + `flux_parallax_frames/` (`stock_001_start.jpg`, `stock_001_mid.jpg`, `stock_001_end.jpg`).
+- **(d) FLUX parallax frames & sheet:** [flux_parallax_sheet.jpg](05_research/GRAPHICS_REVIEW/flux_parallax_sheet.jpg) + `flux_parallax_frames/` (`stock_001_start.jpg`, `stock_001_mid.jpg`, `stock_001_end.jpg`).
 - **Visual Observation:** `flux_parallax_sheet.jpg` shows clean emerald wave depth parallax across all 3 timestamps; `MASTER_SHEET.jpg` confirms crisp motion/progression across all 11 templates. Minor UI polish note noticed on visual inspection: the `"PRICE STRUCTURE • SYNTHETIC"` sub-chip border slightly narrows around the trailing `"SYNTHETIC"` letters in `candles_draw_sheet.jpg`.
 
 ---
@@ -132,9 +132,9 @@ All review assets verified on disk and visually inspected:
 
 ### Preflight
 ```text
-[INFO] Storage OK: C:\Users\Kutet\Downloads\Projects\Digital Supremacy\.video_editor_storage (343.09 GB free >= 5.0 GB gate).
+[INFO] Storage OK: .video_editor_storage (343.09 GB free >= 5.0 GB gate).
 [INFO] Hardware: CPU-only mode active (Whisper=medium/int8, threads=8; VoxCPM capped <=800 chars/pass).
-[INFO] FFmpeg OK: C:\Users\Kutet\Downloads\Projects\Digital Supremacy\.video_editor_storage\tools_cache\bin\ffmpeg.exe
+[INFO] FFmpeg OK: .video_editor_storage\tools_cache\bin\ffmpeg.exe
 [INFO] Stock APIs: PEXELS_API_KEY and PIXABAY_API_KEY not set (optional). Stage 2 council will use Drive/local B-roll + motion cards.
 [INFO] Remotion ready (@remotion/cli 4.0.242, browser=msedge.exe) under Node.
 [INFO] 3-way video-editor SKILL.md SHA-256 parity verified.
@@ -143,9 +143,9 @@ All review assets verified on disk and visually inspected:
 ### Full Test Suite (`.video_editor_storage\.venv\Scripts\python.exe -m pytest -v`)
 ```text
 ============================= test session starts =============================
-platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\Kutet\Downloads\Projects\Digital Supremacy\.video_editor_storage\.venv\Scripts\python.exe
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- .video_editor_storage\.venv\Scripts\python.exe
 cachedir: .pytest_cache
-rootdir: C:\Users\Kutet\Downloads\Projects\Digital Supremacy
+rootdir: 
 configfile: pytest.ini
 testpaths: tests, tools/video_editor/tests
 plugins: anyio-4.16.0
