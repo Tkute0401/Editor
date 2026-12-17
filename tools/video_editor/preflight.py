@@ -35,13 +35,19 @@ class PreflightReport:
     cuda_available: bool = False
 
 
+def _external_skills_dir() -> Path:
+    """Return external skills mirror dir (`VIDEO_EDITOR_SKILLS_DIR` or `~/.gemini/config/skills`)."""
+    env_dir = os.environ.get("VIDEO_EDITOR_SKILLS_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir).expanduser()
+    return Path.home() / ".gemini" / "config" / "skills"
+
+
 def skill_paths(repo_root: Path = REPO_ROOT, skill_name: str = "video-editor") -> list[Path]:
-    """Return canonical + mirrored SKILL.md paths for `skill_name`."""
-    home = Path.home()
+    """Return canonical (`skills/`) + external mirrored SKILL.md paths for `skill_name`."""
     return [
         repo_root / "skills" / skill_name / "SKILL.md",
-        repo_root / "agents" / skill_name / "SKILL.md",
-        home / ".gemini" / "config" / "skills" / skill_name / "SKILL.md",
+        _external_skills_dir() / skill_name / "SKILL.md",
     ]
 
 
@@ -54,10 +60,10 @@ def _normalized_skill_sha256(path: Path) -> str:
 
 
 def sync_video_editor_skills(repo_root: Path = REPO_ROOT) -> bool:
-    """Copy canonical skills/{video-editor,video-editor-effects}/SKILL.md safely to agents/ and global config."""
+    """Copy canonical skills/{video-editor,video-editor-effects}/SKILL.md safely to the external skills dir."""
     synced_any = False
     for sname in ("video-editor", "video-editor-effects"):
-        canonical, agents_copy, global_copy = skill_paths(repo_root, sname)
+        canonical, global_copy = skill_paths(repo_root, sname)
         if not canonical.exists():
             continue
         norm_text = "\n".join(
@@ -66,11 +72,10 @@ def sync_video_editor_skills(repo_root: Path = REPO_ROOT) -> bool:
         canonical_tmp = canonical.with_suffix(".md.tmp")
         canonical_tmp.write_text(norm_text, encoding="utf-8", newline="\n")
         replace_with_retry(canonical_tmp, canonical)
-        for dst in (agents_copy, global_copy):
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            tmp = dst.with_suffix(".md.tmp")
-            tmp.write_text(norm_text, encoding="utf-8", newline="\n")
-            replace_with_retry(tmp, dst)
+        global_copy.parent.mkdir(parents=True, exist_ok=True)
+        tmp = global_copy.with_suffix(".md.tmp")
+        tmp.write_text(norm_text, encoding="utf-8", newline="\n")
+        replace_with_retry(tmp, global_copy)
         synced_any = True
     return synced_any
 
@@ -94,7 +99,7 @@ def check_skill_parity(repo_root: Path = REPO_ROOT) -> tuple[bool, str]:
         if len(hashes) != 1:
             return False, format_plain_error(
                 "SKILL_DRIFT",
-                f"Mirrored {sname} SKILL.md files differ between skills/, agents/, and global config.",
+                f"Mirrored {sname} SKILL.md differs between skills/ and external skills dir.",
                 "Run: python -m tools.video_editor.cli preflight --sync-skills",
             )
     if checked == 0:

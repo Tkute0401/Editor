@@ -4,7 +4,7 @@
 **Verified Host Baseline:** Windows | Python `3.12.7` | Node `v24.11.0` | `8` logical CPU cores | `nvidia-smi` absent (CPU-only fallback active) | **`C:\` currently ~`1.87 GB` free**  
 **Canonical Skill Source & Sync:**  
 - **Single Source of Truth (Markdown Only):** `skills/video-editor/SKILL.md`  
-- **Copy-Synced Mirrors (`HF_HUB_DISABLE_SYMLINKS=1`, SHA-256 parity + `--sync-skills`):** `agents/video-editor/SKILL.md` and `%USERPROFILE%\.gemini\config\skills\video-editor\SKILL.md`  
+- **Copy-Synced External Mirror (`HF_HUB_DISABLE_SYMLINKS=1`, SHA-256 parity + `--sync-skills`):** `$VIDEO_EDITOR_SKILLS_DIR` (defaults to `%USERPROFILE%\.gemini\config\skills\video-editor\SKILL.md`) synced from canonical `skills/`  
 - **Lightweight Source Scripts & Assets (Inside Repo):** `tools/video_editor/` (tiny source code, `requirements.txt`, optional `requirements-tts.txt`, `package-lock.json`, and `assets_default/` + `LICENSES.md`)  
 - **Heavy Runtime & Project Storage (`VIDEO_EDITOR_STORAGE_ROOT`):** External/selected drive storing `.venv/`, `tools_cache/bin/` (portable `ffmpeg`/`ffprobe`), `hf_cache/` (`HF_HOME`), Chromium/Remotion browser cache, `temp/`, and `projects/<slug>/`
 

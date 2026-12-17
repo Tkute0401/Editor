@@ -68,7 +68,7 @@ def _save_manifest(project_dir: Path, manifest: ProjectManifest) -> None:
 def cmd_preflight(args: argparse.Namespace) -> int:
     if args.sync_skills:
         ok = sync_video_editor_skills()
-        print("Synced video-editor SKILL.md across skills/, agents/, and global config." if ok else "Canonical skills/video-editor/SKILL.md not found.")
+        print("Synced canonical skills/ SKILL.md files to external skills dir." if ok else "Canonical skills/video-editor/SKILL.md not found.")
         if not ok:
             return 1
     if args.setup:

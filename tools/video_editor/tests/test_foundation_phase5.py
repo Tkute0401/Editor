@@ -121,18 +121,14 @@ def test_workflow_and_both_skill_md_match_code() -> None:
     cfg = load_config()
     wf = (cfg.repo_root / "tools" / "video_editor" / "WORKFLOW.md").read_text(encoding="utf-8")
     sk_canon = (cfg.repo_root / "skills" / "video-editor" / "SKILL.md").read_text(encoding="utf-8")
-    sk_agent = (cfg.repo_root / "agents" / "video-editor" / "SKILL.md").read_text(encoding="utf-8")
 
     assert "Mentor Council (<=4)" not in sk_canon
-    assert "Mentor Council (<=4)" not in sk_agent
     assert "Mentor Council (`<=4`)" not in sk_canon
-    assert "Mentor Council (`<=4`)" not in sk_agent
     assert "Mentor Council (<=4)" not in wf
     assert "Mentor Council (`<=4`)" not in wf
     assert "format_1_reel" not in wf
     assert "no 2x supersampling" in wf
     assert "no 2x supersampling" in sk_canon
-    assert sk_canon == sk_agent
 
     manifest = ProjectManifest(
         project_slug="doc-check",
@@ -158,20 +154,18 @@ def test_skill_drift_normalizes_crlf_lf_and_trailing_whitespace(tmp_path: Path, 
 
     repo = tmp_path / "repo"
     canon = repo / "skills" / "video-editor" / "SKILL.md"
-    agent = repo / "agents" / "video-editor" / "SKILL.md"
     glob_cp = fake_home / ".gemini" / "config" / "skills" / "video-editor" / "SKILL.md"
-    for p in (canon, agent, glob_cp):
+    for p in (canon, glob_cp):
         p.parent.mkdir(parents=True, exist_ok=True)
 
     canon.write_text("# Title\nLine two\n", encoding="utf-8", newline="\n")
-    agent.write_bytes(b"# Title   \r\nLine two\t\r\n\r\n")
-    glob_cp.write_text("# Title\nLine two  \n", encoding="utf-8", newline="\n")
+    glob_cp.write_bytes(b"# Title   \r\nLine two\t\r\n\r\n")
 
     ok_norm, msg_norm = check_skill_parity(repo)
     assert ok_norm is True, msg_norm
 
     # Actual content drift must still trigger SKILL_DRIFT
-    agent.write_text("# Title\nChanged line\n", encoding="utf-8")
+    glob_cp.write_text("# Title\nChanged line\n", encoding="utf-8")
     ok_drift, msg_drift = check_skill_parity(repo)
     assert ok_drift is False
     assert "SKILL_DRIFT" in msg_drift
@@ -179,4 +173,4 @@ def test_skill_drift_normalizes_crlf_lf_and_trailing_whitespace(tmp_path: Path, 
     assert sync_video_editor_skills(repo) is True
     ok_synced, _ = check_skill_parity(repo)
     assert ok_synced is True
-    assert canon.read_bytes() == agent.read_bytes() == glob_cp.read_bytes()
+    assert canon.read_bytes() == glob_cp.read_bytes()
