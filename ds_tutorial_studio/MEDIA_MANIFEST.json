@@ -1,0 +1,245 @@
+{
+  "root": "ds_tutorial_studio/public",
+  "files": [
+    {
+      "path": "ds_tutorial_studio/public/audio/00_intro.wav",
+      "size_bytes": 1368612,
+      "sha256": "4aa4666c644677b2469af8fef1f96134cb03c6c0873f35bd377110dda00f9830"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/01_login_themes.wav",
+      "size_bytes": 6574182,
+      "sha256": "7e9c5d6a62a7bd5d50836af14bc2c08a6088bc889000324c1587318ad90fe312"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/01a_login.wav",
+      "size_bytes": 904584,
+      "sha256": "c4a7151f422f6bb5d584e3cd00e927e33b6395e79f1c80a4ac0371cc58f09af7"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/01b_themes_settings.wav",
+      "size_bytes": 2116836,
+      "sha256": "4d4d25539e14fae30d5e46796b22b4661e68450f1e3746eb8c61514151a27ed8"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/02_employee_attendance.wav",
+      "size_bytes": 16158822,
+      "sha256": "2f78e8a1241cb0d1619b484f93d72d74106b259bb9e85e13f7fd337dbaa75467"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/02a_attendance_rules.wav",
+      "size_bytes": 3061506,
+      "sha256": "69b2323c4cec7e6a4b03ae567236e7c8b7731e0d756f5245edaa81d011c5a9df"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/02b_geofence_modal.wav",
+      "size_bytes": 1441692,
+      "sha256": "d26d1b0c9fb84116b6f61a064cd5cc7f0680dbb0f5595b3dd135515eb3787d55"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/02c_checkout_mismatch.wav",
+      "size_bytes": 2476812,
+      "sha256": "b07e1d573ec7924f2f2aa2e6e7acbd0a71a183fae1e95054509b2048071ad4f9"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/02d_my_history.wav",
+      "size_bytes": 808914,
+      "sha256": "bd9ff0b94597b21de36ace4c20ca5132bd1943e6e704e4ac53882252403071e9"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/03_employee_tasks.wav",
+      "size_bytes": 13056102,
+      "sha256": "102b92a071f9d611d5ee1923e532e0f2633b848386fdfff8ecc50224cd2e030a"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/03a_create_sync.wav",
+      "size_bytes": 2667264,
+      "sha256": "fc52bd9b9c28f048f99ce4b18bb3a03290db506812c464f4e5eda13d750613b3"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/03b_start_asset_blocker.wav",
+      "size_bytes": 1926702,
+      "sha256": "fa9b539c60cd5d39f32b41c30a3d94b18992297c081fea038e380c33c1f240f6"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/03c_submit_review.wav",
+      "size_bytes": 1666116,
+      "sha256": "38dbe51c0a07e7317fd804745c11e984e9ff19e710650dff637db7e7cb91c4e7"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/04_employee_clients_leaves.wav",
+      "size_bytes": 15360102,
+      "sha256": "69526d69e459f52aa4202e7fc44e07654fd14bed3ea3a2a3dda60d6e0fe8adee"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/04a_client_pipeline.wav",
+      "size_bytes": 2099802,
+      "sha256": "8aea0cfa02b1173109d563828026dcd3e2b3997aad31fe9e18158fccc3186840"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/04b_leave_math.wav",
+      "size_bytes": 2514606,
+      "sha256": "c3f34c66fddabd27762f421901208284b600e616436d34e5f488ef44160111b6"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/05_manager_review_assign.wav",
+      "size_bytes": 8755302,
+      "sha256": "ce64bc16bf659d05e97d52e453d4179ed94ff73edf04a69506d446e28dd01c92"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/06_admin_settings_gps.wav",
+      "size_bytes": 8601702,
+      "sha256": "aab9c0727259a8f5c785356a6960f45a2c26f03de8b2d8f9b038d29ac77d2452"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/07_admin_attendance_clients.wav",
+      "size_bytes": 8233062,
+      "sha256": "cfa5a8f50a5913135247e72f3d8c3e604de89e120672559092e0d1fa42883542"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/08_admin_leaves_report.wav",
+      "size_bytes": 7526502,
+      "sha256": "c2fcaa1d372a90b09dc6fe6d646322efc5118dc501f27d01a4874f38288b99ba"
+    },
+    {
+      "path": "ds_tutorial_studio/public/audio/99_outro.wav",
+      "size_bytes": 1493808,
+      "sha256": "92bf750802de0138e9fc8d035a825edea01b0d833d1b02a8f6e631292823f7f2"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage/01_login_themes.mp4",
+      "size_bytes": 1087905,
+      "sha256": "e85717effca63382414bf8572df1b144b20cff495ac3bf490ecb6c8298d3f7f4"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage/02_employee_attendance.mp4",
+      "size_bytes": 1255638,
+      "sha256": "70bafb07aa4c122000adb43125d7a041db6078ba5082f3877ba499103b95b880"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage/03_employee_tasks.mp4",
+      "size_bytes": 1205672,
+      "sha256": "b965336cb193c511e6e33cad986953d75b27cbad9ee60772bd143309d4556563"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage/04_employee_clients_leaves.mp4",
+      "size_bytes": 1254283,
+      "sha256": "b7f2e832efe4e0375f03f720fe6a88ab4fe807135a493919f0c9512adf12399b"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage/05_manager_review_assign.mp4",
+      "size_bytes": 1113241,
+      "sha256": "51ee0a2b89f2bf40fbf455b6809da73579780e771915f9cb1bcd7f93d45369c3"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage/06_admin_settings_gps.mp4",
+      "size_bytes": 849952,
+      "sha256": "a3d0cc1d1efff388937ed2ceb5bcc7647d48147eac1b689f16cfdb4a9ef9f942"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage/07_admin_attendance_clients.mp4",
+      "size_bytes": 1406829,
+      "sha256": "a80b65cbd8bbc3cced702f0078e4404223d6f11fc8d0b655d15955616c8fb115"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage/08_admin_leaves_report.mp4",
+      "size_bytes": 922676,
+      "sha256": "98c79080889809d4679ea9b912cb0d0d99132421296ba0dc87ad9c4b96b6a840"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_beats/01a_login.mp4",
+      "size_bytes": 10334888,
+      "sha256": "31bb0055843b1cff29a5fde02517896f4596db397e989a2c917719a471adc832"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_beats/01b_themes_settings.mp4",
+      "size_bytes": 61003229,
+      "sha256": "feadc3d7a1699bd911b64adebc9c6929172ae962de259d79f7b0cf0ddf0b872d"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_beats/02a_attendance_rules.mp4",
+      "size_bytes": 91067968,
+      "sha256": "23de1e12d5764327212a9f8493d12706b1de7e1d1ba6562e4cce553d094b7934"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_beats/02b_geofence_modal.mp4",
+      "size_bytes": 31241344,
+      "sha256": "6d3e4056fed20d7595bd1e2537fad6e681ec18116e375f2e58107e16bcf16226"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_beats/02c_checkout_mismatch.mp4",
+      "size_bytes": 57939404,
+      "sha256": "525490a60a43e5067c0621f36fbbb762b594e7e55105eba7688d51fc02b4176a"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_beats/02d_my_history.mp4",
+      "size_bytes": 18060589,
+      "sha256": "7dbf8585e1b30b0435bb36848510e85f89a0ee873f22da65acfec7a9a9fa5c8c"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_beats/03a_create_sync.mp4",
+      "size_bytes": 84296297,
+      "sha256": "a7b47f3547f41e4dfde1a1a63e91ad6fb8bee32f4974b64e6ec8db604f8894c8"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_beats/03b_start_asset_blocker.mp4",
+      "size_bytes": 63566863,
+      "sha256": "b7cd678d68fdb50610c982560b7e415d158c760e679ba9448404423eed089b97"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_beats/03c_submit_review.mp4",
+      "size_bytes": 34435369,
+      "sha256": "b09e086a350dd3d42dc56c295307d6fa7342c4d3bc188d7a58c3bea47d17db23"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_beats/04a_client_pipeline.mp4",
+      "size_bytes": 71021596,
+      "sha256": "a8c006ea4db884fceecce038a1948fd0a1dc9bed9134b6683251f4e9ea2588f1"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_beats/04b_leave_math.mp4",
+      "size_bytes": 68863436,
+      "sha256": "4e304848e97346551e7d89e20c1a22177c8bb69875c9be0a54b9aacbc2583787"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_synced/01_login_themes.mp4",
+      "size_bytes": 41141159,
+      "sha256": "94c5cc3f3dd7efc96336bfed21a520960f918359ce25d13ba18cc328387b3288"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_synced/02_employee_attendance.mp4",
+      "size_bytes": 69188288,
+      "sha256": "c6e44cd8c9e893c318575a895693396665d36e19bba28b22a4b11caab6bc3938"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_synced/03_employee_tasks.mp4",
+      "size_bytes": 72671816,
+      "sha256": "ef1ca43750205a1e47a227406a257f7586644be6ce9fb2be96ad19efb8739aa8"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_synced/04_employee_clients_leaves.mp4",
+      "size_bytes": 91020824,
+      "sha256": "2d1688385b9dadc9c2a64d16fe7f262b965c64c24b53ca6ce48f809262a5999f"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_synced/05_manager_review_assign.mp4",
+      "size_bytes": 50827337,
+      "sha256": "756456e5a2d5c5af4e824b92394d3c0ee16b3bd9531c6e6af97f4451cb189651"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_synced/06_admin_settings_gps.mp4",
+      "size_bytes": 43593434,
+      "sha256": "e956763bae06d7c7b7f939366cbb1ede64d5380f106a0bb7cbdb2eff96d53235"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_synced/07_admin_attendance_clients.mp4",
+      "size_bytes": 54872246,
+      "sha256": "881b28477e7b8f4fef4596dfedd6ef2aa7f632fe6720f3556c0432e6ef6cb681"
+    },
+    {
+      "path": "ds_tutorial_studio/public/footage_synced/08_admin_leaves_report.mp4",
+      "size_bytes": 54009528,
+      "sha256": "2db379681947ec80ece8921e29e6c99fc9db4fc6aa05fbe9e50f72803ae3fa6d"
+    }
+  ]
+}

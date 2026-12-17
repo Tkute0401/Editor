@@ -26,6 +26,12 @@ ds_tutorial_studio/.tmp_render/
 ds_tutorial_studio/.tmp_recordings/
 ds_tutorial_studio/.tmp_beat_recordings/
 ds_tutorial_studio/out/
+ds_tutorial_studio/public/audio/
+ds_tutorial_studio/public/footage/
+ds_tutorial_studio/public/footage_beats/
+ds_tutorial_studio/public/footage_synced/
+tools/video_editor/assets_default/overlays/film_grain_subtle.mp4
+tools/video_editor/assets_default/overlays/film_grain_subtle_16x9.mp4
 C0069.MP4
 *.tmp
 *.bak
