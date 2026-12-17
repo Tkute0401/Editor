@@ -1,0 +1,127 @@
+{
+  "cuts": 11,
+  "zooms": [
+    "smooth_push",
+    "punch_in",
+    "handheld_drift",
+    "punch_in",
+    "smooth_push",
+    "punch_in",
+    "handheld_drift",
+    "punch_in",
+    "smooth_push",
+    "punch_in",
+    "handheld_drift"
+  ],
+  "brolls": [],
+  "motion_cards": [
+    [
+      "terminal_toast",
+      4.192,
+      2.76,
+      "STUDY"
+    ],
+    [
+      "growth_bars_scene",
+      7.382,
+      2.18,
+      "BUYING"
+    ],
+    [
+      "callout",
+      11.955,
+      2.11,
+      "KAISE"
+    ],
+    [
+      "numbered_card",
+      14.664,
+      3.2,
+      "POINTS"
+    ],
+    [
+      "kinetic_slate",
+      18.557,
+      2.07,
+      "TERMS"
+    ],
+    [
+      "stat_card",
+      23.701,
+      2.75,
+      "EDUCATIONAL"
+    ],
+    [
+      "split_label",
+      28.661,
+      3.05,
+      "PRACTICAL"
+    ]
+  ],
+  "sfx": [
+    [
+      "swish",
+      5.035
+    ],
+    [
+      "whoosh",
+      9.49
+    ],
+    [
+      "whip_rl",
+      13.795
+    ],
+    [
+      "swish",
+      17.775
+    ],
+    [
+      "whoosh",
+      22.51
+    ],
+    [
+      "whip_rl",
+      28.12
+    ],
+    [
+      "swish",
+      33.855
+    ]
+  ],
+  "music_track": "whoosh_01.mp3",
+  "music_keyframes": [
+    {
+      "timeline_at": 0.0,
+      "volume_db": -16.0
+    },
+    {
+      "timeline_at": 8.0,
+      "volume_db": -20.0
+    },
+    {
+      "timeline_at": 33.16,
+      "volume_db": -14.0
+    }
+  ],
+  "music_dropouts": [],
+  "effects": [
+    [
+      "punch_zoom",
+      7.02,
+      0.65,
+      "real"
+    ],
+    [
+      "spotlight",
+      16.79,
+      2.0,
+      "focus"
+    ],
+    [
+      "pov_carousel_spin",
+      29.42,
+      1.8,
+      "examples"
+    ]
+  ]
+}
