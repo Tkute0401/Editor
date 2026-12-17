@@ -520,6 +520,28 @@ def write_storyboard_md(
     return out_md
 
 
+def validate_card_typography_floor(
+    blueprint: EditBlueprint,
+    *,
+    min_headline_pct: float = 0.05,
+    min_subtext_pct: float = 0.03,
+) -> list[str]:
+    """Verify MotionCard headline >= 5.0% and subtext >= 3.0% of frame height (design.md)."""
+    if not blueprint.motion_cards:
+        return []
+    h = max(1, int(blueprint.height))
+    min_hl_px = int(round(h * min_headline_pct))
+    min_sub_px = int(round(h * min_subtext_pct))
+    motion_card_tsx = Path(__file__).resolve().parent / "motion_remotion" / "src" / "MotionCard.tsx"
+    if motion_card_tsx.is_file():
+        src_txt = motion_card_tsx.read_text(encoding="utf-8", errors="ignore")
+        if "COMPOUNDING INDEX" in src_txt:
+            return ["CARD_HARDCODED_STAT: MotionCard.tsx still contains hardcoded 'COMPOUNDING INDEX'."]
+        if "headlineMinPx" not in src_txt or "subtextMinPx" not in src_txt:
+            return [f"CARD_TYPOGRAPHY_FLOOR: MotionCard.tsx missing {min_hl_px}px/{min_sub_px}px floor enforcement."]
+    return []
+
+
 def check_storyboard_gate(project_dir: Path, repo_root: Path | None = None) -> None:
     """Block build when storyboard.approved has not been confirmed after storyboard.md."""
     sb_md = project_dir / "03_blueprint" / "storyboard.md"

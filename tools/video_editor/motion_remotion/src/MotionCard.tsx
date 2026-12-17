@@ -111,6 +111,10 @@ export const MotionCard: React.FC<MotionCardProps> = ({
   const scale = interpolate(enter, [0, 1], [0.91, 1]);
   const isVertical = height > width;
   const baseFontSize = Math.round((isVertical ? width : height) * 0.052);
+  const headlineMinPx = Math.ceil(height * 0.05);
+  const subtextMinPx = Math.ceil(height * 0.03);
+  const headlineFontPx = Math.max(headlineMinPx, Math.round(baseFontSize * 1.18));
+  const subtextFontPx = Math.max(subtextMinPx, Math.round(baseFontSize * 0.58));
   const rotCss = Math.abs(tiltDeg) > 0.05 ? ` rotate(${tiltDeg}deg)` : "";
 
   if (template === "borderless_glow") {
@@ -541,30 +545,14 @@ export const MotionCard: React.FC<MotionCardProps> = ({
               {badgeText}
             </div>
           ) : null}
-          <div style={{ fontSize: Math.round(baseFontSize * 1.18), fontWeight: 900, color: "#FFFFFF", lineHeight: 1.06 }}>
+          <div style={{ fontSize: headlineFontPx, fontWeight: 900, color: "#FFFFFF", lineHeight: 1.06 }}>
             {headline}
           </div>
           {subtext ? (
-            <div style={{ marginTop: 12, fontSize: Math.round(baseFontSize * 0.58), fontStyle: "italic", fontWeight: 700, color: accentColor }}>
+            <div style={{ marginTop: 12, fontSize: subtextFontPx, fontStyle: "italic", fontWeight: 700, color: accentColor }}>
               {subtext}
             </div>
           ) : null}
-          <div
-            style={{
-              margin: "26px auto 0",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 14,
-              background: "rgba(15, 23, 42, 0.85)",
-              border: "1.5px solid rgba(255,255,255,0.14)",
-              borderRadius: 18,
-              padding: "14px 28px",
-              boxShadow: `0 12px 32px rgba(0,0,0,0.45), 0 0 28px ${accentColor}33`,
-            }}
-          >
-            <span style={{ color: "#94A3B8", fontSize: 24, fontWeight: 700, letterSpacing: 1 }}>COMPOUNDING INDEX</span>
-            <span style={{ color: accentColor, fontSize: 34, fontWeight: 900 }}>+{pctNum}%</span>
-          </div>
         </div>
 
         {/* Animated SVG trend curve arching above rising bars */}

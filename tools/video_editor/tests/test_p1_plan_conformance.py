@@ -99,3 +99,28 @@ def test_phase2_targets_binding_and_storyboard_gate(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="STORYBOARD_GATE_BLOCKED"):
         check_storyboard_gate(tmp_path)
 
+
+def test_phase3_speech_grounded_cards_no_trading_and_typography_floor(tmp_path: Path) -> None:
+    from tools.video_editor.planner import extract_speech_card_copy, is_trading_niche
+    from tools.video_editor.schemas import BrandKitConfig
+    from tools.video_editor.workflow_gates import validate_card_typography_floor
+
+    manifest, segs = _load_fixture_project(tmp_path)
+    cfg = load_config()
+    assert not is_trading_niche(tmp_path, BrandKitConfig(), segs)
+
+    # Filler/stop words and <4 char words must be rejected when no valid noun exists
+    assert extract_speech_card_copy("LITERALLY", "literally so on new", tmp_path) is None
+    assert extract_speech_card_copy("HELPS", "helps you", tmp_path) is None
+    assert extract_speech_card_copy("ON", "on it", tmp_path) is None
+
+    new_bp, _dp, _wp = scaffold_draft_blueprint(tmp_path, manifest, segs, cfg)
+    bad_headlines = {"LITERALLY", "HELPS", "ON", "NEW", "SO"}
+    bad_subtexts = {"Saas Metrics", "Study Charts", "List Items", "Cta Action", "Key Concept", "Creator Framework"}
+    for mc in new_bp.motion_cards:
+        assert mc.headline.upper() not in bad_headlines
+        assert len(mc.headline.strip()) >= 4
+        assert mc.subtext not in bad_subtexts
+
+    assert validate_card_typography_floor(new_bp) == []
+

@@ -337,6 +337,8 @@ def validate_creative_gates(
     if bk.disclaimer_enabled and not (bk.disclaimer_text or "").strip():
         errors.append("DISCLAIMER_TEXT_EMPTY: brand.json sets disclaimer_enabled=true but disclaimer_text is empty.")
     errors.extend(validate_no_source_overlap(blueprint.cuts, max_overlap_sec=0.10))
+    from .workflow_gates import validate_card_typography_floor
+    errors.extend(validate_card_typography_floor(blueprint))
 
     # Compute cut timeline & transitions
     cursor = 0.0
@@ -812,8 +814,10 @@ def scaffold_draft_blueprint(
                     continue
                 if (hit_t + dur_p) > cta_reserve_after:
                     continue
-                hl_txt = (anchor.upper() if len(anchor) >= 3 else "KEY POINT")[:40]
-                sub_txt = str(p_item.get("concept_class") or "Key Concept").replace("_", " ").title()[:80]
+                card_copy = extract_speech_card_copy(anchor, str(p_item.get("beat_text") or anchor), project_dir)
+                if card_copy is None:
+                    continue
+                hl_txt, sub_txt = card_copy
                 y_anch = "bottom" if manifest.target_format == "format_3_podcast" else "top"
                 hydrated_cards.append(
                     MotionOverlay(
@@ -1253,6 +1257,116 @@ def load_design_system() -> dict[str, Any]:
     return json.loads(ds_path.read_text(encoding="utf-8")) if ds_path.exists() else {}
 
 
+_TRADING_CONCEPT_CLASSES = frozenset(
+    {
+        "price_move",
+        "order_flow",
+        "key_levels",
+        "heatmap_data",
+        "institutional",
+        "protection_risk",
+        "saas_metrics",
+        "docuseries_chapter",
+    }
+)
+
+_CARD_FILLER_WORDS = _STOPWORDS | _LEADING_FILLERS | frozenset(
+    {
+        "literally", "helps", "help", "thing", "things", "stuff", "something", "everything",
+        "nothing", "anything", "today", "tomorrow", "yesterday", "always", "never", "really",
+        "actually", "basically", "suddenly", "working", "comes", "come", "make", "makes",
+        "made", "throws", "wish", "hope", "kept", "keep", "keeps", "also", "every", "same",
+        "next", "new", "good", "great", "best", "right", "now", "see", "guys", "way", "time",
+        "look", "watch", "know", "think", "wonder", "capable", "feel", "want", "need",
+        "bahut", "zyada", "abhi", "jaise", "kaise", "kyun", "kya", "matlab", "dekho", "bhai",
+    }
+)
+
+_TRADING_NICHE_TERMS = frozenset(
+    {
+        "trading", "trader", "nifty", "banknifty", "forex", "stock", "stocks", "candlestick",
+        "orderflow", "liquidity", "breakout", "support", "resistance", "crypto", "options",
+        "futures", "scalping", "swing", "bid", "ask", "pips", "drawdown",
+    }
+)
+
+
+def is_trading_niche(project_dir: Path, brand_kit: BrandKitConfig, segments: list[TranscriptSegment]) -> bool:
+    """Return True only when brand_kit/brand.json or transcript explicitly indicates trading/finance."""
+    if getattr(brand_kit, "is_trading_client", False):
+        return True
+    bname = (getattr(brand_kit, "brand_name", "") or "").lower()
+    if any(t in bname for t in ("trade", "trading", "nifty", "forex", "capital", "invest")):
+        return True
+    transcript_blob = " ".join(str(s.text or "") for s in segments).lower()
+    hits = sum(1 for t in _TRADING_NICHE_TERMS if re.search(r"\b" + re.escape(t) + r"\b", transcript_blob))
+    return hits >= 2
+
+
+def extract_speech_card_copy(
+    anchor: str,
+    beat_text: str,
+    project_dir: Path,
+) -> tuple[str, str] | None:
+    """
+    Build speech-grounded `(headline, subtext)` for a MotionCard.
+    Rejects filler/stop words and <4-letter words (unless numeric/claim).
+    Never falls back to `concept_class.title()`; subtext comes from facts.json or transcript or is empty.
+    """
+    def _valid_hl(cand: str) -> bool:
+        clean = re.sub(r"[^a-zA-Z0-9%$+\- ]+", "", cand).strip()
+        if not clean:
+            return False
+        toks = [t for t in clean.lower().split() if t]
+        if not toks:
+            return False
+        if len(toks) == 1:
+            t = toks[0]
+            has_digit = any(ch.isdigit() for ch in t)
+            if not has_digit and (len(t) < 4 or t in _CARD_FILLER_WORDS):
+                return False
+            return True
+        return any(any(ch.isdigit() for ch in t) or (len(t) >= 4 and t not in _CARD_FILLER_WORDS) for t in toks)
+
+    hl = re.sub(r"[^a-zA-Z0-9%$+\- ]+", "", anchor).strip()
+    if not _valid_hl(hl):
+        hl = ""
+        for raw_w in beat_text.split():
+            cand = re.sub(r"[^a-zA-Z0-9%$+\-]+", "", raw_w).strip()
+            if _valid_hl(cand):
+                hl = cand
+                break
+    if not hl:
+        return None
+
+    sub = ""
+    facts_p = project_dir / "01_input" / "facts.json"
+    if facts_p.is_file():
+        try:
+            raw_f = json.loads(facts_p.read_text(encoding="utf-8"))
+            entries = raw_f.get("facts", []) if isinstance(raw_f, dict) else (raw_f if isinstance(raw_f, list) else [])
+            for ent in entries:
+                if isinstance(ent, dict) and str(ent.get("source") or "").strip():
+                    val = str(ent.get("label") or ent.get("claim") or ent.get("value") or "").strip()
+                    if val and hl.lower() in val.lower():
+                        sub = val[:80]
+                        break
+        except Exception:
+            sub = ""
+    if not sub:
+        words = [re.sub(r"[^a-zA-Z0-9'-]+", "", w) for w in beat_text.split()]
+        words = [w for w in words if w]
+        for idx, w in enumerate(words):
+            if w.lower() == hl.lower():
+                lo = max(0, idx - 1)
+                hi = min(len(words), idx + 3)
+                frag = " ".join(words[lo:hi])
+                if len(frag.split()) >= 2 and frag.lower() != hl.lower():
+                    sub = frag[:80]
+                break
+    return hl.upper()[:40], sub
+
+
 def load_taste_memory(cfg: EditorConfig) -> dict[str, Any]:
     """Load `global_library/lessons.md` and list `global_library/golden_examples/` before planning."""
     lib_root = cfg.storage_root / "global_library"
@@ -1608,6 +1722,9 @@ def build_beat_treatment_plan(
     cfg = cfg or load_config()
     catalog_data = load_visual_treatments()
     catalog = list(catalog_data.get("catalog") or [])
+    bk_cfg = load_brand_kit(project_dir)
+    if not is_trading_niche(project_dir, bk_cfg, segments):
+        catalog = [e for e in catalog if str(e.get("concept_class") or "") not in _TRADING_CONCEPT_CLASSES]
     rules = dict(catalog_data.get("rules") or {})
     min_sub = float(rules.get("sub_beat_min_sec", 2.0))
     max_sub = float(rules.get("sub_beat_max_sec", 4.0))
@@ -1758,6 +1875,7 @@ def build_beat_treatment_plan(
                             "clip_id": None,
                             "template": tpl,
                             "anchor_phrase": anchor,
+                            "beat_text": text,
                             "reason": f"Tier 2 catalog '{entry.get('concept_class')}' -> '{tpl}' ({layout}) anchored to '{anchor}'.",
                         }
                         break
