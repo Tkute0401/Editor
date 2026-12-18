@@ -37,8 +37,8 @@ def _call_with_target_format(fn: Any, *args: Any, target_format: FormatType, **k
             p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
         ):
             kwargs["target_format"] = target_format
-    except Exception:
-        pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+    except (ValueError, TypeError):
+        pass  # Target helper does not expose inspectable signature
     return fn(*args, **kwargs)
 
 
@@ -933,8 +933,8 @@ def cmd_trends(args: argparse.Namespace) -> int:
     if proj_dir and (proj_dir / "02_index" / "manifest.json").is_file() and not getattr(args, "format", None):
         try:
             fmt = ProjectManifest.model_validate(json.loads((proj_dir / "02_index" / "manifest.json").read_text(encoding="utf-8"))).target_format
-        except Exception:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+        except (OSError, json.JSONDecodeError, ValueError):
+            pass  # Manifest unreadable; keep requested/default format
     ref_root = Path(args.ref_dir) if args.ref_dir else (
         (proj_dir / "01_input" / "reference" / "ig") if (proj_dir and (proj_dir / "01_input" / "reference" / "ig").exists())
         else (cfg.repo_root / "01_input" / "reference" / "ig")

@@ -529,8 +529,8 @@ def score_candidate_clip(
                     "qualifies": ok_scores,
                     "notes": str(data.get("notes") or ""),
                 }
-            except Exception:
-                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+            except (json.JSONDecodeError, ValueError, TypeError):
+                pass  # Vision LLM reply not valid JSON; fall through to deterministic scorer
 
     if clip_score is not None:
         return {

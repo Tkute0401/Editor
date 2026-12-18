@@ -215,8 +215,8 @@ def track_video_faces_yunet(
             cached = json.loads(cache_path.read_text(encoding="utf-8"))
             if cached.get("sig") == sig and cached.get("samples"):
                 return cached
-        except Exception:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+        except (OSError, json.JSONDecodeError, ValueError):
+            pass  # Face-track cache invalid; recompute from video
 
     model_path = ensure_yunet_model(cfg, allow_download=allow_download)
     if model_path is None or _get_session(model_path) is None:
@@ -342,8 +342,8 @@ def track_video_faces_yunet(
     if cache_path:
         try:
             atomic_write_text(cache_path, json.dumps(result, indent=2))
-        except Exception:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+        except OSError:
+            pass  # Face-track cache write is best-effort; next run rebuilds it
     return result
 
 

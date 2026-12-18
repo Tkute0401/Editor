@@ -114,8 +114,8 @@ def _extract_audio_profile(folder: Path, cfg: EditorConfig) -> dict[str, Any]:
             if isinstance(clips_meta, dict) and (clips_meta.get("song_name") or clips_meta.get("artist_name")):
                 audio_title = f"{clips_meta.get('song_name', 'Unknown')} — {clips_meta.get('artist_name', 'Unknown')}"
                 break
-        except Exception:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+        except (OSError, json.JSONDecodeError, ValueError):
+            pass  # Optional IG audio attribution metadata missing or invalid
     return {"bpm_est": bpm, "beat_count": beat_count, "audio_attribution": audio_title}
 
 

@@ -191,14 +191,14 @@ def _get_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     if font_file.is_file():
         try:
             return ImageFont.truetype(str(font_file), size=size)
-        except Exception:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+        except OSError:
+            pass  # Requested font unreadable; try Windows fallback fonts
     for win_font in ("C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/segoeui.ttf"):
         if Path(win_font).is_file():
             try:
                 return ImageFont.truetype(win_font, size=size)
-            except Exception:
-                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+            except OSError:
+                pass  # Fallback system font unavailable; use PIL default font
     return ImageFont.load_default()
 
 

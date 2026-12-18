@@ -135,7 +135,8 @@ def _check_and_update_handle_cooldown(
         except PolicyViolationError:
             raise
         except Exception:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+            import logging
+            logging.getLogger(__name__).warning('Instaloader version/metadata probe failed', exc_info=True)
 
 
 def assert_policy_allows_request(
@@ -241,8 +242,8 @@ def parse_metadata_to_metrics_csv(target_dir: Path) -> Path:
                     raw = json.load(fh)
             else:
                 raw = json.loads(jf.read_text(encoding="utf-8"))
-        except Exception:
-            continue  # Safe fallback: non-fatal optional probe/cache/cleanup error
+        except (OSError, json.JSONDecodeError, ValueError):
+            continue  # Skip unreadable or corrupted Instaloader metadata file
         node = raw.get("node", raw) if isinstance(raw, dict) else {}
         if not isinstance(node, dict) or not node.get("shortcode"):
             continue

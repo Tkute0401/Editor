@@ -21,12 +21,12 @@ def _load_font(candidates: list[str], size: int) -> ImageFont.FreeTypeFont | Ima
             try:
                 return ImageFont.truetype(str(p), size=size)
             except OSError:
-                continue  # Safe fallback: non-fatal optional probe/cache/cleanup error
+                continue  # Candidate font unreadable; try next path
     if fallback.is_file():
         try:
             return ImageFont.truetype(str(fallback), size=size)
         except OSError:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+            pass  # Fallback font unreadable; use PIL default font
     return ImageFont.load_default()
 
 
@@ -482,7 +482,7 @@ def render_pillow_motion_cards(
 
             proc.stdin.close()
         except BrokenPipeError:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+            pass  # FFmpeg closed stdin early; stderr read below captures error
         stderr_data = proc.stderr.read().decode("utf-8", errors="ignore") if proc.stderr else ""
         rc = proc.wait(timeout=120)
         if rc == 0 and tmp_webm.exists():

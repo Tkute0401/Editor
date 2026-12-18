@@ -474,8 +474,8 @@ def probe_universal_media(path: Path, ffprobe_bin: Path | None) -> dict[str, Any
                     if "rotation" in sd:
                         try:
                             rot = int(sd["rotation"])
-                        except Exception:
-                            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+                        except (ValueError, TypeError):
+                            pass  # Non-integer stream rotation tag; assume 0
                 if abs(rot) in {90, 270}:
                     w, h = h, w
                 out["width"] = w
@@ -501,8 +501,8 @@ def probe_universal_media(path: Path, ffprobe_bin: Path | None) -> dict[str, Any
             out["media_type"] = "video"
         elif out["has_audio"]:
             out["media_type"] = "audio"
-    except Exception:
-        pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+    except (OSError, subprocess.SubprocessError, ValueError, json.JSONDecodeError):
+        pass  # ffprobe metadata probe failed; return partial defaults
     return out
 
 
@@ -529,7 +529,7 @@ def _to_portable_path(path: Path, cfg: EditorConfig) -> str:
         try:
             return resolved.relative_to(base).as_posix()
         except ValueError:
-            continue  # Safe fallback: non-fatal optional probe/cache/cleanup error
+            continue  # Path not under this root; try next base
     return resolved.name
 
 
@@ -1340,8 +1340,8 @@ def record_universal_resources_provenance(
                 for ent in cat_raw.get(k, []):
                     cat_entries[str(ent.get("id", "")).lower()] = ent
                     cat_entries[str(ent.get("name", "")).lower()] = ent
-        except Exception:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+        except (OSError, json.JSONDecodeError, AttributeError):
+            pass  # Optional catalog lookup failed; skip
 
     for ua in used_assets:
         ref = str(ua.get("ref") or "").strip()

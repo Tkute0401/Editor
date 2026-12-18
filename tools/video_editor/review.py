@@ -6,6 +6,7 @@ import csv
 import io
 import json
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -58,8 +59,8 @@ def _parse_ass_caption_events(ass_path: Path, out_w: int, out_h: int) -> list[di
                     outline_px = int(float(cols[16]))
                     align_default = int(cols[18])
                     margin_v = int(cols[21])
-                except Exception:
-                    pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+                except (ValueError, IndexError):
+                    pass  # Malformed ASS style row; keep defaults
 
     def _ts(s: str) -> float:
         parts = s.strip().split(":")
@@ -1489,8 +1490,8 @@ def run_scripted_qa(
     for ft_file in sorted((project_dir / "02_index").glob("face_track_*.json")):
         try:
             ft_map[ft_file.stem.replace("face_track_", "", 1)] = json.loads(ft_file.read_text(encoding="utf-8"))
-        except Exception:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+        except (OSError, json.JSONDecodeError):
+            pass  # Face-track JSON unreadable; skip clip track
     lane_res = verify_caption_lanes_5fps(
         mp4_path,
         ass_p,
@@ -1673,8 +1674,8 @@ def run_scripted_qa(
                 a_d = [float(s["duration"]) for s in st_list if s.get("codec_type") == "audio" and s.get("duration")]
                 if v_d and a_d:
                     sync_delta = round(abs(v_d[0] - a_d[0]), 4)
-            except Exception:
-                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+            except (OSError, subprocess.SubprocessError, ValueError, json.JSONDecodeError):
+                pass  # Optional ffprobe duration probe failed; fall back to word sync
     sync_ok = (abs(float(sync_delta)) <= 0.080) if sync_delta is not None else bool(sync_res.get("passed", True))
     checks["av_sync_drift"] = {
         "passed": sync_ok,

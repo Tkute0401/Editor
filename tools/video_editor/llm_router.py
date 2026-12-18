@@ -612,7 +612,7 @@ def _retry_after_sec(resp: httpx.Response, attempt: int) -> float:
         try:
             return min(30.0, max(0.2, float(ra)))
         except ValueError:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+            pass  # Non-numeric Retry-After header; use exponential backoff
     base = 0.75 * (2 ** attempt)
     jitter = random.uniform(0.0, 0.35)
     return min(15.0, base + jitter)
@@ -787,8 +787,8 @@ def _invoke_single_candidate(
                         cf_account_id = str(accts[0].get("id") or "").strip()
                         if cf_account_id:
                             atomic_write_text(cfg.storage_root / "cf_account.json", json.dumps({"account_id": cf_account_id}))
-            except Exception:
-                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+            except (OSError, ValueError, KeyError, json.JSONDecodeError):
+                pass  # Cloudflare account lookup optional; fall back to env var
         if not cf_account_id:
             _log_call(
                 cfg,

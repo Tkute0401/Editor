@@ -52,8 +52,8 @@ def _call_with_target_format(fn: Any, *args: Any, target_format: str, **kwargs: 
             p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
         ):
             kwargs["target_format"] = target_format
-    except Exception:
-        pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+    except (ValueError, TypeError):
+        pass  # Target helper does not expose inspectable signature
     return fn(*args, **kwargs)
 
 
@@ -810,8 +810,8 @@ def normalize_selected_subclips(
                 acc = str(bdata.get("accent_color") or bdata.get("primary_color") or "").strip()
                 if re.match(r"^#[0-9A-Fa-f]{6}$", acc):
                     brand_hex = "0x" + acc[1:].upper()
-            except Exception:
-                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+            except (OSError, json.JSONDecodeError, ValueError):
+                pass  # brand.json unreadable; keep default brand hex
 
         if eff_mode == "framed_landscape":
             w, h = blueprint.width, blueprint.height
@@ -1131,7 +1131,8 @@ def render_remotion_cards(
                 if idx in pil_map and pil_map[idx].exists():
                     out_map[idx] = pil_map[idx]
             except Exception:
-                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+                import logging
+                logging.getLogger(__name__).warning('PIL keyword-pop fallback render failed', exc_info=True)
     return out_map
 
 

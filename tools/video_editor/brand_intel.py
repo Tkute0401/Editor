@@ -181,8 +181,8 @@ def fetch_instagram_posts(
                     "views": int(data.get("view_count") or 0),
                 }
             )
-        except Exception:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+        except (OSError, json.JSONDecodeError, ValueError, TypeError):
+            pass  # Skip malformed or unreadable IG metadata JSON
 
     media_files = sorted(
         f

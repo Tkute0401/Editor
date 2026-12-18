@@ -56,8 +56,8 @@ def _drive_sources_content_sha256(path: Path) -> str:
                 }
             canonical = json.dumps(cleaned, sort_keys=True, separators=(",", ":")).encode("utf-8")
             return hashlib.sha256(canonical).hexdigest()
-    except Exception:
-        pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+    except (OSError, json.JSONDecodeError):
+        pass  # Non-JSON skill file; fall back to raw file SHA-256
     return _sha256_file(path)
 
 
@@ -131,8 +131,8 @@ def _resolve_drive_access_token(cfg: EditorConfig) -> str:
                 tok = str(data.get("access_token") or data.get("token") or "").strip()
                 if tok:
                     return tok
-            except Exception:
-                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+            except (OSError, json.JSONDecodeError):
+                pass  # Ignore unreadable OAuth token cache; try next location
     return ""
 
 

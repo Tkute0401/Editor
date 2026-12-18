@@ -21,8 +21,8 @@ def _call_with_target_format(fn: Any, *args: Any, target_format: str, **kwargs: 
             p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
         ):
             kwargs["target_format"] = target_format
-    except Exception:
-        pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+    except (ValueError, TypeError):
+        pass  # Target helper does not expose inspectable signature
     return fn(*args, **kwargs)
 
 _LEADING_FILLERS = frozenset({"so", "and", "uh", "um", "uhh", "umm", "basically", "actually", "literally"})
@@ -282,8 +282,8 @@ def load_reference_targets(project_dir: Path, manifest: ProjectManifest) -> dict
     if t_path.is_file():
         try:
             return json.loads(t_path.read_text(encoding="utf-8"))
-        except Exception:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+        except (OSError, json.JSONDecodeError):
+            pass  # targets.json unreadable; recompute from reference benchmark
     return benchmark_references(project_dir, manifest)
 
 
@@ -883,8 +883,8 @@ def benchmark_references(project_dir: Path, manifest: ProjectManifest) -> dict[s
                 ):
                     if k in st and st[k] is not None:
                         defaults[k] = st[k]
-        except Exception:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+        except (OSError, json.JSONDecodeError):
+            pass  # style_targets.json unreadable; keep format defaults
     if not ref_items:
         if defaults.get("source") == "format_default":
             from .config import load_config as _load_cfg

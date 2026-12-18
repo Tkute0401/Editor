@@ -36,8 +36,8 @@ def resolve_project_client_slug(project_dir: Path, cfg: EditorConfig) -> str | N
             cs = str(raw.get("client_slug") or "").strip()
             if cs:
                 return cs
-        except Exception:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+        except (OSError, json.JSONDecodeError):
+            pass  # Ignore malformed brand.json when resolving client slug
     croot = _clients_root(cfg)
     if croot.is_dir():
         proj_low = project_dir.name.lower()

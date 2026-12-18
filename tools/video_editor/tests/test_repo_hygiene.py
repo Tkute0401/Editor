@@ -30,7 +30,7 @@ def test_no_hardcoded_machine_paths_in_tracked_files() -> None:
         try:
             text = fp.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
-            continue  # Safe fallback: non-fatal optional probe/cache/cleanup error
+            continue  # Skip binary or unreadable tracked files
         for lineno, line in enumerate(text.splitlines(), 1):
             if _FORBIDDEN_PATH_RE.search(line):
                 offenders.append(f"{rel}:{lineno}: {line.strip()[:120]}")
@@ -48,3 +48,14 @@ def test_universal_resources_catalog_uses_relative_paths() -> None:
         assert not Path(str(sheet)).is_absolute() and not _FORBIDDEN_PATH_RE.search(str(sheet))
     for item in data.get("items", []):
         assert "abs_path" not in item, f"Found non-portable abs_path in {item.get('rel_path')}"
+
+
+def test_no_boilerplate_except_comments() -> None:
+    boilerplate = "Safe fallback: non-fatal optional probe/" + "cache/cleanup error"
+    hits: list[str] = []
+    for p in sorted((REPO_ROOT / "tools").rglob("*.py")):
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        for lineno, line in enumerate(txt.splitlines(), 1):
+            if boilerplate in line:
+                hits.append(f"{p.relative_to(REPO_ROOT)}:{lineno}")
+    assert not hits, "Boilerplate except comments found:\n" + "\n".join(hits)

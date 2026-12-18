@@ -410,8 +410,8 @@ def has_nvidia_cuda() -> bool:
             res = subprocess.run(["nvidia-smi"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
             if res.returncode == 0:
                 return True
-        except Exception:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+        except (OSError, subprocess.SubprocessError):
+            pass  # nvidia-smi absent on CPU-only hosts
     try:
         import torch  # type: ignore
 

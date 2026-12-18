@@ -167,8 +167,8 @@ def _run_local_rapidocr_all_frames(frames: list[dict[str, Any]]) -> tuple[dict[s
                     meta["frames_processed"] = len(frames)
                     meta["frames_with_text"] = sum(1 for f in frames if (cached[str(f["rel_path"])].get("boxes") or []))
                     return cached, meta
-            except Exception:
-                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+            except (OSError, json.JSONDecodeError, ValueError):
+                pass  # OCR cache invalid; rerun local RapidOCR
     try:
         from rapidocr_onnxruntime import RapidOCR
 
@@ -224,8 +224,8 @@ def _run_local_rapidocr_all_frames(frames: list[dict[str, Any]]) -> tuple[dict[s
         try:
             cache_p = Path(frames[0]["path"]).parent.parent / "frames_ocr_local.json"
             atomic_write_text(cache_p, json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
-        except Exception:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+        except OSError:
+            pass  # OCR cache write is best-effort; next run rebuilds it
     return results, meta
 
 

@@ -222,8 +222,8 @@ def estimate_depth_map(
             cached = np.load(cache_path)
             if isinstance(cached, np.ndarray) and cached.ndim == 2:
                 return {"depth": cached.astype(np.float32), "elapsed_sec": 0.0, "cached": True}
-        except Exception:
-            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
+        except (OSError, ValueError):
+            pass  # Depth cache unreadable; recompute depth map
 
     with Image.open(still_path) as im:
         rgb = im.convert("RGB")
