@@ -117,9 +117,32 @@ Branch: `fix/audit-findings` (branched from `main`; not pushed, history not rewr
   2. `fix/plan-conformance` -> [tools/video_editor/planner.py](tools/video_editor/planner.py) (beat snapping + topic-shift transitions + `enforce_target_conformance`): merged both beat-snapping/dropouts/SFX and target conformance.
   3. `fix/plan-conformance` -> [tools/video_editor/review.py](tools/video_editor/review.py) (`duplicated_adjacent_words` vs tri-state/failure-pattern loop): kept `duplicated_adjacent_words` before the tri-state normalization & telemetry loop.
   4. `fix/plan-conformance` -> [tools/video_editor/workflow_gates.py](tools/video_editor/workflow_gates.py) (track scheduler + stopword/pivot anchor filter + `validate_card_typography_floor`): kept both sides and confirmed `check_storyboard_gate` retains SHA-256 verification + `conformance.json` blocking with zero `repo_root` fallback.
-- **Verification on `integration/try`:** `ruff check tools tests --select F,B` passed (0 findings) and `pytest -m "not slow" -q` passed (**`158 passed, 27 deselected in 53.60s`**).
+- **Verification on `integration/try`:** `ruff check tools tests --select F,B` passed (0 findings) and `pytest -m "not slow" -q` passed (**`160 passed, 27 deselected in 29.09s`**); slow suite (`test_effects_workflow_cta.py` + `test_creative_phase5.py`) passed (**`5 passed in 188.73s`**).
+
+---
+
+## History Purge & Private-Path Cleanup (`chore/purge-private-content`)
+
+### Step 2 — Local History Rewrite (`git filter-repo`)
+- Backed up full mirror (`..\Editor-backup-20261218.git`) and private files (`..\Editor-private-backup\docs\proposals\` = `2` files, `..\Editor-private-backup\01_input\reference\ig\` = `131` files, SHA-256 verified).
+- Purged `docs/proposals`, `01_input/reference/ig`, and the `221` untracked persona skill folders under `skills/` from all git history while keeping `skills/video-editor/` and `skills/video-editor-effects/` tracked and restoring all `223` skill directories on disk.
+- Restored private files untracked into `clients/proposals/` and `.video_editor_storage/reference/ig/`.
+- **Before -> After `.git` size:** `14.88 MB` (`425` loose + `984` packed) -> `8.95 MB` (`0` loose + `865` packed).
+- **Verification output:**
+  ```text
+  > git log --all --oneline -- docs/proposals 01_input/reference/ig
+  (empty)
+  > git rev-list --all --objects | Select-String "Blue_Moon|DgkglznSK1M|DgKjouiQl07|DZ7s1nYI9Ue|DR7IyEGDI8v|DXB-_QLCAEs|DeyegA0I0MR"
+  (empty)
+  > git fsck --full
+  (clean)
+  ```
+
+### Step 3 & Step 4 (`c117c69`, `db71efd`)
+- Added `cfg.reference_ig_root` (`<storage_root>/reference/ig`) and `cfg.resolve_reference_ig_read_dir()` in [tools/video_editor/config.py](tools/video_editor/config.py) and updated [tools/video_editor/ig_fetch.py](tools/video_editor/ig_fetch.py) and [tools/video_editor/cli.py](tools/video_editor/cli.py).
+- Added `/01_input/reference/` and `/docs/proposals/` to [.gitignore](.gitignore), updated dead links in reports/docs, and added `test_no_private_reference_or_proposal_paths_tracked` + `test_reference_ig_root_defaults_under_storage_root` in [tools/video_editor/tests/test_repo_hygiene.py](tools/video_editor/tests/test_repo_hygiene.py).
+- Marked `test_effects_workflow_cta.py::test_phase4_tier_a_b_c_effects_benchmark_and_contact_sheets` as `requires_local_state` (skips cleanly when cutout model returns `avg_sec_per_frame == 0.0`) and added a manual/nightly `slow-tests` CI job in [.github/workflows/ci.yml](.github/workflows/ci.yml).
 
 ## Decisions & Follow-Ups for User
-1. **Repo visibility & tracked private/third-party files:** `docs/proposals/` (2 files) and `01_input/reference/ig/` (55 files) remain tracked on `fix/audit-followup`. You still own whether to keep the repo public with them tracked or rewrite git history to remove them.
-2. **Untracked `skills/` history:** Git history still retains the old persona skill commits; let me know if/when you want a history rewrite.
-3. **Optional `--llm-review`:** Implemented behind `--llm-review` (default OFF) on `cli council verify`.
+1. **Push plan approval:** Rewritten local branches are ready; awaiting your explicit `"push"` before running `git push --force-with-lease`.
+2. **Optional `--llm-review`:** Implemented behind `--llm-review` (default OFF) on `cli council verify`.
