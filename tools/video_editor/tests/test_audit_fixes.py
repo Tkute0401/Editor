@@ -436,3 +436,125 @@ def test_task9_wired_decision_helpers_and_no_hardcoded_niche_palette(
     assert flog.is_file()
     rows = [json.loads(ln) for ln in flog.read_text(encoding="utf-8").splitlines() if ln.strip()]
     assert any(r.get("project") == "t9_proj" for r in rows)
+
+
+def test_taskB_council_outsiders_path_traversal_blueprint_hash_and_malformed_scores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    from tools.video_editor.council import (
+        build_persona_brief,
+        persona_sha256,
+        record_council_review,
+        resolve_persona,
+        select_council,
+        verify_council,
+    )
+
+    env_skills = tmp_path / "env_skills"
+    repo_skills = tmp_path / "repo_root"
+    monkeypatch.setenv("VIDEO_EDITOR_SKILLS_DIR", str(env_skills))
+
+    proj = tmp_path / "proj_b"
+    (proj / "03_blueprint").mkdir(parents=True)
+    bp_path = proj / "03_blueprint" / "edit_blueprint.json"
+    bp_path.write_text('{"cuts": [{"clip_id": "raw_001"}]}', encoding="utf-8")
+
+    council = select_council(proj, repo_root=repo_skills)
+    seats = council["seats"]
+    for s in seats:
+        sd = env_skills / s["slug"]
+        sd.mkdir(parents=True, exist_ok=True)
+        (sd / "SKILL.md").write_text(f"# {s['slug']}\n", encoding="utf-8")
+    for i in range(7):
+        oslug = f"outsider-{i}"
+        sd = env_skills / oslug
+        sd.mkdir(parents=True, exist_ok=True)
+        (sd / "SKILL.md").write_text(f"# {oslug}\n", encoding="utf-8")
+
+    # 1. Bad slugs rejected across resolve_persona, build_persona_brief, record_council_review
+    for bad_slug in ("../../evil", "/etc/passwd", "C:\\evil", "bad\\slug", "", "has space", "nul\x00byte", "UPPER"):
+        with pytest.raises(ValueError):
+            resolve_persona(bad_slug, repo_root=repo_skills)
+        with pytest.raises(ValueError):
+            build_persona_brief(proj, bad_slug, repo_root=repo_skills)
+        with pytest.raises(ValueError):
+            record_council_review(proj, bad_slug, {"slug": bad_slug, "skill_sha256": "x", "criteria_scores": {"a": 5}}, repo_root=repo_skills)
+    assert not (proj / "04_output" / "evil.json").exists()
+
+    # 2. Outsider slugs rejected by record_council_review and ignored by verify_council
+    out_sha = persona_sha256(resolve_persona("outsider-0", repo_root=repo_skills))
+    with pytest.raises(ValueError, match="not a seat"):
+        record_council_review(proj, "outsider-0", {"slug": "outsider-0", "skill_sha256": out_sha, "criteria_scores": {"a": 5}}, repo_root=repo_skills)
+
+    # Plant 7 outsider JSONs + only lead seat -> verify_council MUST FAIL and report ignored_outsiders
+    out_dir = proj / "04_output" / "council"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for i in range(7):
+        oslug = f"outsider-{i}"
+        osha = persona_sha256(resolve_persona(oslug, repo_root=repo_skills))
+        (out_dir / f"{oslug}.json").write_text(
+            json.dumps({"slug": oslug, "skill_sha256": osha, "criteria_scores": {"a": 5}, "issues": []}),
+            encoding="utf-8",
+        )
+    lead = seats[0]
+    lead_sha = persona_sha256(resolve_persona(lead["slug"], repo_root=repo_skills))
+    record_council_review(
+        proj,
+        lead["slug"],
+        {
+            "slug": lead["slug"],
+            "skill_sha256": lead_sha,
+            "criteria_scores": {c: 5 for c in lead["criteria"]},
+            "issues": [],
+            "lead_decision": "APPROVE",
+        },
+        repo_root=repo_skills,
+    )
+    res_outsiders = verify_council(proj, repo_root=repo_skills)
+    assert res_outsiders["passed"] is False
+    assert len(res_outsiders.get("ignored_outsiders", [])) == 7
+
+    # Clean outsiders and record 7 real seats -> passes
+    for fp in out_dir.glob("outsider-*.json"):
+        fp.unlink()
+    for s in seats[1:7]:
+        sha = persona_sha256(resolve_persona(s["slug"], repo_root=repo_skills))
+        record_council_review(
+            proj,
+            s["slug"],
+            {"slug": s["slug"], "skill_sha256": sha, "criteria_scores": {c: 5 for c in s["criteria"]}, "issues": []},
+            repo_root=repo_skills,
+        )
+    assert verify_council(proj, repo_root=repo_skills)["passed"] is True
+
+    # 3. Editing edit_blueprint.json after recording fails verify_council; re-recording passes
+    bp_path.write_text('{"cuts": [{"clip_id": "raw_001"}, {"clip_id": "raw_002"}]}', encoding="utf-8")
+    stale_bp = verify_council(proj, repo_root=repo_skills)
+    assert stale_bp["passed"] is False
+    assert any("blueprint" in r.lower() for r in stale_bp["reasons"])
+    for s in seats[:7]:
+        sha = persona_sha256(resolve_persona(s["slug"], repo_root=repo_skills))
+        record_council_review(
+            proj,
+            s["slug"],
+            {
+                "slug": s["slug"],
+                "skill_sha256": sha,
+                "criteria_scores": {c: 5 for c in s["criteria"]},
+                "issues": [],
+                "lead_decision": "APPROVE" if s["is_lead"] else "",
+            },
+            repo_root=repo_skills,
+        )
+    assert verify_council(proj, repo_root=repo_skills)["passed"] is True
+
+    # 4. Non-numeric score or missing required criterion in hand-edited JSON fails cleanly without raising
+    bad_file = out_dir / f"{seats[1]['slug']}.json"
+    bad_data = json.loads(bad_file.read_text(encoding="utf-8"))
+    bad_data["criteria_scores"][seats[1]["criteria"][0]] = "five"
+    bad_data["criteria_scores"].pop(seats[1]["criteria"][1])
+    bad_file.write_text(json.dumps(bad_data), encoding="utf-8")
+    malformed_res = verify_council(proj, repo_root=repo_skills)
+    assert malformed_res["passed"] is False
+    assert malformed_res["reasons"]

@@ -994,7 +994,7 @@ def cmd_drive_sync(args: argparse.Namespace) -> int:
 
 
 def cmd_council(args: argparse.Namespace) -> int:
-    from .council import build_persona_brief, record_council_review, run_llm_council_reviews, select_council, verify_council
+    from .council import build_persona_brief, record_council_review, run_llm_council_reviews, select_council, validate_slug, verify_council
 
     cfg = load_config()
     project_dir = cfg.projects_root / args.project
@@ -1006,9 +1006,11 @@ def cmd_council(args: argparse.Namespace) -> int:
             print(json.dumps(data, indent=2))
             return 0
         if action == "brief":
-            print(build_persona_brief(project_dir, str(args.slug), repo_root=cfg.repo_root))
+            slug = validate_slug(str(args.slug))
+            print(build_persona_brief(project_dir, slug, repo_root=cfg.repo_root))
             return 0
         if action == "record":
+            slug = validate_slug(str(args.slug))
             raw = str(getattr(args, "json_str", "") or "").strip()
             jfile = str(getattr(args, "json_file", "") or "").strip()
             if jfile:
@@ -1017,7 +1019,7 @@ def cmd_council(args: argparse.Namespace) -> int:
                 print("[ERROR] COUNCIL_RECORD_ERROR: Provide --json or --file.", file=sys.stderr)
                 return 1
             payload = json.loads(raw)
-            out_path = record_council_review(project_dir, str(args.slug), payload, repo_root=cfg.repo_root)
+            out_path = record_council_review(project_dir, slug, payload, repo_root=cfg.repo_root)
             print(str(out_path))
             return 0
         if action == "verify":

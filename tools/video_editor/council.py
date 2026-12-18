@@ -153,26 +153,46 @@ _SWAP_DESCRIPTIONS: dict[str, dict[str, Any]] = {
 }
 
 
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+
+
+def validate_slug(slug: str) -> str:
+    """Validate persona slug against `^[a-z0-9][a-z0-9-]{0,63}$` to prevent path traversal."""
+    if not isinstance(slug, str) or not slug or "\x00" in slug or slug != slug.strip():
+        raise ValueError(f"Invalid persona slug {slug!r}: must match ^[a-z0-9][a-z0-9-]{{0,63}}$.")
+    if not _SLUG_RE.match(slug):
+        raise ValueError(f"Invalid persona slug {slug!r}: must match ^[a-z0-9][a-z0-9-]{{0,63}}$.")
+    return slug
+
+
+def _file_sha256(path: Path) -> str:
+    """Return normalized SHA-256 hex digest for a file, or '' if missing."""
+    if not path.is_file():
+        return ""
+    raw = path.read_bytes().replace(b"\r\n", b"\n")
+    return hashlib.sha256(raw).hexdigest()
+
+
 def persona_sha256(skill_md: Path) -> str:
     """Return normalized SHA-256 hex digest for a persona SKILL.md."""
-    raw = skill_md.read_bytes().replace(b"\r\n", b"\n")
-    return hashlib.sha256(raw).hexdigest()
+    return _file_sha256(skill_md)
 
 
 def resolve_persona(slug: str, *, repo_root: Path = REPO_ROOT) -> Path:
     """Resolve `<slug>/SKILL.md` in priority order: VIDEO_EDITOR_SKILLS_DIR -> ~/.gemini/config/skills -> repo skills/."""
-    clean = str(slug or "").strip()
-    if not clean:
-        raise ValueError("Persona slug cannot be empty.")
+    clean = validate_slug(slug)
 
-    candidates: list[Path] = []
+    roots: list[Path] = []
     env_dir = os.environ.get("VIDEO_EDITOR_SKILLS_DIR", "").strip()
     if env_dir:
-        candidates.append(Path(env_dir).expanduser() / clean / "SKILL.md")
-    candidates.append(Path.home() / ".gemini" / "config" / "skills" / clean / "SKILL.md")
-    candidates.append(repo_root / "skills" / clean / "SKILL.md")
+        roots.append(Path(env_dir).expanduser())
+    roots.append(Path.home() / ".gemini" / "config" / "skills")
+    roots.append(repo_root / "skills")
 
-    for p in candidates:
+    for root in roots:
+        p = (root / clean / "SKILL.md").resolve()
+        if not p.is_relative_to(root.resolve()):
+            raise ValueError(f"Resolved persona path escapes skills root for slug '{clean}'.")
         if p.is_file():
             return p
 
@@ -432,6 +452,7 @@ def _extract_persona_card(skill_md: Path, *, max_chars: int = 4500) -> str:
 
 def build_persona_brief(project_dir: Path, slug: str, *, repo_root: Path = REPO_ROOT) -> str:
     """Build a compact review brief for one council persona with fenced untrusted transcript."""
+    slug = validate_slug(slug)
     skill_md = resolve_persona(slug, repo_root=repo_root)
     card = _extract_persona_card(skill_md)
     sha = persona_sha256(skill_md)
@@ -487,10 +508,11 @@ def record_council_review(
     repo_root: Path = REPO_ROOT,
 ) -> Path:
     """Validate and record one persona's review JSON to 04_output/council/<slug>.json."""
+    slug = validate_slug(slug)
     if not isinstance(payload, dict):
         raise ValueError("Council review payload must be a JSON object.")
 
-    rec_slug = str(payload.get("slug") or slug).strip()
+    rec_slug = str(payload.get("slug") or slug)
     if rec_slug != slug:
         raise ValueError(f"Payload slug '{rec_slug}' does not match --slug '{slug}'.")
 
@@ -503,12 +525,15 @@ def record_council_review(
         raise ValueError("Missing or empty 'criteria_scores' in council review payload.")
 
     council = _read_json_safe(project_dir / "03_blueprint" / "council.json")
-    seat = next((s for s in council.get("seats", []) if s.get("slug") == slug), None)
-    if seat is not None:
-        required_criteria = [str(c) for c in seat.get("criteria", [])]
-        missing_criteria = [c for c in required_criteria if c not in scores]
-        if missing_criteria:
-            raise ValueError(f"Missing required criteria scores for '{slug}': {missing_criteria}")
+    seats = council.get("seats") if isinstance(council.get("seats"), list) and council.get("seats") else DEFAULT_ROSTER
+    seat = next((s for s in seats if s.get("slug") == slug), None)
+    if seat is None:
+        raise ValueError(f"Slug '{slug}' is not a seat in the selected council. Add it to 03_blueprint/council.json first.")
+
+    required_criteria = [str(c) for c in seat.get("criteria", [])]
+    missing_criteria = [c for c in required_criteria if c not in scores]
+    if missing_criteria:
+        raise ValueError(f"Missing required criteria scores for '{slug}': {missing_criteria}")
 
     for k, v in scores.items():
         if not isinstance(v, (int, float)) or isinstance(v, bool) or not (1 <= float(v) <= 5):
@@ -521,16 +546,23 @@ def record_council_review(
         if not isinstance(iss, dict) or not str(iss.get("timestamp") or "").strip():
             raise ValueError(f"Issue #{idx} for '{slug}' is missing a required 'timestamp'.")
 
-    is_lead = bool(seat.get("is_lead")) if seat else (slug == DEFAULT_LEAD_EDITOR)
+    is_lead = bool(seat.get("is_lead"))
     if is_lead and not str(payload.get("lead_decision") or "").strip():
         raise ValueError(f"Lead seat '{slug}' must include a non-empty 'lead_decision'.")
 
-    out_dir = project_dir / "04_output" / "council"
+    out_dir = (project_dir / "04_output" / "council").resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"{slug}.json"
+    out_path = (out_dir / f"{slug}.json").resolve()
+    if not out_path.is_relative_to(out_dir):
+        raise ValueError(f"Output path escapes council directory for slug '{slug}'.")
+
+    bp_sha = _file_sha256(project_dir / "03_blueprint" / "edit_blueprint.json")
+    council_sha = _file_sha256(project_dir / "03_blueprint" / "council.json")
     record = {
         "slug": slug,
         "skill_sha256": sha,
+        "blueprint_sha256": bp_sha,
+        "council_sha256": council_sha,
         "criteria_scores": scores,
         "issues": issues,
         "lead_decision": str(payload.get("lead_decision") or "").strip(),
@@ -541,39 +573,73 @@ def record_council_review(
 
 
 def verify_council(project_dir: Path, *, repo_root: Path = REPO_ROOT) -> dict[str, Any]:
-    """Verify recorded council reviews meet quorum (>=7 or all seats), score >=4, lead decision, and fresh SKILL.md SHA-256."""
+    """Verify recorded seat reviews meet quorum (>=7 or all seats), score >=4, lead decision, and fresh hashes."""
     council = _read_json_safe(project_dir / "03_blueprint" / "council.json")
     seats = council.get("seats") if isinstance(council.get("seats"), list) and council.get("seats") else DEFAULT_ROSTER
+    seats_by_slug = {str(s["slug"]): s for s in seats if s.get("slug")}
     lead_slug = str(council.get("lead_editor") or DEFAULT_LEAD_EDITOR)
-    required_count = min(7, len(seats))
+    required_count = min(7, len(seats_by_slug))
+
+    current_bp_sha = _file_sha256(project_dir / "03_blueprint" / "edit_blueprint.json")
+    current_council_sha = _file_sha256(project_dir / "03_blueprint" / "council.json")
 
     council_dir = project_dir / "04_output" / "council"
     reviews: dict[str, dict[str, Any]] = {}
+    ignored_outsiders: list[str] = []
     if council_dir.is_dir():
         for fp in sorted(council_dir.glob("*.json")):
             data = _read_json_safe(fp)
-            if data and data.get("slug"):
-                reviews[str(data["slug"])] = data
+            rslug = str(data.get("slug") or fp.stem)
+            if rslug not in seats_by_slug:
+                ignored_outsiders.append(rslug)
+                continue
+            reviews[rslug] = data
 
     reasons: list[str] = []
     if len(reviews) < required_count:
-        reasons.append(f"Only {len(reviews)}/{required_count} required council reviews recorded.")
+        reasons.append(f"Only {len(reviews)}/{required_count} required seat reviews recorded.")
 
     lead_recorded = False
     for slug, rev in reviews.items():
         try:
+            validate_slug(slug)
             skill_md = resolve_persona(slug, repo_root=repo_root)
             current_sha = persona_sha256(skill_md)
             if str(rev.get("skill_sha256") or "") != current_sha:
                 reasons.append(f"Stale SKILL.md hash for '{slug}' (recorded {rev.get('skill_sha256')}, current {current_sha}).")
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, ValueError) as exc:
             reasons.append(str(exc))
+
+        if current_bp_sha and str(rev.get("blueprint_sha256") or "") != current_bp_sha:
+            reasons.append(f"Stale edit_blueprint.json hash for '{slug}' (blueprint changed after review).")
+        if current_council_sha and str(rev.get("council_sha256") or "") != current_council_sha:
+            reasons.append(f"Stale council.json hash for '{slug}' (council changed after review).")
 
         scores = rev.get("criteria_scores") or {}
         if not isinstance(scores, dict) or not scores:
             reasons.append(f"Review '{slug}' has no criteria_scores.")
         else:
-            low = [f"{k}={v}" for k, v in scores.items() if float(v) < 4]
+            req_criteria = [str(c) for c in seats_by_slug[slug].get("criteria", [])]
+            missing_c = [c for c in req_criteria if c not in scores]
+            if missing_c:
+                reasons.append(f"Review '{slug}' missing required criteria: {', '.join(missing_c)}.")
+            low: list[str] = []
+            invalid: list[str] = []
+            for k, v in scores.items():
+                if isinstance(v, bool):
+                    invalid.append(f"{k}={v!r}")
+                    continue
+                try:
+                    num = float(v)
+                except (TypeError, ValueError):
+                    invalid.append(f"{k}={v!r}")
+                    continue
+                if not (1.0 <= num <= 5.0):
+                    invalid.append(f"{k}={v!r}")
+                elif num < 4.0:
+                    low.append(f"{k}={num}")
+            if invalid:
+                reasons.append(f"Review '{slug}' has invalid criteria scores: {', '.join(invalid)}.")
             if low:
                 reasons.append(f"Review '{slug}' has criteria < 4: {', '.join(low)}.")
 
@@ -588,6 +654,7 @@ def verify_council(project_dir: Path, *, repo_root: Path = REPO_ROOT) -> dict[st
         "reviewed_count": len(reviews),
         "required_count": required_count,
         "lead_editor": lead_slug,
+        "ignored_outsiders": ignored_outsiders,
         "reasons": reasons,
     }
 

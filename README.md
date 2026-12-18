@@ -176,7 +176,7 @@ $py = ".\.video_editor_storage\.venv\Scripts\python.exe"
    ```powershell
    & $py -m tools.video_editor.cli preflight --sync-skills
    ```
-   *(Only `skills/video-editor/` and `skills/video-editor-effects/` are tracked in this repo. Persona skills resolve from `$VIDEO_EDITOR_SKILLS_DIR` or `~/.gemini/config/skills/`; on a new device, restore them from the private `Tkute0401/antigravity-skills-vault` repo.)*
+   *(Only `skills/video-editor/` and `skills/video-editor-effects/` are tracked in this repo. Persona skills resolve from `$VIDEO_EDITOR_SKILLS_DIR` or `~/.gemini/config/skills/`; on a new device, restore them from the private `Tkute0401/antigravity-skills-vault` repo. Note: The council gate attests that the review process was followed; anyone with local file access can write or edit the JSON files by hand.)*
 4. **Verify tests & status before committing/pushing:**
    ```powershell
    & $py -m pytest tools/video_editor/tests/test_foundation_phase0.py tools/video_editor/tests/test_intake_phase1.py -v
