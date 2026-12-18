@@ -2304,8 +2304,9 @@ def render_final_mp4(
 
     fcs_flag = _ffmpeg_filter_complex_file_flag(cfg)
     map_v = "0:v" if v_label == "[0:v]" else v_label
+    # 1s VBV window keeps short 2s noisy/grained shorts strictly <=12 Mbps across x264 builds
     bitrate_cap_args = (
-        ["-maxrate", "10M", "-bufsize", "20M"]
+        ["-maxrate", "8M", "-bufsize", "8M"]
         if (not fast_preview and not master_quality)
         else []
     )
