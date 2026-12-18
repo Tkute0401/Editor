@@ -681,6 +681,12 @@ def scaffold_draft_blueprint(
     rationale = "Surgical word-gap & filler-trimmed scaffold"
     if cut_notes:
         rationale += ": " + "; ".join(cut_notes[:6])
+    from .council import DEFAULT_LEAD_EDITOR, select_council
+
+    council_data = select_council(project_dir, target_format=manifest.target_format)
+    council_slugs = [str(s["slug"]) for s in council_data.get("seats", []) if s.get("slug")]
+    lead_slug = str(council_data.get("lead_editor") or DEFAULT_LEAD_EDITOR)
+
     blueprint = EditBlueprint(
         project_slug=manifest.project_slug,
         target_format=manifest.target_format,
@@ -697,17 +703,8 @@ def scaffold_draft_blueprint(
         unified_grade=grade,  # type: ignore[arg-type]
         cta_style=bk_cfg.cta_style,
         cta_keyword=bk_cfg.cta_keyword,
-        mentor_council=[
-            "hayden-hillier-smith",
-            "jenny-hoyos",
-            "ben-marriott",
-            "rachel-karten",
-            "peter-mckinnon",
-            "gary-simon",
-            "saptarshi-prakash",
-            "harry-dry",
-        ],
-        lead_editor="hayden-hillier-smith",
+        mentor_council=council_slugs,
+        lead_editor=lead_slug,
         creative_rationale=rationale,
     )
 

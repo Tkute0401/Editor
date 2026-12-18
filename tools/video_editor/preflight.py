@@ -271,6 +271,15 @@ def run_preflight(cfg: EditorConfig | None = None, *, with_voxcpm: bool = False)
     else:
         report.info.append(parity_msg)
 
+    # 8. Default council persona resolution check
+    from .council import check_default_roster_personas
+
+    roster_ok, _missing_personas, roster_msg = check_default_roster_personas(repo_root=cfg.repo_root)
+    if roster_ok:
+        report.info.append(roster_msg)
+    else:
+        report.warnings.append(roster_msg)
+
     return report
 
 

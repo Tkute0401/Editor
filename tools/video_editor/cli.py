@@ -448,6 +448,16 @@ def cmd_render(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    if client_delivery:
+        from .council import verify_council
+
+        council_res = verify_council(project_dir, repo_root=cfg.repo_root)
+        if not council_res.get("passed"):
+            print(
+                "[ERROR] CLIENT_DELIVERY_COUNCIL_UNVERIFIED: " + "; ".join(council_res.get("reasons", [])),
+                file=sys.stderr,
+            )
+            return 1
     atomic_write_text(project_dir / "03_blueprint" / "edit_summary.md", summary)
     print(f"[Stage 3/4] Wrote human summary to {project_dir / '03_blueprint' / 'edit_summary.md'}")
 
@@ -983,6 +993,47 @@ def cmd_drive_sync(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_council(args: argparse.Namespace) -> int:
+    from .council import build_persona_brief, record_council_review, run_llm_council_reviews, select_council, verify_council
+
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    action = str(getattr(args, "council_action", "") or "")
+    try:
+        if action == "select":
+            fmt = str(getattr(args, "format", "") or "").strip() or None
+            data = select_council(project_dir, target_format=fmt, repo_root=cfg.repo_root)
+            print(json.dumps(data, indent=2))
+            return 0
+        if action == "brief":
+            print(build_persona_brief(project_dir, str(args.slug), repo_root=cfg.repo_root))
+            return 0
+        if action == "record":
+            raw = str(getattr(args, "json_str", "") or "").strip()
+            jfile = str(getattr(args, "json_file", "") or "").strip()
+            if jfile:
+                raw = Path(jfile).read_text(encoding="utf-8")
+            if not raw:
+                print("[ERROR] COUNCIL_RECORD_ERROR: Provide --json or --file.", file=sys.stderr)
+                return 1
+            payload = json.loads(raw)
+            out_path = record_council_review(project_dir, str(args.slug), payload, repo_root=cfg.repo_root)
+            print(str(out_path))
+            return 0
+        if action == "verify":
+            if getattr(args, "llm_review", False):
+                llm_res = run_llm_council_reviews(project_dir, repo_root=cfg.repo_root)
+                print(json.dumps(llm_res, indent=2))
+                return 0 if llm_res.get("verification", {}).get("passed") else 1
+            res = verify_council(project_dir, repo_root=cfg.repo_root)
+            print(json.dumps(res, indent=2))
+            return 0 if res.get("passed") else 1
+    except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
+        print(f"[ERROR] COUNCIL_ERROR: {exc}", file=sys.stderr)
+        return 1
+    return 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="video-editor", description="Digital Supremacy Local Video Editor CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1160,6 +1211,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_rev.add_argument("--local-only", action="store_true", help="Skip remote router vision calls (records NOT REVIEWED)")
     p_rev.add_argument("--strict", action="store_true", help="Exit non-zero unless overall verdict is PASS")
     p_rev.set_defaults(func=cmd_review)
+
+    p_ccl = sub.add_parser("council", help="Select, brief, record, and verify persona council reviews")
+    ccl_sub = p_ccl.add_subparsers(dest="council_action", required=True)
+
+    p_ccl_sel = ccl_sub.add_parser("select", help="Select deterministic <=12 persona council -> 03_blueprint/council.json")
+    p_ccl_sel.add_argument("--project", required=True)
+    p_ccl_sel.add_argument("--format", default="")
+    p_ccl_sel.set_defaults(func=cmd_council)
+
+    p_ccl_brf = ccl_sub.add_parser("brief", help="Print compact brief for one council persona")
+    p_ccl_brf.add_argument("--project", required=True)
+    p_ccl_brf.add_argument("--slug", required=True)
+    p_ccl_brf.set_defaults(func=cmd_council)
+
+    p_ccl_rec = ccl_sub.add_parser("record", help="Record a persona review JSON -> 04_output/council/<slug>.json")
+    p_ccl_rec.add_argument("--project", required=True)
+    p_ccl_rec.add_argument("--slug", required=True)
+    p_ccl_rec.add_argument("--json", dest="json_str", default="", help="Inline JSON payload")
+    p_ccl_rec.add_argument("--file", dest="json_file", default="", help="Path to JSON payload file")
+    p_ccl_rec.set_defaults(func=cmd_council)
+
+    p_ccl_ver = ccl_sub.add_parser("verify", help="Verify >=7 reviews (or all seats), scores >=4, lead decision, and fresh SKILL.md hashes")
+    p_ccl_ver.add_argument("--project", required=True)
+    p_ccl_ver.add_argument("--llm-review", action="store_true", help="Opt-in: run persona reviews via llm_router text roles (default OFF)")
+    p_ccl_ver.set_defaults(func=cmd_council)
 
     p_ig = sub.add_parser("ig", help="Policy-enforced anonymous Instagram intake and existing download import")
     ig_sub = p_ig.add_subparsers(dest="ig_action", required=True)
