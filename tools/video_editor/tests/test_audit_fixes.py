@@ -71,3 +71,54 @@ def test_task1_storyboard_gate_hash_root_isolation_and_skip_client_delivery(tmp_
     with patch("tools.video_editor.cli.load_config", return_value=cfg_patched):
         rc = cmd_render(args)
     assert rc == 1
+
+
+def test_task2_tristate_qa_missing_unreadable_and_skipped(tmp_path: Path) -> None:
+    import subprocess
+    from tools.video_editor.review import (
+        check_flash_white_recovery,
+        check_glow_burst_halo,
+        check_layout_switch_face_framing,
+        check_transition_ghosting,
+        run_scripted_qa,
+    )
+    from tools.video_editor.schemas import ProjectManifest
+
+    cfg = load_config()
+    bp = EditBlueprint(
+        project_slug="t2",
+        target_format="format_1_shorts",
+        mentor_council=["hayden-hillier-smith"],
+        lead_editor="hayden-hillier-smith",
+        cuts=[EditCut(clip_id="raw_001", source_start=0.0, source_end=1.5)],
+    )
+    missing = tmp_path / "missing.mp4"
+    for fn in (check_flash_white_recovery, check_glow_burst_halo, check_layout_switch_face_framing, check_transition_ghosting):
+        r = fn(missing, bp, cfg) if fn in (check_layout_switch_face_framing, check_transition_ghosting) else fn(missing, bp)
+        assert r["status"] == "failed"
+        assert r["passed"] is False
+        assert r["reason"] == "missing_mp4"
+
+    bad_mp4 = tmp_path / "corrupt.mp4"
+    bad_mp4.write_bytes(b"not a valid mp4 file")
+    for fn in (check_flash_white_recovery, check_glow_burst_halo, check_transition_ghosting):
+        r = fn(bad_mp4, bp) if fn is not check_transition_ghosting else fn(bad_mp4, bp, cfg)
+        assert r["status"] == "failed"
+        assert r["passed"] is False
+        assert r["reason"] == "unreadable_mp4"
+
+    if cfg.ffmpeg_bin:
+        short_mp4 = tmp_path / "short.mp4"
+        subprocess.run(
+            [str(cfg.ffmpeg_bin), "-y", "-f", "lavfi", "-i", "color=c=black:s=180x320:r=30:d=0.4", str(short_mp4)],
+            check=True,
+            capture_output=True,
+        )
+        r_fl = check_flash_white_recovery(short_mp4, bp)
+        assert r_fl["status"] == "skipped"
+        assert r_fl["passed"] is True
+        r_gh = check_transition_ghosting(short_mp4, bp, cfg)
+        assert r_gh["status"] == "skipped"
+        assert r_gh["reason"] == "too_short"
+        qa = run_scripted_qa(short_mp4, bp, ProjectManifest(project_slug="t2", target_format="format_1_shorts"), tmp_path, cfg)
+        assert "ghost_all_transitions" in qa["skipped_checks"]

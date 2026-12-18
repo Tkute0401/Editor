@@ -496,6 +496,11 @@ def cmd_render(args: argparse.Namespace) -> int:
         allow_unknown_license=allow_unknown,
         master_quality=bool(getattr(args, "master_quality", False)),
     )
+    if client_delivery:
+        for k, v in metrics.items():
+            if isinstance(v, dict) and v.get("reason") in {"missing_mp4", "unreadable_mp4"}:
+                print(f"[ERROR] CLIENT_DELIVERY_BLOCKED: QA check '{k}' could not run ({v.get('reason')}).", file=sys.stderr)
+                return 1
     print(json.dumps(metrics, indent=2))
     return 0
 
@@ -730,6 +735,9 @@ def cmd_review(args: argparse.Namespace) -> int:
         allow_remote_vision=not bool(getattr(args, "local_only", False)),
         stratified_passes=True,
     )
+    for sk in (result.get("scripted") or {}).get("skipped_checks") or []:
+        ck_info = ((result.get("scripted") or {}).get("checks") or {}).get(sk, {})
+        print(f"[SKIP] {sk}: {ck_info.get('reason', 'skipped')}")
     print(json.dumps(result, indent=2))
     if getattr(args, "strict", False):
         return 0 if result.get("verdict") == "PASS" else 1

@@ -796,12 +796,14 @@ def check_flash_white_recovery(
     Verify every `flash_white` transition's mean HSV saturation returns within 10% of the
     incoming cut's average saturation by `0.15s` after the peak (3 frames ease-out, no gray plateau).
     """
-    if not mp4_path.is_file() or not blueprint.cuts:
-        return {"passed": True, "checked_count": 0, "failing_count": 0, "samples": []}
+    if not mp4_path.is_file():
+        return {"status": "failed", "passed": False, "reason": "missing_mp4", "checked_count": 0, "failing_count": 0, "samples": []}
+    if not blueprint.cuts:
+        return {"status": "skipped", "passed": True, "reason": "no_cuts", "checked_count": 0, "failing_count": 0, "samples": []}
 
     cap = cv2.VideoCapture(str(mp4_path))
     if not cap.isOpened():
-        return {"passed": True, "checked_count": 0, "failing_count": 0, "samples": []}
+        return {"status": "failed", "passed": False, "reason": "unreadable_mp4", "checked_count": 0, "failing_count": 0, "samples": []}
     fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
     tot = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     dur_v = tot / fps if tot > 0 and fps > 0 else 0.0
@@ -822,7 +824,8 @@ def check_flash_white_recovery(
 
     if not flash_cuts or dur_v < 0.3:
         cap.release()
-        return {"passed": True, "checked_count": 0, "failing_count": 0, "samples": []}
+        reason = "too_short" if dur_v < 0.3 else "no_flash_white_transitions"
+        return {"status": "skipped", "passed": True, "reason": reason, "checked_count": 0, "failing_count": 0, "samples": []}
 
     def _mean_sat(t_sec: float) -> float | None:
         fr = _read_frame_at_sec(cap, max(0.0, min(dur_v - 0.02, t_sec)), fps, tot)
@@ -894,8 +897,10 @@ def check_glow_burst_halo(
     avoids severe highlight clipping (`>=253` luma < 5%), and keeps chromatic hue shift
     < `25` degrees outside brand accent / warm-white neutral (prevents YUV magenta wash).
     """
-    if not mp4_path.is_file() or not blueprint.cuts:
-        return {"passed": True, "checked_count": 0, "failing_count": 0, "samples": []}
+    if not mp4_path.is_file():
+        return {"status": "failed", "passed": False, "reason": "missing_mp4", "checked_count": 0, "failing_count": 0, "samples": []}
+    if not blueprint.cuts:
+        return {"status": "skipped", "passed": True, "reason": "no_cuts", "checked_count": 0, "failing_count": 0, "samples": []}
 
     eff_accent = accent_hex
     if not eff_accent:
@@ -909,7 +914,7 @@ def check_glow_burst_halo(
 
     cap = cv2.VideoCapture(str(mp4_path))
     if not cap.isOpened():
-        return {"passed": True, "checked_count": 0, "failing_count": 0, "samples": []}
+        return {"status": "failed", "passed": False, "reason": "unreadable_mp4", "checked_count": 0, "failing_count": 0, "samples": []}
     fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
     tot = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     dur_v = tot / fps if tot > 0 and fps > 0 else 0.0
@@ -930,7 +935,8 @@ def check_glow_burst_halo(
 
     if not glow_cuts or dur_v < 0.3:
         cap.release()
-        return {"passed": True, "checked_count": 0, "failing_count": 0, "samples": []}
+        reason = "too_short" if dur_v < 0.3 else "no_glow_burst_transitions"
+        return {"status": "skipped", "passed": True, "reason": reason, "checked_count": 0, "failing_count": 0, "samples": []}
 
     def _frame_stats(t_sec: float) -> tuple[float, float, float, float, float] | None:
         fr = _read_frame_at_sec(cap, max(0.0, min(dur_v - 0.02, t_sec)), fps, tot)
@@ -1016,8 +1022,10 @@ def check_layout_switch_face_framing(
     sample `+/- frame_window` (default +/-3) rendered frames and verify via YuNet that the speaker face box
     lies completely inside the active speaker panel without divider slicing or duplicate heads.
     """
-    if not mp4_path.is_file() or not blueprint.brolls:
-        return {"passed": True, "checked_frames": 0, "failing_count": 0, "failures": []}
+    if not mp4_path.is_file():
+        return {"status": "failed", "passed": False, "reason": "missing_mp4", "checked_frames": 0, "failing_count": 0, "failures": []}
+    if not blueprint.brolls:
+        return {"status": "skipped", "passed": True, "reason": "no_brolls", "checked_frames": 0, "failing_count": 0, "failures": []}
 
     boundaries: list[float] = []
     for br in blueprint.brolls:
@@ -1025,11 +1033,11 @@ def check_layout_switch_face_framing(
         boundaries.append(float(br.timeline_start + br.duration))
     boundaries = sorted({round(t, 3) for t in boundaries if t > 0.05})
     if not boundaries:
-        return {"passed": True, "checked_frames": 0, "failing_count": 0, "failures": []}
+        return {"status": "skipped", "passed": True, "reason": "no_layout_boundaries", "checked_frames": 0, "failing_count": 0, "failures": []}
 
     cap = cv2.VideoCapture(str(mp4_path))
     if not cap.isOpened():
-        return {"passed": True, "checked_frames": 0, "failing_count": 0, "failures": []}
+        return {"status": "failed", "passed": False, "reason": "unreadable_mp4", "checked_frames": 0, "failing_count": 0, "failures": []}
     fps = float(cap.get(cv2.CAP_PROP_FPS) or blueprint.fps or 30.0)
     tot = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or blueprint.width)
@@ -1154,18 +1162,18 @@ def check_transition_ghosting(
     """
     _ = cfg
     if not mp4_path.is_file():
-        return {"passed": True, "checked_count": 0, "flagged_count": 0, "flagged": [], "samples": []}
+        return {"status": "failed", "passed": False, "reason": "missing_mp4", "checked_count": 0, "flagged_count": 0, "flagged": [], "samples": []}
 
     cap = cv2.VideoCapture(str(mp4_path))
     if not cap.isOpened():
-        return {"passed": True, "checked_count": 0, "flagged_count": 0, "flagged": [], "samples": []}
+        return {"status": "failed", "passed": False, "reason": "unreadable_mp4", "checked_count": 0, "flagged_count": 0, "flagged": [], "samples": []}
 
     fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     dur = total_frames / fps if total_frames > 0 and fps > 0 else 0.0
     if dur < 0.6:
         cap.release()
-        return {"passed": True, "checked_count": 0, "flagged_count": 0, "flagged": [], "samples": []}
+        return {"status": "skipped", "passed": True, "reason": "too_short", "checked_count": 0, "flagged_count": 0, "flagged": [], "samples": []}
 
     targets: list[tuple[float, str]] = []
     cur = 0.0
@@ -1531,9 +1539,11 @@ def run_scripted_qa(
         ),
     }
     checks["ghost_all_transitions"] = {
-        "passed": len(ghost_errs) == 0,
+        "status": ghost_res.get("status", "passed" if len(ghost_errs) == 0 and ghost_res.get("passed", True) else "failed"),
+        "reason": ghost_res.get("reason", "ok" if len(ghost_errs) == 0 else "ghosted_or_missing_mp4"),
+        "passed": len(ghost_errs) == 0 and bool(ghost_res.get("passed", True)),
         "detail": (
-            f"checked={ghost_res.get('checked_count', 0)}, flagged={ghost_res.get('flagged_count', 0)}"
+            f"checked={ghost_res.get('checked_count', 0)}, flagged={ghost_res.get('flagged_count', 0)}, reason={ghost_res.get('reason', 'ok')}"
             if not ghost_errs
             else "; ".join(ghost_errs)
         ),
@@ -1673,12 +1683,20 @@ def run_scripted_qa(
     }
 
     static_wins: list[dict[str, float]] = []
-    if mp4_path.is_file():
+    static_status = "passed"
+    static_reason = "ok"
+    if not mp4_path.is_file():
+        static_status = "failed"
+        static_reason = "missing_mp4"
+    else:
         import cv2
         import numpy as np
 
         cap_sm = cv2.VideoCapture(str(mp4_path))
-        if cap_sm.isOpened():
+        if not cap_sm.isOpened():
+            static_status = "failed"
+            static_reason = "unreadable_mp4"
+        else:
             src_fps = float(cap_sm.get(cv2.CAP_PROP_FPS) or 30.0)
             step = max(1, int(round(src_fps / 2.0)))
             prev_g: Any = None
@@ -1697,14 +1715,23 @@ def run_scripted_qa(
             cap_sm.release()
             static_wins = detect_static_motion_windows(diffs, fps=2.0, threshold_sec=2.8)
     checks["static_motion_guard"] = {
-        "passed": len(static_wins) == 0,
-        "detail": f"static_windows_gt_2.8s={len(static_wins)}",
+        "status": static_status if static_status != "passed" else ("passed" if len(static_wins) == 0 else "failed"),
+        "reason": static_reason if static_status != "passed" else ("ok" if len(static_wins) == 0 else "static_windows_found"),
+        "passed": (static_status == "passed") and (len(static_wins) == 0),
+        "detail": f"static_windows_gt_2.8s={len(static_wins)}, reason={static_reason}",
     }
 
+    for ck_name, ck_val in checks.items():
+        if "status" not in ck_val:
+            ck_val["status"] = "passed" if ck_val.get("passed") else "failed"
+            ck_val.setdefault("reason", "ok" if ck_val.get("passed") else "check_failed")
+
+    skipped_checks = [k for k, v in checks.items() if v.get("status") == "skipped"]
     all_ok = all(bool(v["passed"]) for v in checks.values())
     return {
         "all_passed": all_ok,
         "checks": checks,
+        "skipped_checks": skipped_checks,
         "target_comparison": cg["target_comparison"],
     }
 
