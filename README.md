@@ -151,7 +151,7 @@ $py = ".\.video_editor_storage\.venv\Scripts\python.exe"
 - **Reference reel teardown (anonymous public Instagram post + structured analysis):**
   ```powershell
   & $py -m tools.video_editor.cli ig post "https://www.instagram.com/reel/SHORTCODE/" --purpose analysis
-  & $py -m tools.video_editor.cli ref-analyze --folder "01_input/reference/ig/SHORTCODE"
+  & $py -m tools.video_editor.cli ref-analyze --folder ".video_editor_storage/reference/ig/SHORTCODE"
   ```
 - **Client footage library & brand voice extraction:**
   ```powershell

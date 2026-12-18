@@ -141,6 +141,6 @@ git filter-repo --invert-paths \
 ## 7. Remaining Items Needing Your Action / Decision
 
 1. **Back up `ds_tutorial_studio/public/*` (`1.13 GB`, `48` files)**: Currently stored **only on local disk** (`MEDIA_MANIFEST.json` holds checksums only, no Drive link yet). Upload to Google Drive / external storage and add the folder link to [MEDIA_MANIFEST.json](ds_tutorial_studio/MEDIA_MANIFEST.json).
-2. **Private-Repo Split (Phase 5 — still tracked)**: Confirm whether to untrack/move `01_input/reference/ig/*` (`55` files), `docs/proposals/*` (`2` files), `03_blueprint/storyboard.*` (`2` files), `05_logs/*` (`11` files), `05_research/*` (`45` files), and `agency_mentors_directory.md` into `clients/` (gitignored) or a separate private repository.
+2. **Private-Repo Split (Phase 5 — partially resolved)**: `01_input/reference/ig/*` (`55` tracked files) and `docs/proposals/*` (`2` files) were subsequently purged from repo/history and moved locally under `<VIDEO_EDITOR_STORAGE_ROOT>/reference/ig/` and `clients/proposals/`. Still tracked: `05_logs/*` (`11` files), `05_research/*` (`45` files), and `agency_mentors_directory.md`.
 3. **Remotion Commercial License**: Still unresolved; confirm commercial eligibility before using Remotion in client delivery renders.
 4. **Re-clone Old Copies**: Any older clone on another machine must be **re-cloned** (never `git pull` or merge against the pre-rewrite history).

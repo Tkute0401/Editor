@@ -35,9 +35,8 @@ tools/video_editor/assets_default/overlays/film_grain_subtle_16x9.mp4
 C0069.MP4
 *.tmp
 *.bak
-01_input/reference/ig/*/*.mp4
-01_input/reference/ig/*/audio_16k.wav
-01_input/reference/ig/*/frames/
+/01_input/reference/
+/docs/proposals/
 05_research/effects_eval/tierA/
 05_research/effects_eval/tierB/
 05_research/effects_eval/tierC/

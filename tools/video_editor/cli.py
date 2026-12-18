@@ -163,7 +163,8 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     # Phase 1.5: Optional IG profile/reel editing style & post intent analysis
     ig_target = str(getattr(args, "ig_target", "") or "").strip()
     local_only = bool(getattr(args, "local_only", False))
-    ig_ref_root = project_dir / "01_input" / "reference" / "ig"
+    proj_ig_dir = project_dir / "01_input" / "reference" / "ig"
+    ig_ref_root = proj_ig_dir if proj_ig_dir.exists() else cfg.reference_ig_root
     style_res: dict[str, Any] | None = None
     if ig_target:
         from .ig_style import aggregate_style_profile, analyze_instagram_target
@@ -204,7 +205,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     from .trend_research import generate_viral_trends_report
 
     niche_val = str(getattr(args, "niche", "") or "creator & business growth")
-    ref_corpus = ig_ref_root if ig_ref_root.exists() else (cfg.repo_root / "01_input" / "reference" / "ig")
+    ref_corpus = cfg.resolve_reference_ig_read_dir(project_dir)
     trends_res = _call_with_target_format(
         generate_viral_trends_report,
         ref_corpus,
@@ -911,7 +912,7 @@ def cmd_style_analyze(args: argparse.Namespace) -> int:
         res = aggregate_style_profile(Path(target), cfg, local_only=bool(getattr(args, "local_only", False)))
         res["ok"] = True
     else:
-        out_root = Path(args.out_dir) if args.out_dir else (cfg.repo_root / "01_input" / "reference" / "ig")
+        out_root = Path(args.out_dir) if args.out_dir else cfg.reference_ig_root
         res = analyze_instagram_target(
             target,
             out_root,
@@ -935,10 +936,7 @@ def cmd_trends(args: argparse.Namespace) -> int:
             fmt = ProjectManifest.model_validate(json.loads((proj_dir / "02_index" / "manifest.json").read_text(encoding="utf-8"))).target_format
         except (OSError, json.JSONDecodeError, ValueError):
             pass  # Manifest unreadable; keep requested/default format
-    ref_root = Path(args.ref_dir) if args.ref_dir else (
-        (proj_dir / "01_input" / "reference" / "ig") if (proj_dir and (proj_dir / "01_input" / "reference" / "ig").exists())
-        else (cfg.repo_root / "01_input" / "reference" / "ig")
-    )
+    ref_root = Path(args.ref_dir) if args.ref_dir else cfg.resolve_reference_ig_read_dir(proj_dir)
     out_dir = Path(args.out_dir) if args.out_dir else (
         (proj_dir / "05_research") if proj_dir else (cfg.repo_root / "05_research")
     )
@@ -1318,7 +1316,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_sa = sub.add_parser("style-analyze", help="Analyze editing style & audio from an Instagram profile URL, reel URL, or local folder")
     p_sa.add_argument("--target", required=True, help="Instagram profile URL/@handle, reel URL, or local folder")
-    p_sa.add_argument("--out-dir", default=None, help="Output root for fetched reels (default: 01_input/reference/ig)")
+    p_sa.add_argument("--out-dir", default=None, help="Output root for fetched reels (default: <VIDEO_EDITOR_STORAGE_ROOT>/reference/ig)")
     p_sa.add_argument("--max-posts", type=int, default=6)
     p_sa.add_argument("--local-only", action="store_true")
     p_sa.set_defaults(func=cmd_style_analyze)
@@ -1326,7 +1324,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_tr = sub.add_parser("trends", help="Research popular Instagram trends, viral hooks, and audio ideas from reference corpus")
     p_tr.add_argument("--project", default=None, help="Optional project slug to include raw video transcript & IG style context")
     p_tr.add_argument("--format", default="", help="Target format: format_1_shorts, format_2_youtube, format_3_podcast, format_4_faceless")
-    p_tr.add_argument("--ref-dir", default=None, help="Reference corpus folder (default: 01_input/reference/ig)")
+    p_tr.add_argument("--ref-dir", default=None, help="Reference corpus folder (default: <VIDEO_EDITOR_STORAGE_ROOT>/reference/ig)")
     p_tr.add_argument("--out-dir", default=None, help="Output folder (default: 05_research)")
     p_tr.add_argument("--niche", default="creator & business growth")
     p_tr.add_argument("--local-only", action="store_true")

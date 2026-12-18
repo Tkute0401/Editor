@@ -59,3 +59,22 @@ def test_no_boilerplate_except_comments() -> None:
             if boilerplate in line:
                 hits.append(f"{p.relative_to(REPO_ROOT)}:{lineno}")
     assert not hits, "Boilerplate except comments found:\n" + "\n".join(hits)
+
+
+def test_no_private_reference_or_proposal_paths_tracked() -> None:
+    tracked = subprocess.check_output(["git", "ls-files"], cwd=str(REPO_ROOT), text=True).splitlines()
+    bad = [rel for rel in tracked if rel.startswith("01_input/reference/") or rel.startswith("docs/proposals/")]
+    assert not bad, f"Private reference/proposal paths must not be tracked: {bad[:20]}"
+
+
+def test_reference_ig_root_defaults_under_storage_root(tmp_path: Path, monkeypatch) -> None:
+    from tools.video_editor.config import load_config
+
+    monkeypatch.setenv("VIDEO_EDITOR_STORAGE_ROOT", str(tmp_path / "store"))
+    cfg = load_config()
+    assert cfg.reference_ig_root == (tmp_path / "store" / "reference" / "ig").resolve()
+    assert not cfg.reference_ig_root.is_relative_to(cfg.repo_root / "01_input")
+    proj = tmp_path / "proj"
+    assert cfg.resolve_reference_ig_read_dir(proj) == cfg.reference_ig_root
+    (proj / "01_input" / "reference" / "ig").mkdir(parents=True)
+    assert cfg.resolve_reference_ig_read_dir(proj) == (proj / "01_input" / "reference" / "ig")
