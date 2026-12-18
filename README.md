@@ -113,9 +113,9 @@ $py = ".\.video_editor_storage\.venv\Scripts\python.exe"
    ```
    Review `.video_editor_storage/projects/my-reel/03_blueprint/storyboard.md`. Approve the storyboard gate before rendering:
    ```powershell
-   New-Item -ItemType File -Force ".video_editor_storage/projects/my-reel/03_blueprint/storyboard.approved"
+   & $py -m tools.video_editor.cli approve-storyboard --project my-reel
    ```
-   *(Pass `--skip-storyboard-gate` on `render` during early drafts if needed.)*
+   *(Pass `--skip-storyboard-gate` on `render` during early drafts if needed; blocked under `--client-delivery`.)*
 
 4. **Render preview or client-delivery MP4:**
    ```powershell

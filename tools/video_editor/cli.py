@@ -401,11 +401,17 @@ def cmd_render(args: argparse.Namespace) -> int:
     from .stock_finder import verify_project_sources, write_license_ledger
     from .workflow_gates import check_storyboard_gate
 
-    if (
-        ((project_dir / "03_blueprint" / "storyboard.md").is_file() or (cfg.repo_root / "03_blueprint" / "storyboard.md").is_file())
-        and not getattr(args, "skip_storyboard_gate", False)
-    ):
-        check_storyboard_gate(project_dir, repo_root=cfg.repo_root)
+    if getattr(args, "client_delivery", False) and getattr(args, "skip_storyboard_gate", False):
+        print("[ERROR] RENDER_BLOCKED: --skip-storyboard-gate cannot be used with --client-delivery.", file=sys.stderr)
+        return 1
+
+    came_from_plan = (
+        bp_path.parent.name == "03_blueprint"
+        or (project_dir / "03_blueprint" / "edit_blueprint.draft.json").is_file()
+        or (project_dir / "02_index" / "timeline_words.txt").is_file()
+    )
+    if came_from_plan and not getattr(args, "skip_storyboard_gate", False):
+        check_storyboard_gate(project_dir)
 
     broll_violations = validate_broll_render_gates(blueprint, manifest)
     src_check = verify_project_sources(project_dir, manifest, cfg)
@@ -550,6 +556,16 @@ def cmd_library(args: argparse.Namespace) -> int:
     for r in inv["remote_catalog"]:
         remote_by_folder[r["folder"]] = remote_by_folder.get(r["folder"], 0) + 1
     print(json.dumps({"root": inv["root"], "local_counts": summary, "remote_catalog_counts": remote_by_folder}, indent=2))
+    return 0
+
+
+def cmd_approve_storyboard(args: argparse.Namespace) -> int:
+    from .workflow_gates import approve_storyboard
+
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    out_p = approve_storyboard(project_dir)
+    print(f"Approved storyboard: {out_p}")
     return 0
 
 
@@ -1072,6 +1088,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_pln.add_argument("--write", action="store_true", help="Also write directly to 03_blueprint/edit_blueprint.json")
     p_pln.add_argument("--review", action="store_true", help="Run pre-render Edit Review pacing/density gate on blueprint")
     p_pln.set_defaults(func=cmd_plan)
+
+    p_app = sub.add_parser("approve-storyboard", help="Approve 03_blueprint/storyboard.md by recording its SHA-256")
+    p_app.add_argument("--project", required=True)
+    p_app.set_defaults(func=cmd_approve_storyboard)
 
     p_cln = sub.add_parser("cleanup", help="Clean normalized proxies/temp while preserving manifest & final MP4")
     p_cln.add_argument("--project", required=True)

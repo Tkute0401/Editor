@@ -34,6 +34,7 @@ from tools.video_editor.schemas import (
     WordTimestamp,
 )
 from tools.video_editor.workflow_gates import (
+    approve_storyboard,
     check_storyboard_gate,
     revise_project_from_notes,
     validate_blueprint_effects,
@@ -188,7 +189,7 @@ def test_phase3_phase5_and_phase6_gates_storyboard_safezone_facts_revise_and_cta
     # 1. Storyboard gate MUST stop until storyboard.approved exists
     with pytest.raises(ValueError, match="STORYBOARD_GATE_BLOCKED"):
         check_storyboard_gate(proj)
-    (proj / "03_blueprint" / "storyboard.approved").write_text("ok\n", encoding="utf-8")
+    approve_storyboard(proj)
     check_storyboard_gate(proj)
 
     # 2. Unknown effect name blocked

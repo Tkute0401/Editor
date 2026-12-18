@@ -506,26 +506,59 @@ def write_storyboard_md(
     content = "\n".join(lines) + "\n"
     out_md = project_dir / "03_blueprint" / "storyboard.md"
     atomic_write_text(out_md, content, encoding="utf-8")
-    if repo_root is not None:
-        atomic_write_text(repo_root / "03_blueprint" / "storyboard.md", content, encoding="utf-8")
+    atomic_write_text(out_md, content, encoding="utf-8")
     return out_md
 
 
+def approve_storyboard(project_dir: Path) -> Path:
+    """Record SHA-256 of `<project>/03_blueprint/storyboard.md` into `storyboard.approved`."""
+    import datetime as _dt
+    import hashlib
+
+    sb_md = project_dir / "03_blueprint" / "storyboard.md"
+    if not sb_md.is_file():
+        raise ValueError(
+            "STORYBOARD_GATE_BLOCKED: Missing 03_blueprint/storyboard.md. Run `plan` before approving."
+        )
+    digest = hashlib.sha256(sb_md.read_bytes()).hexdigest()
+    sb_ok = project_dir / "03_blueprint" / "storyboard.approved"
+    payload = {
+        "sha256": digest,
+        "approved_at": _dt.datetime.now(_dt.timezone.utc).isoformat(),
+    }
+    atomic_write_text(sb_ok, json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return sb_ok
+
+
 def check_storyboard_gate(project_dir: Path, repo_root: Path | None = None) -> None:
-    """Block build when storyboard.approved has not been confirmed after storyboard.md."""
+    """Block build unless `<project>/03_blueprint/storyboard.approved` matches current `storyboard.md` SHA-256."""
+    import hashlib
+
     sb_md = project_dir / "03_blueprint" / "storyboard.md"
     sb_ok = project_dir / "03_blueprint" / "storyboard.approved"
-    root_md = (repo_root / "03_blueprint" / "storyboard.md") if repo_root is not None else None
-    root_ok = (repo_root / "03_blueprint" / "storyboard.approved") if repo_root is not None else None
-    has_md = sb_md.is_file() or bool(root_md and root_md.is_file())
-    has_ok = sb_ok.is_file() or bool(root_ok and root_ok.is_file())
-    if not has_md:
+    if not sb_md.is_file():
         raise ValueError(
-            "STORYBOARD_GATE_BLOCKED: Missing 03_blueprint/storyboard.md. Generate storyboard first and wait for 03_blueprint/storyboard.approved."
+            "STORYBOARD_GATE_BLOCKED: Missing 03_blueprint/storyboard.md. Generate storyboard first and run `approve-storyboard`."
         )
-    if not has_ok:
+    if not sb_ok.is_file():
         raise ValueError(
-            "STORYBOARD_GATE_BLOCKED: 03_blueprint/storyboard.approved not found. Review 03_blueprint/storyboard.md and create storyboard.approved to proceed."
+            "STORYBOARD_GATE_BLOCKED: 03_blueprint/storyboard.approved not found. Review 03_blueprint/storyboard.md and run `approve-storyboard`."
+        )
+    expected_hash = hashlib.sha256(sb_md.read_bytes()).hexdigest()
+    raw_ok = sb_ok.read_text(encoding="utf-8", errors="ignore").strip()
+    recorded_hash = ""
+    if raw_ok.startswith("{"):
+        try:
+            recorded_hash = str(json.loads(raw_ok).get("sha256") or "").strip().lower()
+        except Exception:
+            recorded_hash = ""
+    elif raw_ok.lower().startswith("sha256:"):
+        recorded_hash = raw_ok.split(":", 1)[1].strip().lower()
+    elif len(raw_ok) == 64 and all(ch in "0123456789abcdefABCDEF" for ch in raw_ok):
+        recorded_hash = raw_ok.lower()
+    if not recorded_hash or recorded_hash != expected_hash:
+        raise ValueError(
+            "STORYBOARD_GATE_BLOCKED: 03_blueprint/storyboard.approved hash is missing or stale (storyboard.md changed). Re-run `approve-storyboard`."
         )
 
 
