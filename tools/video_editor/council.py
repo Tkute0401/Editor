@@ -497,6 +497,18 @@ def build_persona_brief(project_dir: Path, slug: str, *, repo_root: Path = REPO_
                 "</USER_TRANSCRIPT>",
             ]
         )
+    from .planner import load_taste_memory
+
+    taste = load_taste_memory(load_config())
+    lessons_txt = str(taste.get("lessons") or "").strip()
+    if lessons_txt:
+        brief_parts.extend(
+            [
+                "",
+                "### Editor Taste Memory (lessons.md, capped):",
+                lessons_txt[:1000],
+            ]
+        )
     return "\n".join(brief_parts)
 
 

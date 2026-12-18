@@ -594,3 +594,91 @@ def test_taskC_client_delivery_always_runs_storyboard_gate_and_catches_valueerro
     err = capsys.readouterr().err
     assert "RENDER_BLOCKED" in err
     assert "storyboard" in err.lower()
+
+
+def test_taskD_taste_memory_golden_benchmarks_and_failure_patterns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+    from tools.video_editor.config import load_config
+    from tools.video_editor.council import build_persona_brief, select_council
+    from tools.video_editor.planner import (
+        benchmark_references,
+        load_failure_patterns,
+        log_qa_failure,
+        scaffold_draft_blueprint,
+    )
+    from tools.video_editor.review import run_scripted_qa
+    from tools.video_editor.schemas import EditBlueprint, EditCut, MediaItem, ProjectManifest, TranscriptSegment
+    from tools.video_editor.workflow_gates import revise_project_from_notes
+
+    monkeypatch.setenv("VIDEO_EDITOR_STORAGE_ROOT", str(tmp_path / "storage"))
+    cfg = load_config()
+    lib = cfg.storage_root / "global_library"
+    (lib / "golden_examples").mkdir(parents=True)
+    (lib / "lessons.md").write_text("# Lessons\n1. **Zero-shake:** Keep B-roll steady.\n", encoding="utf-8")
+    (lib / "golden_examples" / "shorts_gold.json").write_text(
+        json.dumps({"avg_shot_len_sec": 2.1, "card_cadence_sec": 12.0}),
+        encoding="utf-8",
+    )
+
+    # 1. Golden examples used in benchmark_references
+    proj = cfg.projects_root / "proj_d"
+    (proj / "02_index").mkdir(parents=True)
+    (proj / "03_blueprint").mkdir(parents=True)
+    raw = MediaItem(
+        clip_id="raw_001",
+        category="raw",
+        orig_filename="raw.mp4",
+        relative_path="01_input/raw/raw.mp4",
+        width=1080,
+        height=1920,
+        duration_sec=5.0,
+    )
+    man = ProjectManifest(project_slug="proj_d", target_format="format_1_shorts", items=[raw])
+    bench = benchmark_references(proj, man)
+    assert str(bench.get("source", "")).startswith("golden_examples:")
+    assert bench["avg_shot_len_sec"] == 2.1
+
+    # 2. Lessons included in council persona brief and revise prompt
+    env_skills = tmp_path / "env_skills"
+    (env_skills / "hayden-hillier-smith").mkdir(parents=True)
+    (env_skills / "hayden-hillier-smith" / "SKILL.md").write_text("# Hayden\n", encoding="utf-8")
+    monkeypatch.setenv("VIDEO_EDITOR_SKILLS_DIR", str(env_skills))
+    select_council(proj, repo_root=tmp_path)
+    brief = build_persona_brief(proj, "hayden-hillier-smith", repo_root=tmp_path)
+    assert "Zero-shake" in brief
+
+    (proj / "02_index" / "manifest.json").write_text(man.model_dump_json(indent=2), encoding="utf-8")
+    (proj / "03_blueprint" / "edit_blueprint.json").write_text(
+        EditBlueprint(
+            project_slug="proj_d",
+            target_format="format_1_shorts",
+            cuts=[EditCut(clip_id="raw_001", source_start=0.0, source_end=2.0)],
+            mentor_council=["hayden-hillier-smith"],
+            lead_editor="hayden-hillier-smith",
+        ).model_dump_json(indent=2),
+        encoding="utf-8",
+    )
+    captured_prompts: list[str] = []
+
+    def _fake_call_role(role: str, prompt: str, **kwargs: object) -> dict[str, object]:
+        captured_prompts.append(prompt)
+        return {"ok": False, "text": ""}
+
+    monkeypatch.setattr("tools.video_editor.workflow_gates.call_role", _fake_call_role)
+    revise_project_from_notes(proj, "captions bigger", cfg, local_only=False, rerender=False)
+    assert captured_prompts and "Zero-shake" in captured_prompts[0]
+
+    # 3. load_failure_patterns groups by category/project, warns in plan, weights in review when >= 3 projects
+    for pslug in ("p1", "p2", "p3"):
+        log_qa_failure(cfg, pslug, "audio", "loudness drift")
+    patterns = load_failure_patterns(cfg)
+    assert "audio" in patterns["recurring_categories"]
+    segs = [TranscriptSegment(id=0, clip_id="raw_001", start=0.0, end=3.0, text="Hello world", words=[])]
+    scaffold_draft_blueprint(proj, man, segs, cfg=cfg)
+    out_warn = capsys.readouterr().out
+    assert "RECURRING_QA_FAILURE" in out_warn
+
+    qa_res = run_scripted_qa(proj / "04_output" / "missing.mp4", EditBlueprint(project_slug="proj_d", target_format="format_1_shorts", cuts=[EditCut(clip_id="raw_001", source_start=0.0, source_end=2.0)], mentor_council=["hayden-hillier-smith"], lead_editor="hayden-hillier-smith"), man, proj, cfg)
+    assert qa_res["checks"]["loudness"].get("required_by_history") is True

@@ -119,7 +119,6 @@ def _trim_clause_fillers_and_false_starts(clauses: list[list[WordTimestamp]]) ->
     i = 0
     while i < len(cleaned):
         cur, cur_had_filler = cleaned[i]
-        " ".join(_clean_tok(w.word) for w in cur)
         cur_content = {_clean_tok(w.word) for w in cur if len(_clean_tok(w.word)) >= 3 and _clean_tok(w.word) not in _STOPWORDS}
         dropped = False
         if i + 1 < len(cleaned):
@@ -684,6 +683,10 @@ def scaffold_draft_blueprint(
     taste_mem = load_taste_memory(cfg)
     if taste_mem.get("lessons") or taste_mem.get("golden_examples"):
         rationale += f" | taste_memory(golden={len(taste_mem.get('golden_examples', []))})"
+    patterns = load_failure_patterns(cfg)
+    for rec_cat in patterns.get("recurring_categories", []):
+        projs = patterns["by_category"][rec_cat]["projects"]
+        print(f"[WARN] RECURRING_QA_FAILURE: category '{rec_cat}' failed in {len(projs)} projects ({', '.join(projs[:5])}).")
     from .council import DEFAULT_LEAD_EDITOR, select_council
 
     council_data = select_council(project_dir, target_format=manifest.target_format)
@@ -883,6 +886,22 @@ def benchmark_references(project_dir: Path, manifest: ProjectManifest) -> dict[s
         except Exception:
             pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     if not ref_items:
+        if defaults.get("source") == "format_default":
+            from .config import load_config as _load_cfg
+
+            golden_dir = _load_cfg().storage_root / "global_library" / "golden_examples"
+            if golden_dir.is_dir():
+                for gp in sorted(golden_dir.glob("*.json")):
+                    try:
+                        gst = json.loads(gp.read_text(encoding="utf-8"))
+                        if isinstance(gst, dict):
+                            for k in ("avg_shot_len_sec", "max_visual_hold_sec", "card_cadence_sec", "min_speaker_ratio", "default_transition"):
+                                if k in gst and gst[k] is not None:
+                                    defaults[k] = gst[k]
+                            defaults["source"] = f"golden_examples:{gp.name}"
+                            break
+                    except (OSError, json.JSONDecodeError):
+                        continue  # Malformed golden example JSON skipped; try next file
         return defaults
 
     mp_path = project_dir / "02_index" / "motion_profile.json"
@@ -1127,6 +1146,36 @@ def log_qa_failure(cfg: EditorConfig, project_slug: str, category: str, note: st
     with log_path.open("a", encoding="utf-8") as fh:
         fh.write(entry + "\n")
     return log_path
+
+
+def load_failure_patterns(cfg: EditorConfig) -> dict[str, Any]:
+    """Read `failure_log.jsonl`, group failures by category and distinct project, and flag >=3 project recurrences."""
+    log_path = cfg.storage_root / "global_library" / "failure_log.jsonl"
+    by_cat: dict[str, dict[str, Any]] = {}
+    if log_path.is_file():
+        for raw_line in log_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue  # Ignore partial/corrupted JSONL lines
+            if not isinstance(row, dict):
+                continue
+            cat = str(row.get("category") or "").strip() or "unknown"
+            proj = str(row.get("project") or "").strip() or "unknown"
+            bucket = by_cat.setdefault(cat, {"count": 0, "projects": set()})
+            bucket["count"] += 1
+            bucket["projects"].add(proj)
+    formatted: dict[str, dict[str, Any]] = {}
+    recurring: list[str] = []
+    for cat, data in sorted(by_cat.items()):
+        projs = sorted(data["projects"])
+        formatted[cat] = {"count": data["count"], "projects": projs}
+        if len(projs) >= 3:
+            recurring.append(cat)
+    return {"by_category": formatted, "recurring_categories": recurring}
 
 
 def generate_hook_variants(segments: list[TranscriptSegment], max_variants: int = 3) -> list[dict[str, Any]]:

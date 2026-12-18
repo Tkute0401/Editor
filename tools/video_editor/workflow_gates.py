@@ -769,10 +769,15 @@ def revise_project_from_notes(
 
     patch_data: dict[str, Any] = {}
     if not local_only:
+        from .planner import load_taste_memory
+
+        lessons_txt = str(load_taste_memory(cfg).get("lessons") or "").strip()[:1200]
+        lessons_block = f"\nEditor taste lessons:\n{lessons_txt}\n" if lessons_txt else ""
         prompt = (
             "Map these editor revision notes to JSON diffs over `blueprint_patch` and `brand_patch`.\n"
             f"Current blueprint fields: caption_style={bp.caption_style}, unified_grade={bp.unified_grade}, "
             f"film_grain_pct={bp.film_grain_pct}, use_light_leak={bp.use_light_leak}, music_duck_db={bp.music_duck_db}.\n"
+            f"{lessons_block}"
             f"Notes: {notes}\nReturn ONLY compact JSON: {{\"blueprint_patch\": {{...}}, \"brand_patch\": {{...}}}}."
         )
         resp = call_role("text_fast", prompt=prompt, cfg=cfg, max_tokens=300, temperature=0.1)
