@@ -45,3 +45,6 @@ C0069.MP4
 05_research/universal_resources_sheets/
 clients/
 /03_blueprint/
+/skills/*
+!/skills/video-editor/
+!/skills/video-editor-effects/

@@ -44,7 +44,7 @@ You are the **Production Coordinator** orchestrating Digital Supremacy's creativ
 
 ## 3. Full 8-Agent Planning & Visual Video Review Team (`>= 7–8` Agents Mandatory)
 
-Never rely on 1 perspective or a static contact sheet alone. Assemble a **full 8-specialist creative & QA team** via `invoke_subagent`, having each read their respective `skills/<slug>/SKILL.md` first. Designate **1 Lead Editor Tie-Breaker** whose decision resolves deadlocks into a single coherent `EditBlueprint`.
+Never rely on 1 perspective or a static contact sheet alone. Assemble a **full 8-specialist creative & QA team** via `invoke_subagent`, having each read their respective persona `SKILL.md` from `$VIDEO_EDITOR_SKILLS_DIR/<slug>/SKILL.md` (or `~/.gemini/config/skills/<slug>/SKILL.md`, falling back to repo `skills/<slug>/SKILL.md`; restore missing personas on a new device from `Tkute0401/antigravity-skills-vault`). Designate **1 Lead Editor Tie-Breaker** whose decision resolves deadlocks into a single coherent `EditBlueprint`.
 
 ### Default 8-Agent Roster (`format_1_shorts` / Brand Reels)
 
