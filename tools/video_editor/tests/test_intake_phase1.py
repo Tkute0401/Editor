@@ -30,7 +30,11 @@ def _temp_cfg(tmp_path: Path):
     return replace(load_config(), repo_root=tmp_path, storage_root=storage, projects_root=storage / "projects")
 
 
-def test_phase1_policy_refuses_login_cookies_proxy_ua_parallel_overlimit_and_cooldown(tmp_path: Path) -> None:
+def test_phase1_policy_refuses_login_cookies_proxy_ua_parallel_overlimit_and_cooldown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.delenv(var, raising=False)
     cfg = _temp_cfg(tmp_path)
     pol = load_ig_policy()
     assert pol["allow_login"] is False
@@ -45,9 +49,13 @@ def test_phase1_policy_refuses_login_cookies_proxy_ua_parallel_overlimit_and_coo
     with pytest.raises(PolicyViolationError, match="cookies"):
         assert_policy_allows_request(mode="post", purpose="analysis", targets=["DgkglznSK1M"], cfg=cfg, cookies="chrome")
 
-    # 3. Proxy refused
+    # 3. Explicit & env Proxy refused
     with pytest.raises(PolicyViolationError, match="Proxies"):
         assert_policy_allows_request(mode="post", purpose="analysis", targets=["DgkglznSK1M"], cfg=cfg, proxy="http://127.0.0.1:8080")
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:8080")
+    with pytest.raises(PolicyViolationError, match="Proxies"):
+        assert_policy_allows_request(mode="post", purpose="analysis", targets=["DgkglznSK1M"], cfg=cfg)
+    monkeypatch.delenv("HTTP_PROXY", raising=False)
 
     # 4. Custom User-Agent refused
     with pytest.raises(PolicyViolationError, match="user-agent"):
