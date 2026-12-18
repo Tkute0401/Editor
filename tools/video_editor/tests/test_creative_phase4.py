@@ -140,6 +140,7 @@ def test_phase4_validators_block_pre_spoken_static_hook_40s_cooldown_and_compare
     assert res_good["passed"] is True, res_good["errors"]
 
 
+@pytest.mark.slow
 def test_phase4_render_blocks_pre_spoken_and_empty_disclaimer_and_renders_valid_disclaimer(tmp_path: Path) -> None:
     cfg, proj, manifest, raw_it = _make_raw_project(tmp_path, "p4-render", dur=6.0)
     words = [

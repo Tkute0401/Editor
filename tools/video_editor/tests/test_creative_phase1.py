@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from tools.video_editor.config import load_config
 from tools.video_editor.schemas import BrandKitConfig, load_brand_kit, wcag_contrast_ratio
 
@@ -47,10 +49,13 @@ def test_brand_kit_overrides_design_system_and_defaults(tmp_path: Path) -> None:
     assert wcag_contrast_ratio(bk.text_light, bk.caption_box_color) >= 4.5
 
 
+@pytest.mark.requires_local_state
 def test_official_ofl_fonts_registered_and_present() -> None:
     cfg = load_config()
     fonts_dir = cfg.storage_root / "fonts"
     md = fonts_dir / "FONTS.md"
+    if not md.is_file():
+        pytest.skip("Local OFL fonts not installed in storage_root/fonts/ (requires_local_state)")
     assert md.is_file()
     txt = md.read_text(encoding="utf-8")
     for fname in ("Inter[opsz,wght].ttf", "Montserrat[wght].ttf", "Anton-Regular.ttf", "NotoSansDevanagari[wdth,wght].ttf"):

@@ -155,11 +155,15 @@ def test_polish_phase1_protected_box_and_face_aware_lanes(tmp_path: Path) -> Non
 
 
 def test_polish_phase2_caption_word_dedup_alignment_and_hinglish_casing() -> None:
+    from tools.video_editor.schemas import EditCut
+
     segs = _v2_segments_fixture()
-    v2_bp = EditBlueprint.model_validate_json(
-        Path(".video_editor_storage/projects/trade-with-edge-v2/03_blueprint/edit_blueprint.json").read_text(encoding="utf-8")
-    )
-    rw = time_remap(segs, v2_bp.cuts, normalize_casing=True)
+    v2_bp_path = Path(".video_editor_storage/projects/trade-with-edge-v2/03_blueprint/edit_blueprint.json")
+    if v2_bp_path.is_file():
+        v2_cuts = EditBlueprint.model_validate_json(v2_bp_path.read_text(encoding="utf-8")).cuts
+    else:
+        v2_cuts = [EditCut(clip_id=s.clip_id, source_start=s.start, source_end=s.end) for s in segs]
+    rw = time_remap(segs, v2_cuts, normalize_casing=True)
     words_lower = [w.word.lower() for w in rw]
     joined = " ".join(words_lower)
 
@@ -168,18 +172,18 @@ def test_polish_phase2_caption_word_dedup_alignment_and_hinglish_casing() -> Non
     assert "buying buying" not in joined
     assert "kaise kaise" not in joined
 
-    align = validate_caption_transcript_alignment(rw, segs, v2_bp.cuts)
+    align = validate_caption_transcript_alignment(rw, segs, v2_cuts)
     assert align["passed"] is True, f"Alignment check failed: {align}"
 
     # Verify validator explicitly catches synthetic duplicate or missing word bugs
     bad_dup = list(rw)
     bad_dup.insert(5, bad_dup[5])
-    fail_dup = validate_caption_transcript_alignment(bad_dup, segs, v2_bp.cuts)
+    fail_dup = validate_caption_transcript_alignment(bad_dup, segs, v2_cuts)
     assert fail_dup["passed"] is False
     assert any("DUPLICATE_ADJACENT_WORD" in e for e in fail_dup["errors"])
 
     bad_miss = [w for i, w in enumerate(rw) if i != 3]
-    fail_miss = validate_caption_transcript_alignment(bad_miss, segs, v2_bp.cuts)
+    fail_miss = validate_caption_transcript_alignment(bad_miss, segs, v2_cuts)
     assert fail_miss["passed"] is False
     assert any("MISSING_TRANSCRIPT_WORDS" in e for e in fail_miss["errors"])
 

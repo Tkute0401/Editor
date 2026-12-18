@@ -215,6 +215,7 @@ def test_phase1_pixel_occlusion_5fps_detects_chart_overlap_and_passes_clean(tmp_
     assert (tmp_path / "sheet.jpg").is_file()
 
 
+@pytest.mark.slow
 def test_phase2_overlay_presets_have_zero_video_overlap_and_v3_98s_is_flagged() -> None:
     assert {"light_leak", "glow_burst", "flash_white"} <= NO_CROSSFADE_OVERLAY_PRESETS
     manifest = ProjectManifest(
@@ -247,6 +248,7 @@ def test_phase2_overlay_presets_have_zero_video_overlap_and_v3_98s_is_flagged() 
         assert any(9.7 <= f["timestamp"] <= 9.9 for f in gres["flagged"])
 
 
+@pytest.mark.slow
 def test_phase3_and_phase4_pip_legibility_and_fullscreen_fill(tmp_path: Path) -> None:
     # Every template declares min_text_px & pip_ok
     for tpl in ALL_TEMPLATES:

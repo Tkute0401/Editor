@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import json
 import subprocess
 from pathlib import Path
@@ -24,6 +26,7 @@ def test_parse_ig_target_and_intent_variants() -> None:
     assert classify_post_intent("Step by step tutorial guide", "", "none") == "educational_breakdown"
 
 
+@pytest.mark.slow
 def test_agency_upgrades_effects_and_assets(tmp_path: Path) -> None:
     cfg = load_config()
     assets = ensure_default_assets()
@@ -71,6 +74,7 @@ def test_agency_upgrades_effects_and_assets(tmp_path: Path) -> None:
         assert out_mp4.is_file() and out_mp4.stat().st_size > 1000
 
 
+@pytest.mark.slow
 def test_ig_style_profile_and_viral_trends(tmp_path: Path) -> None:
     cfg = load_config()
     if not cfg.ffmpeg_bin:

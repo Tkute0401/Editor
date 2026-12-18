@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import shutil
 from pathlib import Path
 
@@ -49,6 +51,7 @@ def test_transition_validator_rules_and_xfade_mapping() -> None:
     assert any("PUNCHLINE_NOT_HARD_CUT" in e for e in errs)
 
 
+@pytest.mark.slow
 def test_phase3_20s_acceptance_all_presets_sync_and_contact_sheet(tmp_path: Path) -> None:
     cfg = load_config()
     if not cfg.ffmpeg_bin or not cfg.ffprobe_bin:

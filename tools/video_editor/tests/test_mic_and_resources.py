@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import csv
 import subprocess
 from pathlib import Path
@@ -155,6 +157,7 @@ def test_phase0_mic_02s_tracking_lane_preferences_and_5fps_fail_gate(tmp_path: P
         assert audit_bad["mic_intersecting_frames"] > 0
 
 
+@pytest.mark.slow
 def test_phase0_pip_smart_money_and_glow_burst_screen_blend_halo(tmp_path: Path) -> None:
     cfg = load_config()
     if not cfg.ffmpeg_bin:

@@ -71,6 +71,7 @@ def _synth_person_clip(out_mp4: Path, cfg, duration: float = 3.2) -> None:
     )
 
 
+@pytest.mark.slow
 def test_phase4_tier_a_b_c_effects_benchmark_and_contact_sheets(tmp_path: Path) -> None:
     cfg = load_config()
     if not cfg.ffmpeg_bin:
@@ -125,6 +126,7 @@ def test_phase4_tier_a_b_c_effects_benchmark_and_contact_sheets(tmp_path: Path) 
         assert sheet_c.is_file()
 
 
+@pytest.mark.slow
 def test_phase3_phase5_and_phase6_gates_storyboard_safezone_facts_revise_and_cta(tmp_path: Path) -> None:
     cfg_real = load_config()
     if not cfg_real.ffmpeg_bin:

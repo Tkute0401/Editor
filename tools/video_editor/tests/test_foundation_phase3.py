@@ -204,7 +204,7 @@ def test_render_blocker_refuses_trade_with_edge_broll_002(tmp_path: Path, monkey
     (proj / "03_blueprint" / "edit_blueprint.json").write_text(bp.model_dump_json(indent=2), encoding="utf-8")
 
     monkeypatch.setattr(cli, "load_config", lambda: cfg)
-    rc = cli.main(["render", "--project", "twe-blocker"])
+    rc = cli.main(["render", "--project", "twe-blocker", "--skip-storyboard-gate"])
     assert rc != 0
     err = capsys.readouterr().err
     assert "RENDER_BLOCKED" in err

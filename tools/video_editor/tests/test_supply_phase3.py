@@ -179,6 +179,7 @@ def test_low_res_forced_overlay_or_pip_and_rate_budget() -> None:
     assert any("CLIP_CAFE_BLOCKED" in v for v in broll_sourcing.validate_broll_render_gates(bp_fullscreen, man_cafe))
 
 
+@pytest.mark.slow
 def test_framed_landscape_1920x1080_renders_1080x1920_no_upscale(tmp_path: Path) -> None:
     cfg = _isolated_cfg(tmp_path)
     ensure_default_assets()

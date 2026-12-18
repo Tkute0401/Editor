@@ -32,6 +32,7 @@ def _isolated_cfg(tmp_path: Path) -> EditorConfig:
     )
 
 
+@pytest.mark.slow
 def test_ticker_counter_blocks_without_facts_json_and_passes_with_sourced_fact(tmp_path: Path) -> None:
     cfg = _isolated_cfg(tmp_path)
     proj = cfg.projects_root / "gfx-compliance"
@@ -78,6 +79,7 @@ def test_ticker_counter_blocks_without_facts_json_and_passes_with_sourced_fact(t
     assert validate_broll_render_gates(bp, manifest) == []
 
 
+@pytest.mark.slow
 def test_graphic_brand_disclaimer_and_procedural_render(tmp_path: Path) -> None:
     cfg = _isolated_cfg(tmp_path)
     proj = cfg.projects_root / "gfx-brand"
