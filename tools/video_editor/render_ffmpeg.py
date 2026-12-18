@@ -160,6 +160,7 @@ def _apply_blueprint_effects_to_video(
     Preserves exact `[0:a]` audio stream and `(width, height, fps)` parity.
     """
     from .effects_engine import render_catalog_effect
+    from .workflow_gates import schedule_effects_by_track
 
     ff = cfg.ffmpeg_bin
     fp = cfg.ffprobe_bin
@@ -186,206 +187,220 @@ def _apply_blueprint_effects_to_video(
     facts_p = project_dir / "01_input" / "facts.json"
     facts_arg = facts_p if facts_p.is_file() else None
 
-    sorted_fx = sorted(blueprint.effects, key=lambda e: float(e.timeline_at))
-    windows: list[tuple[float, float, Any]] = []
-    prev_end = 0.0
-    for ec in sorted_fx:
-        t0 = max(prev_end, min(float(ec.timeline_at), max(0.0, actual_dur - 0.15)))
-        t1 = min(actual_dur, t0 + max(0.15, float(ec.duration)))
-        if (t1 - t0) < 0.15:
-            continue
-        windows.append((round(t0, 4), round(t1, 4), ec))
-        prev_end = t1
-
-    if not windows:
+    grade_windows, accent_windows = schedule_effects_by_track(
+        blueprint.effects,
+        blueprint,
+        actual_dur,
+        use_tracks=bool(getattr(cfg, "p0_effects_tracks", True)),
+    )
+    if not grade_windows and not accent_windows:
         return in_mp4, []
 
-    segments_v: list[Path] = []
-    applied_log: list[dict[str, Any]] = []
-    cursor = 0.0
-    seg_idx = 0
+    def _run_splice_pass(
+        pass_in: Path,
+        pass_out: Path,
+        pass_windows: list[tuple[float, float, Any]],
+        pass_dir: Path,
+        track_label: str,
+    ) -> list[dict[str, Any]]:
+        pass_dir.mkdir(parents=True, exist_ok=True)
+        segments_v: list[Path] = []
+        pass_log: list[dict[str, Any]] = []
+        cursor = 0.0
+        seg_idx = 0
 
-    def _extract_plain(s0: float, s1: float, dst: Path) -> None:
-        dur_s = max(0.04, s1 - s0)
-        res = run_subprocess(
-            [
-                str(ff),
-                "-y",
-                "-ss",
-                f"{s0:.4f}",
-                "-t",
-                f"{dur_s:.4f}",
-                "-i",
-                str(in_mp4),
-                "-an",
-                "-vf",
-                f"scale={blueprint.width}:{blueprint.height},fps={blueprint.fps},setsar=1,format=yuv420p",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "ultrafast",
-                "-crf",
-                "16",
-                "-pix_fmt",
-                "yuv420p",
-                str(dst),
-            ],
-            timeout_sec=180,
-            cfg=cfg,
-        )
-        if res.returncode != 0 or not dst.is_file():
-            raise RuntimeError(f"Effect gap slice failed [{s0:.2f}..{s1:.2f}]: {res.stderr[-250:]}")
+        def _extract_plain(s0: float, s1: float, dst: Path) -> None:
+            dur_s = max(0.04, s1 - s0)
+            res = run_subprocess(
+                [
+                    str(ff),
+                    "-y",
+                    "-ss",
+                    f"{s0:.4f}",
+                    "-t",
+                    f"{dur_s:.4f}",
+                    "-i",
+                    str(pass_in),
+                    "-an",
+                    "-vf",
+                    f"scale={blueprint.width}:{blueprint.height},fps={blueprint.fps},setsar=1,format=yuv420p",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "ultrafast",
+                    "-crf",
+                    "16",
+                    "-pix_fmt",
+                    "yuv420p",
+                    str(dst),
+                ],
+                timeout_sec=180,
+                cfg=cfg,
+            )
+            if res.returncode != 0 or not dst.is_file():
+                raise RuntimeError(f"Effect gap slice failed [{s0:.2f}..{s1:.2f}]: {res.stderr[-250:]}")
 
-    for t0, t1, ec in windows:
-        if (t0 - cursor) >= 0.04:
-            gap_p = fx_dir / f"seg_{seg_idx:03d}_gap.mp4"
-            _extract_plain(cursor, t0, gap_p)
-            segments_v.append(gap_p)
+        for t0, t1, ec in pass_windows:
+            if (t0 - cursor) >= 0.04:
+                gap_p = pass_dir / f"seg_{seg_idx:03d}_gap.mp4"
+                _extract_plain(cursor, t0, gap_p)
+                segments_v.append(gap_p)
+                seg_idx += 1
+
+            raw_sub = pass_dir / f"seg_{seg_idx:03d}_in.mp4"
+            fx_sub = pass_dir / f"seg_{seg_idx:03d}_fx.mp4"
+            fx_norm = pass_dir / f"seg_{seg_idx:03d}_fx_norm.mp4"
+            dur_fx = max(0.15, t1 - t0)
+            res_in = run_subprocess(
+                [
+                    str(ff),
+                    "-y",
+                    "-ss",
+                    f"{t0:.4f}",
+                    "-t",
+                    f"{dur_fx:.4f}",
+                    "-i",
+                    str(pass_in),
+                    "-vf",
+                    f"scale={blueprint.width}:{blueprint.height},fps={blueprint.fps},setsar=1,format=yuv420p",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "ultrafast",
+                    "-crf",
+                    "16",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-c:a",
+                    "aac",
+                    "-ar",
+                    "48000",
+                    "-ac",
+                    "2",
+                    str(raw_sub),
+                ],
+                timeout_sec=180,
+                cfg=cfg,
+            )
+            if res_in.returncode != 0 or not raw_sub.is_file():
+                raise RuntimeError(f"Effect input slice failed for '{ec.effect_name}': {res_in.stderr[-250:]}")
+
+            eff_params = dict(ec.parameters or {})
+            if (ec.anchor_word or "").strip() and "word" not in eff_params:
+                eff_params["word"] = ec.anchor_word.strip()
+
+            try:
+                fx_res = render_catalog_effect(
+                    ec.effect_name,
+                    raw_sub,
+                    fx_sub,
+                    cfg,
+                    params=eff_params,
+                    facts_json=facts_arg,
+                    width=blueprint.width,
+                    height=blueprint.height,
+                    fps=blueprint.fps,
+                    duration_sec=dur_fx,
+                )
+            except ValueError as exc:
+                raise ValueError(f"RENDER_BLOCKED: {exc}") from exc
+
+            if not fx_sub.is_file():
+                raise RuntimeError(f"Catalog effect '{ec.effect_name}' produced no output MP4.")
+
+            res_norm = run_subprocess(
+                [
+                    str(ff),
+                    "-y",
+                    "-i",
+                    str(fx_sub),
+                    "-an",
+                    "-vf",
+                    f"scale={blueprint.width}:{blueprint.height},fps={blueprint.fps},setsar=1,format=yuv420p",
+                    "-t",
+                    f"{dur_fx:.4f}",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "ultrafast",
+                    "-crf",
+                    "16",
+                    "-pix_fmt",
+                    "yuv420p",
+                    str(fx_norm),
+                ],
+                timeout_sec=180,
+                cfg=cfg,
+            )
+            if res_norm.returncode != 0 or not fx_norm.is_file():
+                raise RuntimeError(f"Effect normalization failed for '{ec.effect_name}': {res_norm.stderr[-250:]}")
+            segments_v.append(fx_norm)
+            pass_log.append(
+                {
+                    "effect_name": ec.effect_name,
+                    "track": track_label,
+                    "timeline_at": t0,
+                    "duration": round(dur_fx, 3),
+                    "anchor_word": ec.anchor_word,
+                    "tier": fx_res.get("tier"),
+                }
+            )
+            cursor = t1
             seg_idx += 1
 
-        raw_sub = fx_dir / f"seg_{seg_idx:03d}_in.mp4"
-        fx_sub = fx_dir / f"seg_{seg_idx:03d}_fx.mp4"
-        fx_norm = fx_dir / f"seg_{seg_idx:03d}_fx_norm.mp4"
-        dur_fx = max(0.15, t1 - t0)
-        res_in = run_subprocess(
+        if (actual_dur - cursor) >= 0.04:
+            tail_p = pass_dir / f"seg_{seg_idx:03d}_tail.mp4"
+            _extract_plain(cursor, actual_dur, tail_p)
+            segments_v.append(tail_p)
+
+        concat_list = pass_dir / "fx_concat.txt"
+        concat_list.write_text(
+            "\n".join(f"file '{p.relative_to(pass_dir).as_posix()}'" for p in segments_v),
+            encoding="utf-8",
+        )
+        tmp_out = pass_out.with_name(f"{pass_out.stem}.tmp.mp4")
+        mux_res = run_subprocess(
             [
                 str(ff),
                 "-y",
-                "-ss",
-                f"{t0:.4f}",
-                "-t",
-                f"{dur_fx:.4f}",
+                "-protocol_whitelist",
+                "file,pipe",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
                 "-i",
-                str(in_mp4),
-                "-vf",
-                f"scale={blueprint.width}:{blueprint.height},fps={blueprint.fps},setsar=1,format=yuv420p",
+                str(concat_list),
+                "-i",
+                str(pass_in),
+                "-map",
+                "0:v:0",
+                "-map",
+                "1:a:0?",
                 "-c:v",
-                "libx264",
-                "-preset",
-                "ultrafast",
-                "-crf",
-                "16",
-                "-pix_fmt",
-                "yuv420p",
+                "copy",
                 "-c:a",
-                "aac",
-                "-ar",
-                "48000",
-                "-ac",
-                "2",
-                str(raw_sub),
+                "copy",
+                "-shortest",
+                str(tmp_out),
             ],
-            timeout_sec=180,
+            timeout_sec=300,
             cfg=cfg,
         )
-        if res_in.returncode != 0 or not raw_sub.is_file():
-            raise RuntimeError(f"Effect input slice failed for '{ec.effect_name}': {res_in.stderr[-250:]}")
+        if mux_res.returncode != 0 or not tmp_out.is_file():
+            tmp_out.unlink(missing_ok=True)
+            raise RuntimeError(f"Effect concat+mux failed: {mux_res.stderr[-250:]}")
+        replace_with_retry(tmp_out, pass_out, retries=3, delay_sec=1.0)
+        return pass_log
 
-        eff_params = dict(ec.parameters or {})
-        if (ec.anchor_word or "").strip() and "word" not in eff_params:
-            eff_params["word"] = ec.anchor_word.strip()
-
-        try:
-            fx_res = render_catalog_effect(
-                ec.effect_name,
-                raw_sub,
-                fx_sub,
-                cfg,
-                params=eff_params,
-                facts_json=facts_arg,
-                width=blueprint.width,
-                height=blueprint.height,
-                fps=blueprint.fps,
-                duration_sec=dur_fx,
-            )
-        except ValueError as exc:
-            raise ValueError(f"RENDER_BLOCKED: {exc}") from exc
-
-        if not fx_sub.is_file():
-            raise RuntimeError(f"Catalog effect '{ec.effect_name}' produced no output MP4.")
-
-        res_norm = run_subprocess(
-            [
-                str(ff),
-                "-y",
-                "-i",
-                str(fx_sub),
-                "-an",
-                "-vf",
-                f"scale={blueprint.width}:{blueprint.height},fps={blueprint.fps},setsar=1,format=yuv420p",
-                "-t",
-                f"{dur_fx:.4f}",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "ultrafast",
-                "-crf",
-                "16",
-                "-pix_fmt",
-                "yuv420p",
-                str(fx_norm),
-            ],
-            timeout_sec=180,
-            cfg=cfg,
-        )
-        if res_norm.returncode != 0 or not fx_norm.is_file():
-            raise RuntimeError(f"Effect normalization failed for '{ec.effect_name}': {res_norm.stderr[-250:]}")
-        segments_v.append(fx_norm)
-        applied_log.append(
-            {
-                "effect_name": ec.effect_name,
-                "timeline_at": t0,
-                "duration": round(dur_fx, 3),
-                "anchor_word": ec.anchor_word,
-                "tier": fx_res.get("tier"),
-            }
-        )
-        cursor = t1
-        seg_idx += 1
-
-    if (actual_dur - cursor) >= 0.04:
-        tail_p = fx_dir / f"seg_{seg_idx:03d}_tail.mp4"
-        _extract_plain(cursor, actual_dur, tail_p)
-        segments_v.append(tail_p)
-
-    concat_list = fx_dir / "fx_concat.txt"
-    concat_list.write_text(
-        "\n".join(f"file '{p.relative_to(fx_dir).as_posix()}'" for p in segments_v),
-        encoding="utf-8",
-    )
-    tmp_out = out_mp4.with_name(f"{out_mp4.stem}.tmp.mp4")
-    mux_res = run_subprocess(
-        [
-            str(ff),
-            "-y",
-            "-protocol_whitelist",
-            "file,pipe",
-            "-f",
-            "concat",
-            "-safe",
-            "0",
-            "-i",
-            str(concat_list),
-            "-i",
-            str(in_mp4),
-            "-map",
-            "0:v:0",
-            "-map",
-            "1:a:0?",
-            "-c:v",
-            "copy",
-            "-c:a",
-            "copy",
-            "-shortest",
-            str(tmp_out),
-        ],
-        timeout_sec=300,
-        cfg=cfg,
-    )
-    if mux_res.returncode != 0 or not tmp_out.is_file():
-        tmp_out.unlink(missing_ok=True)
-        raise RuntimeError(f"Effect concat+mux failed: {mux_res.stderr[-250:]}")
-    replace_with_retry(tmp_out, out_mp4, retries=3, delay_sec=1.0)
+    applied_log: list[dict[str, Any]] = []
+    cur_in = in_mp4
+    if grade_windows:
+        grade_out = out_mp4 if not accent_windows else (fx_dir / "graded_stage.mp4")
+        applied_log.extend(_run_splice_pass(cur_in, grade_out, grade_windows, fx_dir / "pass_grade", "grade"))
+        cur_in = grade_out
+    if accent_windows:
+        applied_log.extend(_run_splice_pass(cur_in, out_mp4, accent_windows, fx_dir / "pass_accent", "accent"))
     return out_mp4, applied_log
 
 
@@ -608,10 +623,10 @@ def normalize_selected_subclips(
         )
         zoom_f = ""
         if cut.zoom_punch == "punch_in":
-            # Cubic ease-out 114% punch-in (avoids robotic linear keyframe ramps)
+            # Cubic ease-out 116% punch-in (>= 1.15x visible punch, avoids robotic linear keyframe ramps)
             zoom_f = (
-                f",scale=w='max({blueprint.width},trunc({blueprint.width}*(1+0.14*(1-pow(1-min(1,t/0.22),3)))/2)*2)'"
-                f":h='max({blueprint.height},trunc({blueprint.height}*(1+0.14*(1-pow(1-min(1,t/0.22),3)))/2)*2)':eval=frame"
+                f",scale=w='max({blueprint.width},trunc({blueprint.width}*(1+0.16*(1-pow(1-min(1,t/0.22),3)))/2)*2)'"
+                f":h='max({blueprint.height},trunc({blueprint.height}*(1+0.16*(1-pow(1-min(1,t/0.22),3)))/2)*2)':eval=frame"
                 f",crop={blueprint.width}:{blueprint.height}"
             )
         elif cut.zoom_punch == "smooth_push":
@@ -2268,12 +2283,32 @@ def render_final_mp4(
     script_path = project_dir / "temp" / ("render_preview.fcs" if fast_preview else "render.fcs")
     script_path.write_text(";\n".join(filter_steps) + "\n", encoding="utf-8")
 
-    out_mp4 = project_dir / "04_output" / ("draft_preview.mp4" if fast_preview else "final_ready.mp4")
+    pre_risk = _call_with_target_format(
+        audit_used_assets_for_risk,
+        render_bp,
+        manifest,
+        project_dir,
+        cfg,
+        write_report=False,
+        target_format=render_bp.target_format,
+    )
+    has_license_risk = bool(pre_risk.get("warnings"))
+    out_filename = (
+        "draft_preview.mp4"
+        if fast_preview
+        else ("draft_not_client_deliverable.mp4" if has_license_risk else "final_ready.mp4")
+    )
+    out_mp4 = project_dir / "04_output" / out_filename
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     tmp_mp4 = out_mp4.with_name(f"{out_mp4.stem}.tmp.mp4")
 
     fcs_flag = _ffmpeg_filter_complex_file_flag(cfg)
     map_v = "0:v" if v_label == "[0:v]" else v_label
+    bitrate_cap_args = (
+        ["-maxrate", "10M", "-bufsize", "20M"]
+        if (not fast_preview and not master_quality)
+        else []
+    )
     final_cmd = [str(ff), "-y"] + inputs + [
         fcs_flag,
         script_path.relative_to(project_dir).as_posix(),
@@ -2287,10 +2322,13 @@ def render_final_mp4(
         ("ultrafast" if fast_preview else ("slow" if master_quality else "veryfast")),
         "-crf",
         ("26" if fast_preview else ("16" if master_quality else "18")),
+        *bitrate_cap_args,
         "-pix_fmt",
         "yuv420p",
         "-c:a",
         "aac",
+        "-ar",
+        "48000",
         "-b:a",
         ("128k" if fast_preview else "192k"),
         "-shortest",
@@ -2399,6 +2437,8 @@ def render_final_mp4(
         print(f"[WARN] {rw}")
     metrics["asset_risk_warnings"] = risk_audit["warnings"]
     metrics["asset_risk_report"] = risk_audit["report_path"]
+    metrics["client_deliverable"] = not bool(risk_audit["warnings"])
+    metrics["delivery_status"] = "not_client_deliverable" if risk_audit["warnings"] else "client_deliverable"
     metrics["sync_warnings"] = sync_warnings + overlay_warnings + risk_audit["warnings"]
     metrics["srt_path"] = str(srt_path)
     metrics["ass_path"] = str(ass_path)

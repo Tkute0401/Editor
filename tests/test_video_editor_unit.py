@@ -1008,6 +1008,8 @@ def test_creative_gates_beat_sheet_srt_and_watermark_zones(tmp_path: Path) -> No
     assert any("OVERLAPPING_CARDS" in w for w in rev["warnings"])
     assert any("LONG_VISUAL_HOLD" in w for w in rev["warnings"])
     assert any("EXCESS_TRANSITIONS" in w for w in rev["warnings"])
+    assert audit_beat_sheet_coverage(proj, bad_bp) == []
+    bs_path.write_text(bs_path.read_text(encoding="utf-8") + "\n- Visual Treatment: TODO\n", encoding="utf-8")
     assert any("UNFILLED_BEAT_SHEET" in w for w in audit_beat_sheet_coverage(proj, bad_bp))
 
     cfg = EditorConfig(

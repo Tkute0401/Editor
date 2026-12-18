@@ -1,0 +1,17 @@
+{
+  "source": "target_look_default",
+  "avg_shot_len_sec": 3.2,
+  "max_visual_hold_sec": 4.0,
+  "card_cadence_sec": 40.0,
+  "text_changes_per_min": 28.0,
+  "broll_pct_target": 0.45,
+  "min_speaker_ratio": 0.4,
+  "transition_mix": {
+    "cut": 0.4,
+    "whip": 0.15,
+    "zoom_in": 0.15,
+    "blur_through": 0.1,
+    "flash_white": 0.1,
+    "dissolve": 0.1
+  }
+}

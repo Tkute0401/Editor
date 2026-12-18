@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import inspect
 import json
 import logging
@@ -356,6 +357,8 @@ def cmd_brand_from_url(args: argparse.Namespace) -> int:
 
 def cmd_render(args: argparse.Namespace) -> int:
     cfg = load_config()
+    if getattr(args, "no_p0_effects_tracks", False):
+        cfg = replace(cfg, p0_effects_tracks=False)
     project_dir = cfg.projects_root / args.project
     manifest = _load_or_init_manifest(project_dir, args.project, "format_1_shorts")
     bp_path = Path(args.blueprint) if args.blueprint else (project_dir / "03_blueprint" / "edit_blueprint.json")
@@ -593,6 +596,12 @@ def cmd_approve_storyboard(args: argparse.Namespace) -> int:
 def cmd_plan(args: argparse.Namespace) -> int:
     fmt = _normalize_and_validate_format(args.format)
     cfg = load_config()
+    if getattr(args, "no_p0_broll_relevance", False):
+        cfg = replace(cfg, p0_broll_relevance=False)
+    if getattr(args, "no_p0_audio_beat_timing", False):
+        cfg = replace(cfg, p0_audio_beat_timing=False)
+    if getattr(args, "no_p0_effects_tracks", False):
+        cfg = replace(cfg, p0_effects_tracks=False)
     project_dir = cfg.projects_root / args.project
     manifest = _load_or_init_manifest(project_dir, args.project, fmt)
     from .broll_sourcing import validate_broll_render_gates
@@ -1102,6 +1111,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ren.add_argument("--client-delivery", action="store_true", help="Block render if any used asset has UNKNOWN or unverified license")
     p_ren.add_argument("--allow-unknown-license", action="store_true", help="Allow registered universal_resources assets with UNKNOWN license (disabled under --client-delivery)")
     p_ren.add_argument("--skip-storyboard-gate", dest="skip_storyboard_gate", action="store_true", help="Bypass 03_blueprint/storyboard.approved gate manually")
+    p_ren.add_argument("--no-p0-effects-tracks", dest="no_p0_effects_tracks", action="store_true", help="Disable typed-track effect layering (legacy non-overlapping splicer)")
     p_ren.set_defaults(func=cmd_render)
 
     p_xml = sub.add_parser("export-xml", help="Export EditBlueprint to editable FCP7 XML (Resolve/Premiere/FCP)")
@@ -1151,6 +1161,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_pln.add_argument("--hook-variants", type=int, default=0, help="Generate N ranked opening hook variants for Trial Reels A/B testing")
     p_pln.add_argument("--write", action="store_true", help="Also write directly to 03_blueprint/edit_blueprint.json")
     p_pln.add_argument("--review", action="store_true", help="Run pre-render Edit Review pacing/density gate on blueprint")
+    p_pln.add_argument("--no-p0-broll-relevance", dest="no_p0_broll_relevance", action="store_true", help="Disable B-roll relevance scoring & anti-repetition (legacy linear pool)")
+    p_pln.add_argument("--no-p0-audio-beat-timing", dest="no_p0_audio_beat_timing", action="store_true", help="Disable audio_beats timing, MusicDropout, and event-typed SFX")
+    p_pln.add_argument("--no-p0-effects-tracks", dest="no_p0_effects_tracks", action="store_true", help="Disable typed-track effect scheduling")
     p_pln.set_defaults(func=cmd_plan)
 
     p_app = sub.add_parser("approve-storyboard", help="Approve 03_blueprint/storyboard.md by recording its SHA-256")

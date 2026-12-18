@@ -91,7 +91,7 @@ def _scan_reference_corpus(ref_root: Path) -> list[dict[str, Any]]:
                 "likes": int(likes),
                 "comments": int(comments),
                 "engagement_score": engagement_score,
-                "hook_preview": hook_text or (caption.splitlines()[0][:140] if caption else "NOT AVAILABLE"),
+                "hook_preview": hook_text or (caption.splitlines()[0][:140] if caption else ""),
                 "caption_preview": caption[:240],
                 "bpm_est": bpm,
                 "audio_attribution": audio_attr,
@@ -103,13 +103,14 @@ def _scan_reference_corpus(ref_root: Path) -> list[dict[str, Any]]:
     return records
 
 
-def _extract_hook_formulas(records: list[dict[str, Any]], niche: str) -> list[dict[str, str]]:
+def _extract_hook_formulas(records: list[dict[str, Any]], niche: str, cta_keyword: str = "INFO") -> list[dict[str, str]]:
     """Build reusable viral hook templates grounded in observed corpus patterns + niche."""
-    niche_lbl = niche.strip() or "your niche"
+    niche_lbl = niche.strip() or "this space"
+    kw = (cta_keyword or "INFO").strip().upper()
     formulas = [
         {
             "pattern": "Contrarian Myth-Buster",
-            "template": f"Stop doing [common {niche_lbl} mistake] — here is what actually moves the needle in 30 seconds.",
+            "template": f"Stop repeating the most common {niche_lbl} mistake — here is what actually moves the needle in 30 seconds.",
             "visual_cue": "0–2s bold word_slam + fast punch_zoom on stressed verb",
         },
         {
@@ -119,12 +120,12 @@ def _extract_hook_formulas(records: list[dict[str, Any]], niche: str) -> list[di
         },
         {
             "pattern": "Cost/Time Shortcut",
-            "template": f"People pay for this {niche_lbl} workflow — here is the exact 3-step setup for free.",
+            "template": f"Here is the exact 3-step {niche_lbl} workflow we use in production.",
             "visual_cue": "text_behind_head + before_after_slider reveal",
         },
         {
             "pattern": "Comment-to-DM Value Loop",
-            "template": f"Comment '[KEYWORD]' and I'll send you the exact {niche_lbl} checklist.",
+            "template": f"Comment '{kw}' and I'll send you the exact {niche_lbl} checklist.",
             "visual_cue": "dm_cta card in final 2.5s + sub_hit SFX",
         },
     ]
@@ -135,10 +136,45 @@ def _extract_hook_formulas(records: list[dict[str, Any]], niche: str) -> list[di
                 {
                     "pattern": f"Observed Winner ({r['reel_id']})",
                     "template": hp,
-                    "visual_cue": f"Grade={r['grade']}, BPM={r['bpm_est'] or 'N/A'}",
+                    "visual_cue": f"Grade={r['grade']}, BPM={r['bpm_est'] or 'auto'}",
                 }
             )
     return formulas
+
+
+def infer_niche_from_project(project_dir: Path | None, raw_ctx: dict[str, Any] | None = None) -> str:
+    """Infer concrete niche from brand.json or transcript; never invent an unrelated niche."""
+    if project_dir is not None:
+        brand_p = project_dir / "01_input" / "brand_kit" / "brand.json"
+        if brand_p.is_file():
+            try:
+                bj = json.loads(brand_p.read_text(encoding="utf-8"))
+                for k in ("niche", "industry", "category"):
+                    val = str(bj.get(k) or "").strip()
+                    if val:
+                        return val
+            except Exception:
+                pass
+    blob_parts: list[str] = []
+    if raw_ctx:
+        blob_parts.append(str(raw_ctx.get("raw_opening_hook") or ""))
+        blob_parts.append(" ".join(str(x) for x in (raw_ctx.get("topics") or [])))
+    if project_dir is not None:
+        tr_p = project_dir / "02_index" / "transcript.json"
+        if tr_p.is_file():
+            try:
+                segs = json.loads(tr_p.read_text(encoding="utf-8"))
+                blob_parts.append(" ".join(str(s.get("text") or "") for s in segs if isinstance(s, dict)))
+            except Exception:
+                pass
+    blob = " ".join(blob_parts).lower()
+    if any(t in blob for t in ("property", "properties", "square foot", "real estate", "apartment", "housing")):
+        return "real estate & property development"
+    if any(t in blob for t in ("trading", "nifty", "forex", "candlestick", "stock market", "options")):
+        return "trading & market analysis"
+    if any(t in blob for t in ("software", "saas", "code", "app", "dashboard", "engineering")):
+        return "software & product engineering"
+    return "general"
 
 
 def _load_project_raw_context(project_dir: Path | None) -> dict[str, Any]:
@@ -429,6 +465,8 @@ def generate_viral_trends_report(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     raw_ctx = _load_project_raw_context(project_dir)
+    if not niche or niche.strip().lower() == "creator & business growth":
+        niche = infer_niche_from_project(project_dir, raw_ctx)
     records = _scan_reference_corpus(ref_root)
     hooks = _extract_hook_formulas(records, niche)
     structured = _build_structured_hook_bank(niche, eff_format, raw_ctx)
