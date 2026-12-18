@@ -122,7 +122,14 @@ def test_escape_ass_text_and_write_subtitles(tmp_path: Path) -> None:
     assert "[Events]" in text
 
 
-def test_validate_public_url_allowlist() -> None:
+def test_validate_public_url_allowlist(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    def _fake_getaddrinfo(host: str, *args: object, **kwargs: object):
+        ip = "127.0.0.1" if host in {"localhost", "127.0.0.1"} else "142.250.185.14"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_getaddrinfo)
     ok_url = validate_public_url("https://drive.google.com/drive/folders/abc123")
     assert ok_url.startswith("https://")
     assert validate_public_url("https://www.pexels.com/video/sample-123/")
@@ -137,6 +144,13 @@ def test_validate_public_url_allowlist() -> None:
     ]:
         with pytest.raises(ValueError):
             validate_public_url(bad)
+
+    def _failing_getaddrinfo(host: str, *args: object, **kwargs: object):
+        raise socket.gaierror("offline test")
+
+    monkeypatch.setattr(socket, "getaddrinfo", _failing_getaddrinfo)
+    with pytest.raises(ValueError, match="DNS resolution failed"):
+        validate_public_url("https://drive.google.com/drive/folders/abc123")
 
 
 def test_ingest_local_path_sanitizes_ids_and_preserves_display_label(tmp_path: Path) -> None:

@@ -31,8 +31,47 @@ from tools.video_editor.schemas import (
 
 def _v2_segments_fixture() -> list[TranscriptSegment]:
     v2_t = Path(".video_editor_storage/projects/trade-with-edge-v2/02_index/transcript.json")
-    raw = json.loads(v2_t.read_text(encoding="utf-8"))
-    return [TranscriptSegment.model_validate(item) for item in raw]
+    if v2_t.is_file():
+        raw = json.loads(v2_t.read_text(encoding="utf-8"))
+        return [TranscriptSegment.model_validate(item) for item in raw]
+    # Self-contained synthetic Hinglish fixture when local .video_editor_storage is absent
+    words_1 = [
+        ("Institutional", 0.0, 0.4),
+        ("buying", 0.4, 0.7),
+        ("and", 0.7, 0.9),
+        ("selling", 0.9, 1.3),
+        ("Lekin", 1.3, 1.6),
+        ("Toh", 1.6, 1.8),
+        ("Hum", 1.8, 2.0),
+        ("Kis", 2.0, 2.2),
+        ("Aur", 2.2, 2.4),
+    ]
+    words_2 = [
+        ("Ke", 2.4, 2.6),
+        ("Ko", 2.6, 2.8),
+        ("Mein", 2.8, 3.0),
+        ("Hai", 3.0, 3.2),
+        ("kaise", 3.2, 3.5),
+        ("samjhein.", 3.5, 4.0),
+    ]
+    return [
+        TranscriptSegment(
+            id=0,
+            clip_id="raw_001",
+            start=0.0,
+            end=2.4,
+            text=" ".join(w for w, _, _ in words_1),
+            words=[WordTimestamp(word=w, start=s, end=e) for w, s, e in words_1],
+        ),
+        TranscriptSegment(
+            id=1,
+            clip_id="raw_001",
+            start=2.4,
+            end=4.0,
+            text=" ".join(w for w, _, _ in words_2),
+            words=[WordTimestamp(word=w, start=s, end=e) for w, s, e in words_2],
+        ),
+    ]
 
 
 def test_polish_phase1_protected_box_and_face_aware_lanes(tmp_path: Path) -> None:
