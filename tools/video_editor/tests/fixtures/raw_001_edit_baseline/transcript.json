@@ -1,0 +1,929 @@
+[
+  {
+    "id": 1,
+    "clip_id": "raw_001",
+    "start": 0.0,
+    "end": 5.04,
+    "text": "I get fascinated by the things life throws at me every day, literally every day.",
+    "words": [
+      {
+        "word": "I",
+        "start": 0.0,
+        "end": 0.3,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "get",
+        "start": 0.3,
+        "end": 0.48,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "fascinated",
+        "start": 0.48,
+        "end": 1.02,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "by",
+        "start": 1.02,
+        "end": 1.42,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "the",
+        "start": 1.42,
+        "end": 1.6,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "things",
+        "start": 1.6,
+        "end": 1.96,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "life",
+        "start": 1.96,
+        "end": 2.32,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "throws",
+        "start": 2.32,
+        "end": 2.72,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "at",
+        "start": 2.72,
+        "end": 3.0,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "me",
+        "start": 3.0,
+        "end": 3.16,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "every",
+        "start": 3.16,
+        "end": 3.52,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "day,",
+        "start": 3.52,
+        "end": 4.2,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "literally",
+        "start": 4.2,
+        "end": 4.36,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "every",
+        "start": 4.36,
+        "end": 4.72,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "day.",
+        "start": 4.72,
+        "end": 5.0,
+        "timing_source": "whisper"
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "clip_id": "raw_001",
+    "start": 5.7,
+    "end": 10.84,
+    "text": "So every day new project comes up, you work on a project, new problems come up.",
+    "words": [
+      {
+        "word": "So",
+        "start": 5.68,
+        "end": 6.0,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "every",
+        "start": 6.0,
+        "end": 6.9,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "day",
+        "start": 6.9,
+        "end": 7.12,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "new",
+        "start": 7.12,
+        "end": 7.28,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "project",
+        "start": 7.28,
+        "end": 7.68,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "comes",
+        "start": 7.68,
+        "end": 7.96,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "up,",
+        "start": 7.96,
+        "end": 8.26,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "you",
+        "start": 8.26,
+        "end": 8.38,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "work",
+        "start": 8.38,
+        "end": 8.6,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "on",
+        "start": 8.6,
+        "end": 8.78,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "a",
+        "start": 8.78,
+        "end": 8.92,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "project,",
+        "start": 8.92,
+        "end": 9.78,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "new",
+        "start": 9.78,
+        "end": 9.88,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "problems",
+        "start": 9.88,
+        "end": 10.36,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "come",
+        "start": 10.36,
+        "end": 10.62,
+        "timing_source": "whisper"
+      }
+    ]
+  },
+  {
+    "id": 3,
+    "clip_id": "raw_001",
+    "start": 11.3,
+    "end": 17.76,
+    "text": "You think that you know everything and then suddenly the problems make you wonder if you are capable.",
+    "words": [
+      {
+        "word": "You",
+        "start": 11.3,
+        "end": 11.46,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "think",
+        "start": 11.46,
+        "end": 11.86,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "that",
+        "start": 11.86,
+        "end": 12.12,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "you",
+        "start": 12.12,
+        "end": 12.26,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "know",
+        "start": 12.26,
+        "end": 12.36,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "everything",
+        "start": 12.36,
+        "end": 12.74,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "and",
+        "start": 12.74,
+        "end": 13.26,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "then",
+        "start": 13.26,
+        "end": 13.68,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "suddenly",
+        "start": 13.68,
+        "end": 14.28,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "the",
+        "start": 14.28,
+        "end": 14.82,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "problems",
+        "start": 14.82,
+        "end": 15.34,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "make",
+        "start": 15.34,
+        "end": 15.72,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "you",
+        "start": 15.72,
+        "end": 15.92,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "wonder",
+        "start": 15.92,
+        "end": 16.22,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "if",
+        "start": 16.22,
+        "end": 17.12,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "you",
+        "start": 17.12,
+        "end": 17.3,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "are",
+        "start": 17.3,
+        "end": 17.38,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "capable.",
+        "start": 17.38,
+        "end": 18.24,
+        "timing_source": "whisper"
+      }
+    ]
+  },
+  {
+    "id": 4,
+    "clip_id": "raw_001",
+    "start": 18.16,
+    "end": 19.78,
+    "text": "But also it helps you grow.",
+    "words": [
+      {
+        "word": "But",
+        "start": 18.18,
+        "end": 18.34,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "also",
+        "start": 18.34,
+        "end": 18.92,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "it",
+        "start": 18.92,
+        "end": 19.14,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "helps",
+        "start": 19.14,
+        "end": 19.38,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "you",
+        "start": 19.38,
+        "end": 19.52,
+        "timing_source": "whisper"
+      }
+    ]
+  },
+  {
+    "id": 5,
+    "clip_id": "raw_001",
+    "start": 20.42,
+    "end": 23.12,
+    "text": "So I was working on a few projects.",
+    "words": [
+      {
+        "word": "So",
+        "start": 20.42,
+        "end": 20.74,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "I",
+        "start": 20.74,
+        "end": 21.7,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "was",
+        "start": 21.7,
+        "end": 21.98,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "working",
+        "start": 21.98,
+        "end": 22.28,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "on",
+        "start": 22.28,
+        "end": 22.46,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "a",
+        "start": 22.46,
+        "end": 22.56,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "few",
+        "start": 22.56,
+        "end": 22.68,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "projects.",
+        "start": 22.68,
+        "end": 23.06,
+        "timing_source": "whisper"
+      }
+    ]
+  },
+  {
+    "id": 6,
+    "clip_id": "raw_001",
+    "start": 23.36,
+    "end": 26.86,
+    "text": "I am working on square foot properties right now.",
+    "words": [
+      {
+        "word": "I",
+        "start": 23.34,
+        "end": 23.52,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "am",
+        "start": 23.52,
+        "end": 23.72,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "working",
+        "start": 23.72,
+        "end": 24.1,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "on",
+        "start": 24.1,
+        "end": 24.48,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "square",
+        "start": 24.48,
+        "end": 25.32,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "foot",
+        "start": 25.32,
+        "end": 25.64,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "properties",
+        "start": 25.64,
+        "end": 26.34,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "right",
+        "start": 26.34,
+        "end": 26.58,
+        "timing_source": "whisper"
+      }
+    ]
+  },
+  {
+    "id": 7,
+    "clip_id": "raw_001",
+    "start": 26.86,
+    "end": 29.26,
+    "text": "So as you can see, this is my setup.",
+    "words": [
+      {
+        "word": "now.",
+        "start": 26.58,
+        "end": 27.34,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "So",
+        "start": 27.28,
+        "end": 27.38,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "as",
+        "start": 27.38,
+        "end": 27.62,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "you",
+        "start": 27.62,
+        "end": 27.76,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "can",
+        "start": 27.76,
+        "end": 27.98,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "see,",
+        "start": 27.98,
+        "end": 28.24,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "this",
+        "start": 28.24,
+        "end": 28.6,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "is",
+        "start": 28.6,
+        "end": 28.74,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "my",
+        "start": 28.74,
+        "end": 28.9,
+        "timing_source": "whisper"
+      }
+    ]
+  },
+  {
+    "id": 8,
+    "clip_id": "raw_001",
+    "start": 29.26,
+    "end": 31.26,
+    "text": "I am working on it right now.",
+    "words": [
+      {
+        "word": "setup.",
+        "start": 28.9,
+        "end": 29.74,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "I",
+        "start": 29.26,
+        "end": 29.68,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "am",
+        "start": 29.68,
+        "end": 29.7,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "working",
+        "start": 29.7,
+        "end": 30.0,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "on",
+        "start": 30.0,
+        "end": 30.26,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "it",
+        "start": 30.26,
+        "end": 30.42,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "right",
+        "start": 30.42,
+        "end": 30.6,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "now.",
+        "start": 30.6,
+        "end": 31.74,
+        "timing_source": "whisper"
+      }
+    ]
+  },
+  {
+    "id": 9,
+    "clip_id": "raw_001",
+    "start": 33.26,
+    "end": 37.26,
+    "text": "As I said, I ran into few problems and also found the solutions.",
+    "words": [
+      {
+        "word": "I",
+        "start": 33.18,
+        "end": 33.68,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "said,",
+        "start": 33.68,
+        "end": 34.18,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "I",
+        "start": 34.18,
+        "end": 34.34,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "ran",
+        "start": 34.34,
+        "end": 34.5,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "into",
+        "start": 34.5,
+        "end": 34.7,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "few",
+        "start": 34.7,
+        "end": 34.92,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "problems",
+        "start": 34.92,
+        "end": 35.34,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "and",
+        "start": 35.34,
+        "end": 35.72,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "also",
+        "start": 35.72,
+        "end": 36.12,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "found",
+        "start": 36.12,
+        "end": 36.58,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "the",
+        "start": 36.58,
+        "end": 36.74,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "solutions.",
+        "start": 36.74,
+        "end": 37.74,
+        "timing_source": "whisper"
+      }
+    ]
+  },
+  {
+    "id": 10,
+    "clip_id": "raw_001",
+    "start": 39.26,
+    "end": 43.26,
+    "text": "I really hope that it keeps helping me grow.",
+    "words": [
+      {
+        "word": "really",
+        "start": 39.42,
+        "end": 39.86,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "hope",
+        "start": 39.86,
+        "end": 40.14,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "that",
+        "start": 40.14,
+        "end": 40.48,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "it",
+        "start": 40.48,
+        "end": 41.16,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "keeps",
+        "start": 41.16,
+        "end": 42.12,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "helping",
+        "start": 42.12,
+        "end": 42.62,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "me",
+        "start": 42.62,
+        "end": 42.9,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "grow.",
+        "start": 42.9,
+        "end": 43.64,
+        "timing_source": "whisper"
+      }
+    ]
+  },
+  {
+    "id": 11,
+    "clip_id": "raw_001",
+    "start": 43.26,
+    "end": 49.26,
+    "text": "I am looking forward for new problems tomorrow and new growth opportunities tomorrow.",
+    "words": [
+      {
+        "word": "grow.",
+        "start": 42.9,
+        "end": 43.64,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "I",
+        "start": 42.78,
+        "end": 44.08,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "am",
+        "start": 44.08,
+        "end": 44.14,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "looking",
+        "start": 44.14,
+        "end": 44.4,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "forward",
+        "start": 44.4,
+        "end": 44.76,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "for",
+        "start": 44.76,
+        "end": 45.08,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "new",
+        "start": 45.08,
+        "end": 45.36,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "problems",
+        "start": 45.36,
+        "end": 45.88,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "tomorrow",
+        "start": 45.88,
+        "end": 46.26,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "and",
+        "start": 46.26,
+        "end": 46.9,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "new",
+        "start": 46.9,
+        "end": 47.46,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "growth",
+        "start": 47.46,
+        "end": 47.86,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "opportunities",
+        "start": 47.86,
+        "end": 48.42,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "tomorrow.",
+        "start": 48.42,
+        "end": 48.9,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "I",
+        "start": 48.76,
+        "end": 49.58,
+        "timing_source": "whisper"
+      }
+    ]
+  },
+  {
+    "id": 12,
+    "clip_id": "raw_001",
+    "start": 49.26,
+    "end": 51.26,
+    "text": "I wish the same for all of you.",
+    "words": [
+      {
+        "word": "wish",
+        "start": 49.58,
+        "end": 50.08,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "the",
+        "start": 50.08,
+        "end": 50.4,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "same",
+        "start": 50.4,
+        "end": 50.62,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "for",
+        "start": 50.62,
+        "end": 50.88,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "all",
+        "start": 50.88,
+        "end": 51.1,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "of",
+        "start": 51.1,
+        "end": 51.26,
+        "timing_source": "whisper"
+      }
+    ]
+  },
+  {
+    "id": 13,
+    "clip_id": "raw_001",
+    "start": 51.26,
+    "end": 54.26,
+    "text": "See you guys in the next reel.",
+    "words": [
+      {
+        "word": "you.",
+        "start": 51.26,
+        "end": 51.74,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "See",
+        "start": 52.1,
+        "end": 52.76,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "you",
+        "start": 52.76,
+        "end": 52.94,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "guys",
+        "start": 52.94,
+        "end": 53.16,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "in",
+        "start": 53.16,
+        "end": 53.48,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "the",
+        "start": 53.48,
+        "end": 53.76,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "next",
+        "start": 53.76,
+        "end": 53.96,
+        "timing_source": "whisper"
+      },
+      {
+        "word": "reel.",
+        "start": 53.96,
+        "end": 54.28,
+        "timing_source": "whisper"
+      }
+    ]
+  }
+]

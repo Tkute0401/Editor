@@ -1420,6 +1420,47 @@ def extract_decision_point_frames(
     return frames
 
 
+def audit_duplicated_adjacent_words(
+    blueprint: EditBlueprint,
+    segments: list[TranscriptSegment],
+) -> dict[str, Any]:
+    """Fail if consecutive remapped words repeat adjacently (e.g. 'grow. grow.', 'But But') when raw transcript did not."""
+    from .captions import time_remap
+
+    raw_repeats: set[str] = set()
+    raw_toks: list[str] = []
+    for seg in segments or []:
+        words = seg.words or []
+        if words:
+            for w in words:
+                t = re.sub(r"[^a-zA-Z0-9]+", "", str(w.word or "")).lower()
+                if t:
+                    raw_toks.append(t)
+        else:
+            for tok in str(seg.text or "").split():
+                t = re.sub(r"[^a-zA-Z0-9]+", "", tok).lower()
+                if t:
+                    raw_toks.append(t)
+    for a, b in zip(raw_toks, raw_toks[1:], strict=False):
+        if a == b:
+            raw_repeats.add(a)
+
+    remapped = time_remap(segments or [], blueprint.cuts)
+    dups: list[str] = []
+    prev_tok = ""
+    prev_raw = ""
+    for rw in remapped:
+        raw_w = str(rw.word or "").strip()
+        tok = re.sub(r"[^a-zA-Z0-9]+", "", raw_w).lower()
+        if not tok:
+            continue
+        if tok == prev_tok and tok not in raw_repeats:
+            dups.append(f"{prev_raw} {raw_w}@{rw.out_start:.2f}s")
+        prev_tok = tok
+        prev_raw = raw_w
+    return {"passed": len(dups) == 0, "duplicates": dups}
+
+
 def run_scripted_qa(
     mp4_path: Path,
     blueprint: EditBlueprint,
@@ -1719,6 +1760,13 @@ def run_scripted_qa(
         "reason": static_reason if static_status != "passed" else ("ok" if len(static_wins) == 0 else "static_windows_found"),
         "passed": (static_status == "passed") and (len(static_wins) == 0),
         "detail": f"static_windows_gt_2.8s={len(static_wins)}, reason={static_reason}",
+    }
+
+    # 10. Duplicated adjacent words in final remapped/caption text (e.g. "grow. grow.", "But But")
+    dup_res = audit_duplicated_adjacent_words(blueprint, segments or [])
+    checks["duplicated_adjacent_words"] = {
+        "passed": bool(dup_res["passed"]),
+        "detail": f"duplicates={len(dup_res['duplicates'])} ({', '.join(dup_res['duplicates'][:4])})" if dup_res["duplicates"] else "duplicates=0",
     }
 
     for _ck_name, ck_val in checks.items():

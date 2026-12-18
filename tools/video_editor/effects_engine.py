@@ -388,7 +388,12 @@ def _render_tier_b_overlay_frames(
             d.text((bx - int(9 * u), by - int(18 * u)), "^", font=f_md, fill=(255, 255, 255, 255))
 
         elif effect_name == "apple_toggles":
-            labels = list(params.get("labels") or ["Hook Cut", "Auto Color", "Safe Captions"])[:3]
+            raw_labels = params.get("labels")
+            if not raw_labels or not isinstance(raw_labels, (list, tuple)):
+                raise ValueError("apple_toggles requires content-derived 'labels' parameter; skipping hardcoded defaults.")
+            labels = [str(x).strip() for x in raw_labels if str(x).strip()][:3]
+            if not labels:
+                raise ValueError("apple_toggles received empty 'labels' parameter.")
             y0, row_h = sy0 + int(28 * u), int(94 * u)
             tot_h = row_h * len(labels) + int(30 * u)
             d.rounded_rectangle([card_x, y0, card_x + card_w, y0 + tot_h], radius=int(28 * u), fill=(248, 250, 252, 242))
@@ -733,6 +738,24 @@ def render_catalog_effect(
     merged_params = dict(spec.get("parameters") or {})
     if params:
         merged_params.update(params)
+    if effect_name == "apple_toggles":
+        raw_lbls = merged_params.get("labels")
+        clean_lbls = [str(x).strip() for x in raw_lbls if str(x).strip()] if isinstance(raw_lbls, (list, tuple)) else []
+        if not clean_lbls and facts_json is not None and facts_json.is_file():
+            try:
+                f_raw = json.loads(facts_json.read_text(encoding="utf-8"))
+                entries = f_raw.get("facts", []) if isinstance(f_raw, dict) else (f_raw if isinstance(f_raw, list) else [])
+                clean_lbls = [
+                    str(e.get("label") or e.get("claim") or e.get("value") or "").strip()[:28]
+                    for e in entries
+                    if isinstance(e, dict) and str(e.get("source") or "").strip()
+                ]
+                clean_lbls = [x for x in clean_lbls if x][:3]
+            except Exception:
+                clean_lbls = []
+        if not clean_lbls:
+            raise ValueError("apple_toggles requires content-derived 'labels' parameter; skipping hardcoded defaults.")
+        merged_params["labels"] = clean_lbls
 
     requires_facts = (
         bool(spec.get("requires_facts"))

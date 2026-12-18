@@ -287,6 +287,26 @@ def load_reference_targets(project_dir: Path, manifest: ProjectManifest) -> dict
     return benchmark_references(project_dir, manifest)
 
 
+def validate_no_source_overlap(cuts: list[EditCut], max_overlap_sec: float = 0.10) -> list[str]:
+    """Fail if consecutive cuts on the same clip replay > `max_overlap_sec` of source footage."""
+    errs: list[str] = []
+    for i in range(len(cuts) - 1):
+        prev = cuts[i]
+        nxt = cuts[i + 1]
+        if prev.clip_id != nxt.clip_id:
+            continue
+        # Ignore intentional cold-open jump where nxt jumps cleanly to a non-overlapping later region
+        if nxt.source_end <= prev.source_start:
+            continue
+        overlap = round(float(prev.source_end) - float(nxt.source_start), 4)
+        if overlap > max_overlap_sec:
+            errs.append(
+                f"SOURCE_OVERLAP: cut_{i:02d} ends at {prev.source_end:.3f}s and cut_{i+1:02d} starts at "
+                f"{nxt.source_start:.3f}s (overlap={overlap:.3f}s > {max_overlap_sec:.2f}s)."
+            )
+    return errs
+
+
 def validate_creative_gates(
     blueprint: EditBlueprint,
     manifest: ProjectManifest,
@@ -315,6 +335,9 @@ def validate_creative_gates(
 
     if bk.disclaimer_enabled and not (bk.disclaimer_text or "").strip():
         errors.append("DISCLAIMER_TEXT_EMPTY: brand.json sets disclaimer_enabled=true but disclaimer_text is empty.")
+    errors.extend(validate_no_source_overlap(blueprint.cuts, max_overlap_sec=0.10))
+    from .workflow_gates import validate_card_typography_floor
+    errors.extend(validate_card_typography_floor(blueprint))
 
     # Compute cut timeline & transitions
     cursor = 0.0
@@ -740,25 +763,28 @@ def scaffold_draft_blueprint(
         kept_clauses, cut_notes = _trim_clause_fillers_and_false_starts(clauses)
 
         if cold_open_hook and len(kept_clauses) >= 2:
-            # Promote highest-curiosity/question clause (`?`, `wonder`, `problem`, `never`, `bug`) to 0.00s
-            hook_idx = 0
-            best_score = -1
-            for idx, cl in enumerate(kept_clauses):
+            # Promote highest-curiosity/question clause ONLY if strictly better than the opening line
+            def _hook_score(cl: list[WordTimestamp]) -> int:
                 txt = " ".join(w.word.lower() for w in cl)
-                score = sum(
+                return sum(
                     w_val
                     for kw, w_val in (("?", 3), ("wonder", 2), ("capable", 2), ("problem", 1), ("never", 2), ("secret", 2))
                     if kw in txt
                 )
+
+            hook_idx = 0
+            best_score = _hook_score(kept_clauses[0])
+            for idx, cl in enumerate(kept_clauses[1:], start=1):
+                score = _hook_score(cl)
                 if score > best_score and 1.2 <= (cl[-1].end - cl[0].start) <= 6.0:
                     best_score = score
                     hook_idx = idx
-            if hook_idx > 0 and best_score > 0:
+            if hook_idx > 0 and best_score > _hook_score(kept_clauses[0]):
                 promoted = kept_clauses.pop(hook_idx)
                 kept_clauses.insert(0, promoted)
                 cut_notes.append(f"Promoted curiosity cold-open hook: '{' '.join(w.word for w in promoted)}'")
 
-        # Convert tight clauses into windows, keeping adjacent close clauses merged only if gap <= min_pause_trim_sec
+        # Convert tight clauses into windows; never allow overlapping source windows (merge or clamp)
         windows: list[list[float]] = []
         max_src = main_raw.duration_sec or kept_clauses[-1][-1].end
         for cl in kept_clauses:
@@ -766,10 +792,19 @@ def scaffold_draft_blueprint(
             en = min(max_src, cl[-1].end + pad_sec)
             if en - st < 0.20:
                 continue
-            if windows and -0.05 <= (st - windows[-1][1]) <= 0.14:
+            if windows and en > windows[-1][0] and st <= (windows[-1][1] + 0.14):
                 windows[-1][1] = max(windows[-1][1], en)
             else:
                 windows.append([st, en])
+
+        # Guarantee zero unintended source overlap across consecutive windows
+        clean_windows: list[list[float]] = []
+        for st, en in windows:
+            if clean_windows and en > clean_windows[-1][0] and st < clean_windows[-1][1]:
+                st = clean_windows[-1][1]
+            if (en - st) >= 0.20:
+                clean_windows.append([round(st, 3), round(en, 3)])
+        windows = clean_windows
 
         # Anti-arm-reach post-speech tail cutoff: cap trailing silence after final word at 0.15s
         if windows and main_raw.duration_sec > windows[-1][1]:
@@ -782,20 +817,32 @@ def scaffold_draft_blueprint(
         zoom_cycle = ("smooth_push", "punch_in", "handheld_drift", "punch_in")
         punch_cue_times = [c["start"] for c in editor_cues if c["action"] == "punch_in"]
         all_raw_words = [w for seg in raw_segs for w in (seg.words or [])]
+        _stress_words = frozenset(
+            {
+                "fascinated", "problems", "problem", "wonder", "capable", "grow", "growth",
+                "properties", "property", "setup", "solutions", "solution", "opportunities",
+                "never", "secret", "mistake", "stop", "but", "suddenly", "however", "free",
+            }
+        )
+        _supported_non_cut_trans = ("whip", "flash_white", "light_leak")
+        last_non_cut_t = -99.0
+        cur_tl_t = 0.0
         for idx, (st, en) in enumerate(windows):
             prev_en = windows[idx - 1][1] if idx > 0 else st
-            is_topic_shift = idx > 0 and (st - prev_en) >= 1.8
+            win_words = [w for w in all_raw_words if w.start >= (st - 0.05) and w.end <= (en + 0.05)]
+            win_toks = {_clean_tok(w.word) for w in win_words}
+            has_stress = bool(win_toks & _stress_words) or any(any(ch.isdigit() for ch in w.word) or "?" in w.word or "!" in w.word for w in win_words)
+            is_topic_shift = idx > 0 and ((st - prev_en) >= 1.2 or bool(win_toks & {"but", "suddenly", "however", "see"}))
             has_punch_cue = any((st - 0.5) <= ct <= (en + 0.5) for ct in punch_cue_times)
             if use_audio_beats:
                 has_energy_peak = any(st <= pt <= en for pt in peak_energy_times)
-                win_words = [w for w in all_raw_words if w.start >= (st - 0.05) and w.end <= (en + 0.05)]
                 has_stress_word = any(
                     (re.sub(r"[^a-zA-Z0-9]+", "", w.word).lower() in _STRESS_OR_PIVOT_WORDS)
                     or any(ch.isdigit() for ch in w.word)
                     or ("?" in w.word or "!" in w.word)
                     for w in win_words
                 )
-                zoom_val = "punch_in" if (has_punch_cue or has_energy_peak or has_stress_word) else "smooth_push"
+                zoom_val = "punch_in" if (has_punch_cue or has_energy_peak or has_stress_word or has_stress) else "smooth_push"
                 # Snap punch_in cut start to nearest beat within ±120ms ONLY if it does not clip speech
                 if zoom_val == "punch_in" and beat_grid_all and idx > 0:
                     snapped_st = snap_time_to_beat(st, beat_grid_all, all_raw_words, max_delta=0.120, protect_speech=True)
@@ -804,7 +851,11 @@ def scaffold_draft_blueprint(
                     if prev_w_end <= snapped_st <= first_w_start and snapped_st < en - 0.20:
                         st = snapped_st
             else:
-                zoom_val = "punch_in" if has_punch_cue else zoom_cycle[idx % len(zoom_cycle)]
+                zoom_val = "punch_in" if (has_punch_cue or has_stress) else zoom_cycle[idx % len(zoom_cycle)]
+            trans_val = "cut"
+            if is_topic_shift and (cur_tl_t - last_non_cut_t) >= 5.0:
+                trans_val = _supported_non_cut_trans[idx % len(_supported_non_cut_trans)]
+                last_non_cut_t = cur_tl_t
             cuts.append(
                 EditCut(
                     clip_id=main_raw.clip_id,
@@ -813,11 +864,12 @@ def scaffold_draft_blueprint(
                     speed=1.0,
                     crop_mode="face_focus",
                     zoom_punch=zoom_val,
-                    transition_in="cut",
+                    transition_in=trans_val,  # type: ignore[arg-type]
                     is_topic_change=is_topic_shift,
                     cam_grade=grade,  # type: ignore[arg-type]
                 )
             )
+            cur_tl_t += (en - st)
     else:
         cuts.append(
             EditCut(
@@ -964,7 +1016,9 @@ def scaffold_draft_blueprint(
             "comparison_split_card": "split_label",
         }
         last_card_end = 0.0
-        last_tpl_at: dict[str, float] = {}
+        last_card_start = -999.0
+        ref_targets = load_reference_targets(project_dir, manifest)
+        global_card_cadence = float(ref_targets.get("card_cadence_sec", 40.0) or 40.0)
         cta_reserve_after = (total_dur - 2.8) if bk_cfg.cta_style != "none" else (total_dur - 0.1)
         for p_item in plans_list:
             ttype = str(p_item.get("treatment_type") or "")
@@ -1000,15 +1054,16 @@ def scaffold_draft_blueprint(
             elif ttype.startswith("generated_"):
                 gen_tpl = str(p_item.get("template") or "")
                 mc_tpl = _TPL_MAP.get(gen_tpl, "callout")
-                prev_tpl_t = last_tpl_at.get(mc_tpl, -999.0)
-                if (hit_t - prev_tpl_t) < 40.0:
+                if (hit_t - last_card_start) < global_card_cadence:
                     continue
                 if hit_t < last_card_end + 0.35:
                     continue
                 if (hit_t + dur_p) > cta_reserve_after:
                     continue
-                hl_txt = (anchor.upper() if len(anchor) >= 3 else "KEY POINT")[:40]
-                sub_txt = str(p_item.get("concept_class") or "Key Concept").replace("_", " ").title()[:80]
+                card_copy = extract_speech_card_copy(anchor, str(p_item.get("beat_text") or anchor), project_dir)
+                if card_copy is None:
+                    continue
+                hl_txt, sub_txt = card_copy
                 y_anch = "bottom" if manifest.target_format == "format_3_podcast" else "top"
                 hydrated_cards.append(
                     MotionOverlay(
@@ -1023,7 +1078,7 @@ def scaffold_draft_blueprint(
                     )
                 )
                 last_card_end = hit_t + dur_p
-                last_tpl_at[mc_tpl] = hit_t
+                last_card_start = hit_t
 
         # Podcast dual-cam layout when 2+ raw camera items exist in manifest
         if manifest.target_format == "format_3_podcast" and len(raw_items) >= 2 and total_dur >= 6.0 and not hydrated_brolls:
@@ -1068,7 +1123,6 @@ def scaffold_draft_blueprint(
     if fx_choices:
         blueprint.effects = fx_choices
         blueprint.creative_rationale = (blueprint.creative_rationale + " | " + "; ".join(fx_notes)).strip(" |")
-
     if use_audio_beats:
         blueprint.music_keyframes = _compute_event_anchored_music_keyframes(
             total_dur, blueprint.cuts, blueprint.brolls, bk_cfg.cta_style
@@ -1076,23 +1130,136 @@ def scaffold_draft_blueprint(
         blueprint.music_dropouts = _compute_music_dropouts(remapped, blueprint.cuts, total_dur, max_dropouts=2)
         blueprint.sfx = _build_event_typed_sfx(blueprint, _pick_anchor_near, cooldown_sec=2.0)
 
-    write_storyboard_md(project_dir, blueprint, manifest, remapped)
+    conformance = enforce_target_conformance(blueprint, project_dir, manifest, ref_targets, auto_trim=True)
+    write_storyboard_md(project_dir, blueprint, manifest, remapped, conformance=conformance)
     draft_path = project_dir / "03_blueprint" / "edit_blueprint.draft.json"
     atomic_write_text(draft_path, blueprint.model_dump_json(indent=2))
-    ref_targets = benchmark_references(project_dir, manifest)
-    scaffold_beat_sheet(project_dir, manifest, segments, ref_targets)
+    scaffold_beat_sheet(project_dir, manifest, segments, ref_targets, blueprint=blueprint, plans=plans_list if raw_segs and remapped else None)
     return blueprint, draft_path, words_txt_path
 
 
+def enforce_target_conformance(
+    blueprint: EditBlueprint,
+    project_dir: Path,
+    manifest: ProjectManifest,
+    targets: dict[str, Any] | None = None,
+    *,
+    auto_trim: bool = True,
+) -> dict[str, Any]:
+    """
+    Compare `blueprint` against `targets.json` (card_cadence_sec global, broll_pct, transition_mix,
+    avg_shot_len_sec, min_speaker_ratio, effect count, and effect/card collisions).
+    When `auto_trim=True`, drops lowest-scoring/colliding cards and effects to fit targets and logs drops.
+    """
+    _grade_fx = frozenset({"moody_grade", "golden_hour_slider", "cinema_bars_grain", "lut_cinema_grade", "bw_beat", "spotlight"})
+    t = targets or load_reference_targets(project_dir, manifest)
+    total_dur = max(0.1, sum((c.source_end - c.source_start) / max(0.01, c.speed) for c in blueprint.cuts))
+    cadence = float(t.get("card_cadence_sec", 40.0) or 40.0)
+    min_speaker_ratio = float(t.get("min_speaker_ratio", 0.40) or 0.40)
+    broll_target = float(t.get("broll_pct_target", 0.45) or 0.45)
+    max_fx = int(t.get("max_effects") or (8 if blueprint.target_format == "format_1_shorts" else max(8, int(round(total_dur / 60.0 * 2.0)))))
+
+    dropped_log: list[str] = []
+    violations: list[str] = []
+    warnings: list[str] = []
+
+    # 1. Global card cadence enforcement (one card per cadence globally, not per template)
+    cards_sorted = sorted(list(blueprint.motion_cards), key=lambda m: float(m.timeline_start))
+    kept_cards: list[MotionOverlay] = []
+    last_c_t = -999.0
+    max_cards = max(1, int(total_dur // max(1.0, cadence)) + 1) if total_dur >= 5.0 else 0
+    for mc in cards_sorted:
+        if (mc.timeline_start - last_c_t) < cadence or len(kept_cards) >= max_cards:
+            if auto_trim:
+                dropped_log.append(f"Dropped card '{mc.headline}'@{mc.timeline_start:.2f}s (cadence {cadence:.1f}s / max {max_cards})")
+                continue
+            violations.append(f"CARD_CADENCE_VIOLATION: '{mc.headline}'@{mc.timeline_start:.2f}s violates global cadence {cadence:.1f}s")
+        kept_cards.append(mc)
+        last_c_t = float(mc.timeline_start)
+    if auto_trim and len(kept_cards) != len(blueprint.motion_cards):
+        blueprint.motion_cards = kept_cards
+
+    # 2. Effect count & card/B-roll/accent collision enforcement
+    card_broll_spans = [(b.timeline_start, b.timeline_start + b.duration) for b in blueprint.brolls] + [
+        (m.timeline_start, m.timeline_start + m.duration) for m in blueprint.motion_cards
+    ]
+    fx_sorted = sorted(list(blueprint.effects), key=lambda e: float(e.timeline_at))
+    kept_fx: list[Any] = []
+    last_accent_end = -10.0
+    for ec in fx_sorted:
+        is_grade = str(ec.effect_name or "").strip().lower() in _grade_fx
+        collides_card = (not is_grade) and (ec.effect_name != "dm_cta") and any(
+            ec.timeline_at < (s1 + 1.0) and (ec.timeline_at + ec.duration) > (s0 - 1.0)
+            for s0, s1 in card_broll_spans
+        )
+        collides_accent = (not is_grade) and (ec.effect_name != "dm_cta") and (last_accent_end > -5.0) and (ec.timeline_at < last_accent_end + 1.0)
+        over_cap = len(kept_fx) >= max_fx
+        if collides_card or collides_accent or over_cap:
+            reason = "collides_card_or_broll" if collides_card else ("collides_accent" if collides_accent else f"over_max_{max_fx}")
+            if auto_trim:
+                dropped_log.append(f"Dropped effect '{ec.effect_name}'@{ec.timeline_at:.2f}s ({reason})")
+                continue
+            violations.append(f"EFFECT_CONFORMANCE_VIOLATION: '{ec.effect_name}'@{ec.timeline_at:.2f}s ({reason})")
+        kept_fx.append(ec)
+        if not is_grade:
+            last_accent_end = float(ec.timeline_at) + float(ec.duration)
+    if auto_trim and len(kept_fx) != len(blueprint.effects):
+        blueprint.effects = kept_fx
+
+    # 3. Speaker ratio, B-roll %, avg shot length, transition mix telemetry
+    fullscreen_broll_sec = sum(
+        float(b.duration) for b in blueprint.brolls if b.placement in {"fullscreen", "framed_landscape"}
+    )
+    total_broll_sec = sum(float(b.duration) for b in blueprint.brolls)
+    speaker_ratio = round(max(0.0, 1.0 - (fullscreen_broll_sec / total_dur)), 3)
+    broll_pct = round(total_broll_sec / total_dur, 3)
+    avg_shot = round(total_dur / max(1, len(blueprint.cuts)), 2)
+    if speaker_ratio < min_speaker_ratio:
+        violations.append(f"MIN_SPEAKER_RATIO: {speaker_ratio:.2f} < {min_speaker_ratio:.2f}")
+    if broll_pct < (broll_target * 0.5):
+        warnings.append(f"BROLL_PCT_BELOW_TARGET: actual={broll_pct:.2f} vs target={broll_target:.2f}")
+
+    res = {
+        "passed": len(violations) == 0,
+        "violations": violations,
+        "warnings": warnings,
+        "dropped": dropped_log,
+        "metrics": {
+            "total_dur_sec": round(total_dur, 2),
+            "card_count": len(blueprint.motion_cards),
+            "card_cadence_sec": cadence,
+            "effect_count": len(blueprint.effects),
+            "max_effects": max_fx,
+            "broll_pct": broll_pct,
+            "broll_pct_target": broll_target,
+            "speaker_ratio": speaker_ratio,
+            "min_speaker_ratio": min_speaker_ratio,
+            "avg_shot_len_sec": avg_shot,
+        },
+    }
+    conf_path = project_dir / "03_blueprint" / "conformance.json"
+    atomic_write_text(conf_path, json.dumps(res, indent=2))
+    return res
+
+
 def benchmark_references(project_dir: Path, manifest: ProjectManifest) -> dict[str, Any]:
-    """Extract numeric pacing targets from `00_reference` / `reference` clips or return format defaults."""
+    """Extract numeric pacing targets from `03_blueprint/targets.json` or `00_reference` / `reference` clips."""
+    targets_p = project_dir / "03_blueprint" / "targets.json"
+    if targets_p.is_file():
+        try:
+            loaded = json.loads(targets_p.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and "card_cadence_sec" in loaded:
+                return loaded
+        except Exception:
+            pass
     is_shorts = manifest.target_format == "format_1_shorts"
     defaults: dict[str, Any] = {
         "source": "format_default",
-        "avg_shot_len_sec": 3.5 if is_shorts else 7.0,
-        "max_visual_hold_sec": 5.0 if is_shorts else 10.0,
-        "card_cadence_sec": 10.0,
-        "min_speaker_ratio": 0.30,
+        "avg_shot_len_sec": 3.2 if is_shorts else 7.0,
+        "max_visual_hold_sec": 4.0 if is_shorts else 10.0,
+        "card_cadence_sec": 40.0,
+        "broll_pct_target": 0.45,
+        "min_speaker_ratio": 0.40,
         "default_transition": "cut",
     }
     ref_items = [it for it in manifest.items if it.category == "reference" and it.duration_sec > 0.5]
@@ -1158,9 +1325,16 @@ def scaffold_beat_sheet(
     manifest: ProjectManifest,
     segments: list[TranscriptSegment],
     ref_targets: dict[str, Any] | None = None,
+    *,
+    blueprint: EditBlueprint | None = None,
+    plans: list[dict[str, Any]] | None = None,
 ) -> Path:
-    """Scaffold `03_blueprint/beat_sheet.md` with reference targets and sentence-level visual intent rows."""
+    """Scaffold `03_blueprint/beat_sheet.md` with reference targets and concrete visual intent rows (zero TODOs)."""
     targets = ref_targets or benchmark_references(project_dir, manifest)
+    if blueprint is not None:
+        fx_str = ", ".join(f"{e.effect_name}@{e.timeline_at:.2f}s" for e in blueprint.effects) or "none"
+    else:
+        fx_str = ", ".join(targets.get("recommended_effects") or []) or "none"
     lines = [
         f"# Beat Sheet — {manifest.project_slug} ({manifest.target_format})",
         "",
@@ -1169,21 +1343,40 @@ def scaffold_beat_sheet(
         f"- **Target Avg Shot Length:** `{targets['avg_shot_len_sec']}s` (max hold `{targets['max_visual_hold_sec']}s`)",
         f"- **MotionCard Cooldown:** `>= {targets['card_cadence_sec']}s` (zero overlapping cards)",
         f"- **Min Speaker Presence:** `{int(targets['min_speaker_ratio'] * 100)}%` (no cutaways on emotional/key claims)",
-        f"- **Default Transition:** `{targets.get('default_transition', 'cut')}` (`whip`/`crossfade` only at topic shifts)",
+        f"- **Default Transition:** `{targets.get('default_transition', 'cut')}` (`whip`/`flash_white` only at topic shifts)",
         f"- **Recommended Grade / Intent:** `{targets.get('recommended_grade', 'clean_creator')}` / `{targets.get('primary_intent', 'general_creator')}`",
-        f"- **Recommended Effects:** `{', '.join(targets.get('recommended_effects') or []) or 'none'}`",
+        f"- **Recommended Effects:** `{fx_str}`",
         "",
         "## Sentence-by-Sentence Edit Intent",
         "",
-        "| Time | What's said | Purpose (`hook`/`claim`/`proof`/`transition`/`CTA`) | Visual treatment (`talking_head`/`punch_in`/`broll`/`motion_card`/`full_graphic`) | Why |",
+        "| Time | What's said | Purpose (`hook`/`claim`/`proof`/`transition`/`CTA`) | Visual treatment (`talking_head`/`punch_in`/`broll`/`motion_card`/`needs_footage`) | Why |",
         "|---|---|---|---|---|",
     ]
+    plan_list = list(plans or [])
     for idx, seg in enumerate(segments):
         txt = seg.text.replace("|", "/").strip()
         if not txt:
             continue
         purpose = "hook" if idx == 0 else ("CTA" if idx == len(segments) - 1 else "claim")
-        lines.append(f"| `{seg.start:.2f}–{seg.end:.2f}` | {txt} | `{purpose}` | `talking_head` | <!-- TODO: explain visual choice --> |")
+        matched_plan = next(
+            (p for p in plan_list if float(p.get("start", 0.0)) < seg.end and float(p.get("end", 0.0)) > seg.start),
+            None,
+        )
+        if matched_plan is not None:
+            ttype = str(matched_plan.get("treatment_type") or "")
+            if ttype == "needs_footage":
+                vis = f"needs_footage ({matched_plan.get('usage_mode')})"
+            elif ttype == "licensed_stock":
+                vis = f"broll ({matched_plan.get('clip_id')})"
+            elif ttype.startswith("generated_"):
+                vis = f"motion_card ({matched_plan.get('template')})"
+            else:
+                vis = str(matched_plan.get("usage_mode") or "talking_head")
+            why = str(matched_plan.get("reason") or "Speaker delivery aligned with pacing targets.").replace("|", "/")
+        else:
+            vis = "talking_head"
+            why = "Opening hook on speaker." if idx == 0 else ("Closing CTA on speaker." if idx == len(segments) - 1 else "Maintain speaker presence and pacing.")
+        lines.append(f"| `{seg.start:.2f}–{seg.end:.2f}` | {txt} | `{purpose}` | `{vis}` | {why} |")
     if len(lines) == 13:
         lines.append("| `0.00–0.00` | *(No transcript segments yet)* | `hook` | `talking_head` | Populate after watching proxy |")
 
@@ -1359,6 +1552,121 @@ def load_design_system() -> dict[str, Any]:
     return json.loads(ds_path.read_text(encoding="utf-8")) if ds_path.exists() else {}
 
 
+_TRADING_CONCEPT_CLASSES = frozenset(
+    {
+        "price_move",
+        "order_flow",
+        "key_levels",
+        "heatmap_data",
+        "institutional",
+        "protection_risk",
+        "saas_metrics",
+        "docuseries_chapter",
+    }
+)
+
+_CARD_FILLER_WORDS = _STOPWORDS | _LEADING_FILLERS | frozenset(
+    {
+        "literally", "helps", "help", "thing", "things", "stuff", "something", "everything",
+        "nothing", "anything", "today", "tomorrow", "yesterday", "always", "never", "really",
+        "actually", "basically", "suddenly", "working", "comes", "come", "make", "makes",
+        "made", "throws", "wish", "hope", "kept", "keep", "keeps", "also", "every", "same",
+        "next", "new", "good", "great", "best", "right", "now", "see", "guys", "way", "time",
+        "look", "watch", "know", "think", "wonder", "capable", "feel", "want", "need",
+        "bahut", "zyada", "abhi", "jaise", "kaise", "kyun", "kya", "matlab", "dekho", "bhai",
+    }
+)
+
+_TRADING_NICHE_TERMS = frozenset(
+    {
+        "trading", "trader", "nifty", "banknifty", "forex", "stock", "stocks", "candlestick",
+        "orderflow", "order flow", "institutional", "footprints", "price levels", "market",
+        "liquidity", "breakout", "support", "resistance", "crypto", "options",
+        "futures", "scalping", "swing", "bid", "ask", "pips", "drawdown",
+    }
+)
+
+
+def is_trading_niche(project_dir: Path, brand_kit: BrandKitConfig, segments: list[TranscriptSegment]) -> bool:
+    """Return True only when brand_kit/brand.json or transcript explicitly indicates trading/finance."""
+    if getattr(brand_kit, "is_trading_client", False):
+        return True
+    bname = (getattr(brand_kit, "brand_name", "") or "").lower()
+    if any(t in bname for t in ("trade", "trading", "nifty", "forex", "capital", "invest")):
+        return True
+    transcript_blob = " ".join(str(s.text or "") for s in segments).lower()
+    hits = sum(
+        1
+        for t in _TRADING_NICHE_TERMS
+        if (t in transcript_blob if " " in t else bool(re.search(r"\b" + re.escape(t) + r"\b", transcript_blob)))
+    )
+    return hits >= 2
+
+
+def extract_speech_card_copy(
+    anchor: str,
+    beat_text: str,
+    project_dir: Path,
+) -> tuple[str, str] | None:
+    """
+    Build speech-grounded `(headline, subtext)` for a MotionCard.
+    Rejects filler/stop words and <4-letter words (unless numeric/claim).
+    Never falls back to `concept_class.title()`; subtext comes from facts.json or transcript or is empty.
+    """
+    def _valid_hl(cand: str) -> bool:
+        clean = re.sub(r"[^a-zA-Z0-9%$+\- ]+", "", cand).strip()
+        if not clean:
+            return False
+        toks = [t for t in clean.lower().split() if t]
+        if not toks:
+            return False
+        if len(toks) == 1:
+            t = toks[0]
+            has_digit = any(ch.isdigit() for ch in t)
+            if not has_digit and (len(t) < 4 or t in _CARD_FILLER_WORDS):
+                return False
+            return True
+        return any(any(ch.isdigit() for ch in t) or (len(t) >= 4 and t not in _CARD_FILLER_WORDS) for t in toks)
+
+    hl = re.sub(r"[^a-zA-Z0-9%$+\- ]+", "", anchor).strip()
+    if not _valid_hl(hl):
+        hl = ""
+        for raw_w in beat_text.split():
+            cand = re.sub(r"[^a-zA-Z0-9%$+\-]+", "", raw_w).strip()
+            if _valid_hl(cand):
+                hl = cand
+                break
+    if not hl:
+        return None
+
+    sub = ""
+    facts_p = project_dir / "01_input" / "facts.json"
+    if facts_p.is_file():
+        try:
+            raw_f = json.loads(facts_p.read_text(encoding="utf-8"))
+            entries = raw_f.get("facts", []) if isinstance(raw_f, dict) else (raw_f if isinstance(raw_f, list) else [])
+            for ent in entries:
+                if isinstance(ent, dict) and str(ent.get("source") or "").strip():
+                    val = str(ent.get("label") or ent.get("claim") or ent.get("value") or "").strip()
+                    if val and hl.lower() in val.lower():
+                        sub = val[:80]
+                        break
+        except Exception:
+            sub = ""
+    if not sub:
+        words = [re.sub(r"[^a-zA-Z0-9'-]+", "", w) for w in beat_text.split()]
+        words = [w for w in words if w]
+        for idx, w in enumerate(words):
+            if w.lower() == hl.lower():
+                lo = max(0, idx - 1)
+                hi = min(len(words), idx + 3)
+                frag = " ".join(words[lo:hi])
+                if len(frag.split()) >= 2 and frag.lower() != hl.lower():
+                    sub = frag[:80]
+                break
+    return hl.upper()[:40], sub
+
+
 def load_taste_memory(cfg: EditorConfig) -> dict[str, Any]:
     """Load `global_library/lessons.md` and list `global_library/golden_examples/` before planning."""
     lib_root = cfg.storage_root / "global_library"
@@ -1522,14 +1830,14 @@ def score_broll_candidates(
 
 
 def audit_beat_sheet_coverage(project_dir: Path, blueprint: EditBlueprint) -> list[str]:
-    """Verify `03_blueprint/beat_sheet.md` exists and has no unfinished TODOs when cards/B-rolls are used."""
+    """Verify `03_blueprint/beat_sheet.md` exists and has zero TODO placeholders."""
     bs_path = project_dir / "03_blueprint" / "beat_sheet.md"
     if not bs_path.exists():
         return ["MISSING_BEAT_SHEET: 03_blueprint/beat_sheet.md not found (run `plan` first)."]
     txt = bs_path.read_text(encoding="utf-8")
-    todo_count = txt.count("<!-- TODO:")
-    if todo_count > 0 and (blueprint.brolls or blueprint.motion_cards):
-        return [f"UNFILLED_BEAT_SHEET: {todo_count} beat rows still have '<!-- TODO -->' placeholders."]
+    todo_count = len(re.findall(r"\btodo\b|<!--\s*todo", txt, flags=re.IGNORECASE))
+    if todo_count > 0:
+        return [f"UNFILLED_BEAT_SHEET: {todo_count} beat rows still have TODO placeholders."]
     return []
 
 
@@ -1756,6 +2064,9 @@ def build_beat_treatment_plan(
     cfg = cfg or load_config()
     catalog_data = load_visual_treatments()
     catalog = list(catalog_data.get("catalog") or [])
+    bk_cfg = load_brand_kit(project_dir)
+    if not is_trading_niche(project_dir, bk_cfg, segments):
+        catalog = [e for e in catalog if str(e.get("concept_class") or "") not in _TRADING_CONCEPT_CLASSES]
     rules = dict(catalog_data.get("rules") or {})
     min_sub = float(rules.get("sub_beat_min_sec", 2.0))
     max_sub = float(rules.get("sub_beat_max_sec", 4.0))
@@ -1890,6 +2201,32 @@ def build_beat_treatment_plan(
                     }
                     break
 
+        # Concrete object/topic with no literal stock/library match -> explicit needs_footage slot (never invent a card)
+        _concrete_terms = (
+            "square foot", "properties", "property", "setup", "laptop", "desk",
+            "screen", "dashboard", "office", "building", "apartment", "house", "product",
+        )
+        low_text = text.lower()
+        matched_concrete = next((ct for ct in _concrete_terms if re.search(r"\b" + re.escape(ct) + r"\b", low_text)), None)
+        if chosen is None and matched_concrete:
+            anchor_cf = _pick_spoken_anchor_word(text, [matched_concrete]) or matched_concrete
+            chosen = {
+                "beat_id": sb["beat_id"],
+                "sub_beat_id": sb["sub_beat_id"],
+                "start": sb["start"],
+                "end": sb["end"],
+                "duration_sec": dur,
+                "tier": 1,
+                "treatment_type": "needs_footage",
+                "usage_mode": "screen_recording_or_client_library",
+                "clip_id": None,
+                "template": None,
+                "needs_footage": True,
+                "anchor_phrase": anchor_cf,
+                "beat_text": text,
+                "reason": f"Concrete subject ('{matched_concrete}') named in speech with no literal stock/library match — needs footage (screen-recording / client-library).",
+            }
+
         # Short beats/punchlines OR speaker cadence alternation -> speaker variation (punch_in / alternate_crop)
         if chosen is None and (is_punchline or (need_speaker_now and idx % 2 == 1)):
             punch_modes = [v for v in ("punch_in", "alternate_crop") if v != last_mode] or ["punch_in"]
@@ -1971,6 +2308,7 @@ def build_beat_treatment_plan(
                             "clip_id": None,
                             "template": tpl,
                             "anchor_phrase": anchor,
+                            "beat_text": text,
                             "reason": f"Tier 2 catalog '{entry.get('concept_class')}' -> '{tpl}' ({layout}) anchored to '{anchor}'.",
                         }
                         break
@@ -2032,6 +2370,19 @@ def build_beat_treatment_plan(
         lines.append(f"- **Reason:** {p['reason']}")
         lines.append("")
 
+    needs_footage_slots = [
+        {
+            "beat_id": p["beat_id"],
+            "start": p["start"],
+            "end": p["end"],
+            "anchor_phrase": p.get("anchor_phrase"),
+            "slot_type": p.get("usage_mode"),
+            "reason": p.get("reason"),
+        }
+        for p in plans
+        if p.get("treatment_type") == "needs_footage"
+    ]
+    atomic_write_text(project_dir / "03_blueprint" / "needs_footage.json", json.dumps(needs_footage_slots, indent=2))
     summary = {
         "raw_beats_count": len(raw_beats),
         "beats_count": len(plans),

@@ -623,10 +623,10 @@ def normalize_selected_subclips(
         )
         zoom_f = ""
         if cut.zoom_punch == "punch_in":
-            # Cubic ease-out 114% punch-in (avoids robotic linear keyframe ramps)
+            # Cubic ease-out 116% punch-in (>= 1.15x visible punch, avoids robotic linear keyframe ramps)
             zoom_f = (
-                f",scale=w='max({blueprint.width},trunc({blueprint.width}*(1+0.14*(1-pow(1-min(1,t/0.22),3)))/2)*2)'"
-                f":h='max({blueprint.height},trunc({blueprint.height}*(1+0.14*(1-pow(1-min(1,t/0.22),3)))/2)*2)':eval=frame"
+                f",scale=w='max({blueprint.width},trunc({blueprint.width}*(1+0.16*(1-pow(1-min(1,t/0.22),3)))/2)*2)'"
+                f":h='max({blueprint.height},trunc({blueprint.height}*(1+0.16*(1-pow(1-min(1,t/0.22),3)))/2)*2)':eval=frame"
                 f",crop={blueprint.width}:{blueprint.height}"
             )
         elif cut.zoom_punch == "smooth_push":
@@ -2283,12 +2283,32 @@ def render_final_mp4(
     script_path = project_dir / "temp" / ("render_preview.fcs" if fast_preview else "render.fcs")
     script_path.write_text(";\n".join(filter_steps) + "\n", encoding="utf-8")
 
-    out_mp4 = project_dir / "04_output" / ("draft_preview.mp4" if fast_preview else "final_ready.mp4")
+    pre_risk = _call_with_target_format(
+        audit_used_assets_for_risk,
+        render_bp,
+        manifest,
+        project_dir,
+        cfg,
+        write_report=False,
+        target_format=render_bp.target_format,
+    )
+    has_license_risk = bool(pre_risk.get("warnings"))
+    out_filename = (
+        "draft_preview.mp4"
+        if fast_preview
+        else ("draft_not_client_deliverable.mp4" if has_license_risk else "final_ready.mp4")
+    )
+    out_mp4 = project_dir / "04_output" / out_filename
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     tmp_mp4 = out_mp4.with_name(f"{out_mp4.stem}.tmp.mp4")
 
     fcs_flag = _ffmpeg_filter_complex_file_flag(cfg)
     map_v = "0:v" if v_label == "[0:v]" else v_label
+    bitrate_cap_args = (
+        ["-maxrate", "10M", "-bufsize", "20M"]
+        if (not fast_preview and not master_quality)
+        else []
+    )
     final_cmd = [str(ff), "-y"] + inputs + [
         fcs_flag,
         script_path.relative_to(project_dir).as_posix(),
@@ -2302,10 +2322,13 @@ def render_final_mp4(
         ("ultrafast" if fast_preview else ("slow" if master_quality else "veryfast")),
         "-crf",
         ("26" if fast_preview else ("16" if master_quality else "18")),
+        *bitrate_cap_args,
         "-pix_fmt",
         "yuv420p",
         "-c:a",
         "aac",
+        "-ar",
+        "48000",
         "-b:a",
         ("128k" if fast_preview else "192k"),
         "-shortest",
@@ -2414,6 +2437,8 @@ def render_final_mp4(
         print(f"[WARN] {rw}")
     metrics["asset_risk_warnings"] = risk_audit["warnings"]
     metrics["asset_risk_report"] = risk_audit["report_path"]
+    metrics["client_deliverable"] = not bool(risk_audit["warnings"])
+    metrics["delivery_status"] = "not_client_deliverable" if risk_audit["warnings"] else "client_deliverable"
     metrics["sync_warnings"] = sync_warnings + overlay_warnings + risk_audit["warnings"]
     metrics["srt_path"] = str(srt_path)
     metrics["ass_path"] = str(ass_path)
