@@ -1169,25 +1169,9 @@ def _search_imgflip_memes(
 
 def _validate_public_http_url(url: str) -> str:
     """Validate public http/https URL against SSRF without restricting editorial screenshot domains."""
-    import ipaddress
-    import socket
-    from urllib.parse import urlparse
+    from .net_safety import validate_public_url as _validate_url
 
-    parsed = urlparse(url.strip())
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise ValueError(f"Unsupported URL scheme or host: {url}")
-    host = (parsed.hostname or "").lower()
-    if host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or host.endswith(".local"):
-        raise ValueError(f"Private/local host blocked: {host}")
-    try:
-        for res in socket.getaddrinfo(host, None):
-            ip_str = res[4][0].split("%", 1)[0]
-            ip = ipaddress.ip_address(ip_str)
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-                raise ValueError(f"Non-public IP blocked: {ip_str}")
-    except socket.gaierror:
-        pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
-    return url.strip()
+    return _validate_url(url, allow_http=True)
 
 
 def _find_headless_browser() -> Path | None:
@@ -2612,12 +2596,13 @@ def source_sfx_audio(
         dest = sfx_dir / f"{slug}{ext}"
         tmp = dest.with_name(f"{dest.stem}.tmp{ext}")
         try:
-            with httpx.Client(timeout=30.0, verify=build_https_ssl_context(), follow_redirects=True) as client:
-                r = client.get(safe_dl, headers={"User-Agent": HONEST_USER_AGENT})
-                r.raise_for_status()
-                if len(r.content) < 256:
-                    continue
-                tmp.write_bytes(r.content)
+            from .net_safety import safe_http_get
+
+            r = safe_http_get(safe_dl, timeout=30.0, headers={"User-Agent": HONEST_USER_AGENT}, verify=build_https_ssl_context(), allow_http=False)
+            r.raise_for_status()
+            if len(r.content) < 256:
+                continue
+            tmp.write_bytes(r.content)
             os.replace(tmp, dest)
         except Exception:
             tmp.unlink(missing_ok=True)

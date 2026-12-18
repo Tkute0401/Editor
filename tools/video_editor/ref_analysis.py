@@ -555,9 +555,9 @@ def analyze_reference_reel(
     landing_structure = "NOT AVAILABLE (no landing page URL provided)"
     if funnel_url:
         try:
-            import httpx
+            from .net_safety import safe_http_get
 
-            resp = httpx.get(funnel_url, timeout=15.0, follow_redirects=True)
+            resp = safe_http_get(funnel_url, timeout=15.0, allow_http=True)
             headings = re.findall(r"<h[1-3][^>]*>(.*?)</h[1-3]>", resp.text, re.I | re.S)
             clean_h = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", h)).strip() for h in headings]
             clean_h = [h[:100] for h in clean_h if h][:8]

@@ -6,10 +6,7 @@ import hashlib
 import os
 import re
 import shutil
-import socket
-import ipaddress
 from pathlib import Path
-from urllib.parse import urlparse
 
 from .config import (
     ALLOWED_DOWNLOAD_DOMAINS,
@@ -28,28 +25,9 @@ SUPPORTED_GIF_EXTS = {".gif"}
 
 def validate_public_url(url: str) -> str:
     """Enforce https:// scheme, non-private host, and explicit domain allowlist."""
-    cleaned = url.strip()
-    if not cleaned or cleaned.startswith("-"):
-        raise ValueError("URL cannot be empty or start with '-'.")
-    parsed = urlparse(cleaned)
-    if parsed.scheme.lower() != "https":
-        raise ValueError(f"Only HTTPS URLs are permitted (got scheme '{parsed.scheme}').")
-    host = (parsed.hostname or "").lower()
-    if not host:
-        raise ValueError("URL missing hostname.")
-    if host not in ALLOWED_DOWNLOAD_DOMAINS and not host.endswith(".archive.org"):
-        raise ValueError(
-            f"Domain '{host}' is not in the allowlist ({', '.join(sorted(ALLOWED_DOWNLOAD_DOMAINS))})."
-        )
-    try:
-        resolved = socket.gethostbyname(host)
-        ip = ipaddress.ip_address(resolved)
-        if ip.is_private or ip.is_loopback or ip.is_link_local:
-            raise ValueError(f"Resolved IP {resolved} for '{host}' is private/disallowed.")
-    except socket.gaierror:
-        # DNS may be unavailable offline in unit tests or sandbox; syntax + allowlist still hold.
-        pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
-    return cleaned
+    from .net_safety import validate_public_url as _validate_public_url
+
+    return _validate_public_url(url, allow_http=False, allowed_domains=ALLOWED_DOWNLOAD_DOMAINS)
 
 
 def next_clip_id(items: list[MediaItem], category: MediaCategory) -> str:

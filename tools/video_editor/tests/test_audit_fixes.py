@@ -158,3 +158,45 @@ def test_task3_captions_mic_track_cache_and_motion_graphics_closures(tmp_path: P
     import sys
     r = subprocess.run([sys.executable, "-m", "ruff", "check", "tools", "tests", "--select", "F,B"], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_task4_ssrf_guard_blocks_private_ipv6_dns_failure_and_redirects() -> None:
+    import socket
+    from unittest.mock import MagicMock
+    from tools.video_editor.net_safety import safe_http_get, validate_public_url
+
+    for bad_url in (
+        "http://169.254.169.254/latest/meta-data/",
+        "https://10.0.0.1/admin",
+        "https://127.0.0.1/secret",
+        "https://[::1]/secret",
+        "https://[::ffff:127.0.0.1]/secret",
+    ):
+        with pytest.raises(ValueError):
+            validate_public_url(bad_url, allow_http=True)
+
+    # DNS failure must reject (no fail-open)
+    with patch("tools.video_editor.net_safety.socket.getaddrinfo", side_effect=socket.gaierror("nxdomain")):
+        with pytest.raises(ValueError, match="DNS resolution failed"):
+            validate_public_url("https://nonexistent.invalid/page", allow_http=True)
+
+    # Public URL redirecting to a private IP must be rejected on the redirect hop
+    def _fake_getaddrinfo(host, *_args, **_kwargs):
+        if host == "public.example.com":
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        if host == "internal.example.com":
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.10.0.5", 0))]
+        raise socket.gaierror("unknown")
+
+    redir_resp = MagicMock(status_code=302, headers={"Location": "https://internal.example.com/pwn"})
+    client_inst = MagicMock()
+    client_inst.get.return_value = redir_resp
+    client_cm = MagicMock()
+    client_cm.__enter__.return_value = client_inst
+
+    with (
+        patch("tools.video_editor.net_safety.socket.getaddrinfo", side_effect=_fake_getaddrinfo),
+        patch("tools.video_editor.net_safety.httpx.Client", return_value=client_cm),
+    ):
+        with pytest.raises(ValueError, match="Non-public IP blocked"):
+            safe_http_get("https://public.example.com/start", allow_http=True)
