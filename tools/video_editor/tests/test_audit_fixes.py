@@ -336,3 +336,103 @@ def test_task8_council_resolver_selection_record_verify_and_client_gate(
     rc = cli.main(["render", "--project", "ccl_gate", "--client-delivery"])
     assert rc == 1
     assert "CLIENT_DELIVERY_COUNCIL_UNVERIFIED" in capsys.readouterr().err
+
+
+def test_task9_wired_decision_helpers_and_no_hardcoded_niche_palette(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    from tools.video_editor.broll_sourcing import (
+        _fallback_queries_for_beat,
+        build_flux_beat_prompt,
+        validate_flux_prompt,
+    )
+    from tools.video_editor.config import load_config
+    from tools.video_editor.planner import build_beat_treatment_plan, scaffold_draft_blueprint
+    from tools.video_editor.review import run_scripted_qa
+    from tools.video_editor.schemas import EditBlueprint, EditCut, MediaItem, ProjectManifest, TranscriptSegment
+
+    # 1. broll_sourcing has no hardcoded finance queries or lime-green palette assumptions
+    qs = _fallback_queries_for_beat("minimalist kitchen renovation tour", niche="interior design")
+    assert all("stock market" not in q["query"] and "counting cash" not in q["query"] for q in qs)
+    assert any("interior design" in q["query"] for q in qs)
+    flux_p = build_flux_beat_prompt("ceramic pottery studio", brand_accent_hex="#E11D48")
+    assert "lime" not in flux_p.lower() and "#e11d48" in flux_p.lower()
+    assert validate_flux_prompt("ceramic pottery studio with #E11D48 accents", "ceramic pottery studio", "#E11D48")["passed"] is True
+    assert validate_flux_prompt("ceramic pottery studio with lime green", "ceramic pottery studio", "#E11D48")["passed"] is False
+
+    # 2. build_beat_treatment_plan picks relevant scored clip over first irrelevant clip
+    monkeypatch.setenv("VIDEO_EDITOR_STORAGE_ROOT", str(tmp_path / "storage"))
+    cfg = load_config()
+    proj = cfg.projects_root / "t9_proj"
+    (proj / "02_index").mkdir(parents=True)
+    (proj / "03_blueprint").mkdir(parents=True)
+    (proj / "05_research").mkdir(parents=True)
+
+    irrelevant = MediaItem(
+        clip_id="broll_first_wrong",
+        category="broll_stock",
+        source="wikimedia",
+        license="cc0",
+        orig_filename="ocean_surfing_waves.mp4",
+        relative_path="01_input/broll_stock/ocean_surfing_waves.mp4",
+        width=1080,
+        height=1920,
+        duration_sec=5.0,
+        motion_score=0.5,
+        tags=["ocean", "surfing"],
+    )
+    relevant = MediaItem(
+        clip_id="broll_second_right",
+        category="broll_stock",
+        source="wikimedia",
+        license="cc0",
+        orig_filename="kitchen_marble_counter.mp4",
+        relative_path="01_input/broll_stock/kitchen_marble_counter.mp4",
+        width=1080,
+        height=1920,
+        duration_sec=5.0,
+        motion_score=0.5,
+        tags=["kitchen", "marble", "counter"],
+    )
+    raw = MediaItem(
+        clip_id="raw_001",
+        category="raw",
+        orig_filename="raw.mp4",
+        relative_path="01_input/raw/raw.mp4",
+        width=1080,
+        height=1920,
+        duration_sec=6.0,
+    )
+    man = ProjectManifest(project_slug="t9_proj", target_format="format_1_shorts", items=[raw, irrelevant, relevant])
+    segs = [
+        TranscriptSegment(id=0, clip_id="raw_001", start=0.0, end=4.0, text="Welcome back to the channel today", words=[]),
+        TranscriptSegment(id=1, clip_id="raw_001", start=4.0, end=8.0, text="Look at this kitchen marble counter design", words=[]),
+    ]
+    plan = build_beat_treatment_plan(proj, man, segs, cfg, write_shortlist=False)
+    stock_picks = [b["clip_id"] for b in plan["plans"] if b.get("treatment_type") == "licensed_stock"]
+    assert "broll_second_right" in stock_picks
+    assert "broll_first_wrong" not in stock_picks
+
+    # 3. load_taste_memory wired into scaffold_draft_blueprint
+    (cfg.storage_root / "global_library").mkdir(parents=True, exist_ok=True)
+    (cfg.storage_root / "global_library" / "lessons.md").write_text("- Keep hooks punchy\n", encoding="utf-8")
+    bp = scaffold_draft_blueprint(proj, man, segs, cfg=cfg)[0]
+    assert "taste_memory(" in bp.creative_rationale
+
+    # 4. log_qa_failure wired into run_scripted_qa on failure
+    (proj / "02_index" / "manifest.json").write_text(man.model_dump_json(indent=2), encoding="utf-8")
+    (proj / "02_index" / "transcript.json").write_text("[]", encoding="utf-8")
+    bp_fail = EditBlueprint(
+        project_slug="t9_proj",
+        target_format="format_1_shorts",
+        cuts=[EditCut(clip_id="raw_001", source_start=0.0, source_end=2.0)],
+        mentor_council=["hayden-hillier-smith"],
+        lead_editor="hayden-hillier-smith",
+    )
+    (proj / "03_blueprint" / "edit_blueprint.json").write_text(bp_fail.model_dump_json(indent=2), encoding="utf-8")
+    run_scripted_qa(proj / "04_output" / "missing.mp4", bp_fail, man, proj, cfg)
+    flog = cfg.storage_root / "global_library" / "failure_log.jsonl"
+    assert flog.is_file()
+    rows = [json.loads(ln) for ln in flog.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert any(r.get("project") == "t9_proj" for r in rows)

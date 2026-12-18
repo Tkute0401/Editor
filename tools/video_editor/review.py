@@ -1725,6 +1725,24 @@ def run_scripted_qa(
             ck_val["status"] = "passed" if ck_val.get("passed") else "failed"
             ck_val.setdefault("reason", "ok" if ck_val.get("passed") else "check_failed")
 
+    from .planner import log_qa_failure
+
+    for _ck_name, ck_val in checks.items():
+        if ck_val.get("status") == "failed":
+            cat = (
+                "audio"
+                if "audio" in _ck_name or "sync" in _ck_name
+                else "typography"
+                if "caption" in _ck_name or "title" in _ck_name
+                else "framing"
+                if "face" in _ck_name or "mic" in _ck_name or "switch" in _ck_name
+                else "pacing"
+            )
+            try:
+                log_qa_failure(cfg, project_dir.name, cat, f"{_ck_name}: {ck_val.get('detail', ck_val.get('reason', 'failed'))}")
+            except OSError:
+                pass  # Safe fallback: non-fatal failure_log.jsonl append error
+
     skipped_checks = [k for k, v in checks.items() if v.get("status") == "skipped"]
     all_ok = all(bool(v["passed"]) for v in checks.values())
     return {

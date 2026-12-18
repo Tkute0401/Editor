@@ -681,6 +681,9 @@ def scaffold_draft_blueprint(
     rationale = "Surgical word-gap & filler-trimmed scaffold"
     if cut_notes:
         rationale += ": " + "; ".join(cut_notes[:6])
+    taste_mem = load_taste_memory(cfg)
+    if taste_mem.get("lessons") or taste_mem.get("golden_examples"):
+        rationale += f" | taste_memory(golden={len(taste_mem.get('golden_examples', []))})"
     from .council import DEFAULT_LEAD_EDITOR, select_council
 
     council_data = select_council(project_dir, target_format=manifest.target_format)
@@ -1502,36 +1505,48 @@ def build_beat_treatment_plan(
         )
         chosen: dict[str, Any] | None = None
 
-        # Tier 1: Licensed stock/archival passing all hard gates (avoid fullscreen if we need speaker time)
-        for it in stock_pool:
-            if it.clip_id in used_stock_ids:
-                continue
-            errs = evaluate_hard_rejects(it, out_w, out_h, used_stock_ids, requested_mode="auto")
-            if errs:
-                continue
+        # Tier 1: Score unused licensed stock/archival candidates via score_broll_candidates
+        unused_pool = [
+            it
+            for it in stock_pool
+            if it.clip_id not in used_stock_ids
+            and not evaluate_hard_rejects(it, out_w, out_h, used_stock_ids, requested_mode="auto")
+        ]
+        if unused_pool:
             from .stock_finder import recommended_usage_for_dims
 
-            umode = recommended_usage_for_dims(it.width, it.height)
-            if umode == "fullscreen" and (dur > 4.0 or need_speaker_now):
-                continue
-            if umode in {"fullscreen", "framed_landscape", "pip", "overlay_texture"}:
-                used_stock_ids.add(it.clip_id)
-                treatment_types_used.add("licensed_stock")
-                chosen = {
-                    "beat_id": sb["beat_id"],
-                    "sub_beat_id": sb["sub_beat_id"],
-                    "start": sb["start"],
-                    "end": sb["end"],
-                    "duration_sec": dur,
-                    "tier": 1,
-                    "treatment_type": "licensed_stock",
-                    "usage_mode": umode,
-                    "clip_id": it.clip_id,
-                    "template": None,
-                    "anchor_phrase": _pick_spoken_anchor_word(text),
-                    "reason": f"Tier 1 licensed stock '{it.clip_id}' ({it.source or it.category}, {umode}) passes all gates.",
-                }
-                break
+            score_res = score_broll_candidates(text, unused_pool)
+            ranked_items = {it.clip_id: it for it in unused_pool}
+            if score_res.get("decision") != "NO_BROLL_STAY_ON_SPEAKER":
+                for cand in score_res.get("candidates", []):
+                    it = ranked_items.get(str(cand.get("clip_id") or ""))
+                    if it is None:
+                        continue
+                    umode = recommended_usage_for_dims(it.width, it.height)
+                    if umode == "fullscreen" and (dur > 4.0 or need_speaker_now):
+                        continue
+                    if umode in {"fullscreen", "framed_landscape", "pip", "overlay_texture"}:
+                        used_stock_ids.add(it.clip_id)
+                        treatment_types_used.add("licensed_stock")
+                        chosen = {
+                            "beat_id": sb["beat_id"],
+                            "sub_beat_id": sb["sub_beat_id"],
+                            "start": sb["start"],
+                            "end": sb["end"],
+                            "duration_sec": dur,
+                            "tier": 1,
+                            "treatment_type": "licensed_stock",
+                            "usage_mode": umode,
+                            "clip_id": it.clip_id,
+                            "template": None,
+                            "anchor_phrase": _pick_spoken_anchor_word(text),
+                            "score": cand.get("total_score", 0.0),
+                            "reason": (
+                                f"Tier 1 scored stock '{it.clip_id}' (score={cand.get('total_score', 0.0):.2f}, "
+                                f"{it.source or it.category}, {umode}) passes all gates."
+                            ),
+                        }
+                        break
 
         # Short beats/punchlines OR speaker cadence alternation -> speaker variation (punch_in / alternate_crop)
         if chosen is None and (is_punchline or (need_speaker_now and idx % 2 == 1)):

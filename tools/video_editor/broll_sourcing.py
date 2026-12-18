@@ -269,17 +269,20 @@ def split_transcript_into_beats(
     return beats
 
 
-def _fallback_queries_for_beat(beat_text: str) -> list[dict[str, str]]:
-    """Deterministic literal + metaphor query fallback when hosted LLM is offline/unavailable."""
+def _fallback_queries_for_beat(beat_text: str, *, niche: str = "") -> list[dict[str, str]]:
+    """Deterministic literal + metaphor query fallback derived from beat text and client niche."""
     words = [re.sub(r"[^a-zA-Z0-9]+", "", w) for w in beat_text.split()]
     content = [w for w in words if len(w) >= 4][:6]
-    phrase = " ".join(content[:3]) if content else "stock market chart"
+    niche_clean = re.sub(r"[^a-zA-Z0-9 ]+", " ", niche or "").strip()
+    phrase = " ".join(content[:3]) if content else (niche_clean or "modern workspace")
+    secondary = " ".join(content[1:4]) if len(content) >= 2 else f"{phrase} closeup"
+    niche_q = f"{niche_clean} workflow".strip() if niche_clean else "editorial workspace"
     return [
         {"type": "LITERAL", "query": phrase},
-        {"type": "LITERAL", "query": "stock trading chart screen"},
-        {"type": "METAPHOR", "query": "counting cash money"},
-        {"type": "METAPHOR", "query": "city financial district timelapse"},
-        {"type": "METAPHOR", "query": "hourglass time focus"},
+        {"type": "LITERAL", "query": secondary},
+        {"type": "METAPHOR", "query": niche_q},
+        {"type": "METAPHOR", "query": "focused creator working"},
+        {"type": "METAPHOR", "query": "minimalist desk setup"},
     ]
 
 
@@ -489,7 +492,7 @@ def score_candidate_clip(
         "- relevance (visual match to spoken concept/metaphor)\n"
         "- quality (sharpness, lighting, clean framing, no compression artifacts)\n"
         "- in_frame_motion (real dynamic movement across frames, 1 if static/frozen)\n"
-        "- brand_fit (clean editorial/finance/creator aesthetic)\n"
+        "- brand_fit (clean editorial/brand-aligned creator aesthetic)\n"
         "Also set has_third_party_logo=true if ANY third-party watermark, stock logo, TV bug, or readable unrelated brand name is visible.\n"
         "Reply ONLY with valid JSON: "
         '{"relevance":int,"quality":int,"in_frame_motion":int,"brand_fit":int,"has_third_party_logo":bool,"notes":str}'
@@ -1067,7 +1070,7 @@ def validate_flux_prompt(prompt: str, beat_text: str, brand_accent_hex: str) -> 
     low_p = (prompt or "").lower()
     beat_toks = [t for t in re.findall(r"[a-z0-9]+", (beat_text or "").lower()) if len(t) >= 4 and t not in {"with", "this", "that", "from", "into", "your", "mein", "lekin", "hamari"}]
     has_concept = any(t in low_p for t in beat_toks) or not beat_toks
-    has_brand = (brand_accent_hex.lower() in low_p) or any(c in low_p for c in ("lime", "green", "emerald", "brand"))
+    has_brand = (brand_accent_hex.lower() in low_p) or ("brand" in low_p) or ("accent" in low_p)
     is_pure_abstract = any(a in low_p for a in ABSTRACT_VAGUE_TERMS) and not has_concept
     is_chart_beat = any(k in (beat_text or "").lower() for k in TRADING_CHART_KEYWORDS)
     errs: list[str] = []
@@ -1087,7 +1090,7 @@ def build_flux_beat_prompt(beat_text: str, brand_accent_hex: str = "#84CC16") ->
     clean = re.sub(r"\s+", " ", (beat_text or "").strip())[:140]
     return (
         f"Minimalist editorial scene illustrating '{clean}', "
-        f"clean dark slate background with crisp {brand_accent_hex} brand lime-green accents, no text, no watermark."
+        f"clean dark slate background with crisp {brand_accent_hex} brand accents, no text, no watermark."
     )
 
 
