@@ -182,7 +182,6 @@ def test_golden_e2e_synthetic_render_verification(tmp_path: Path) -> None:
 @pytest.mark.slow
 def test_golden_e2e_gif_quote_xfade_lightleak_render(tmp_path: Path) -> None:
     from PIL import Image
-    from tools.video_editor.schemas import MusicKeyframe
     from tools.video_editor.stock_finder import render_quote_screenshot
 
     cfg = load_config()

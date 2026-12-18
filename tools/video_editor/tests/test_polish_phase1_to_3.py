@@ -15,7 +15,6 @@ from tools.video_editor.captions import (
 from tools.video_editor.config import load_config
 from tools.video_editor.face_detector import (
     expand_protected_face_box,
-    track_video_faces_yunet,
 )
 from tools.video_editor.schemas import (
     BrandKitConfig,
@@ -32,8 +31,47 @@ from tools.video_editor.schemas import (
 
 def _v2_segments_fixture() -> list[TranscriptSegment]:
     v2_t = Path(".video_editor_storage/projects/trade-with-edge-v2/02_index/transcript.json")
-    raw = json.loads(v2_t.read_text(encoding="utf-8"))
-    return [TranscriptSegment.model_validate(item) for item in raw]
+    if v2_t.is_file():
+        raw = json.loads(v2_t.read_text(encoding="utf-8"))
+        return [TranscriptSegment.model_validate(item) for item in raw]
+    # Self-contained synthetic Hinglish fixture when local .video_editor_storage is absent
+    words_1 = [
+        ("Institutional", 0.0, 0.4),
+        ("buying", 0.4, 0.7),
+        ("and", 0.7, 0.9),
+        ("selling", 0.9, 1.3),
+        ("Lekin", 1.3, 1.6),
+        ("Toh", 1.6, 1.8),
+        ("Hum", 1.8, 2.0),
+        ("Kis", 2.0, 2.2),
+        ("Aur", 2.2, 2.4),
+    ]
+    words_2 = [
+        ("Ke", 2.4, 2.6),
+        ("Ko", 2.6, 2.8),
+        ("Mein", 2.8, 3.0),
+        ("Hai", 3.0, 3.2),
+        ("kaise", 3.2, 3.5),
+        ("samjhein.", 3.5, 4.0),
+    ]
+    return [
+        TranscriptSegment(
+            id=0,
+            clip_id="raw_001",
+            start=0.0,
+            end=2.4,
+            text=" ".join(w for w, _, _ in words_1),
+            words=[WordTimestamp(word=w, start=s, end=e) for w, s, e in words_1],
+        ),
+        TranscriptSegment(
+            id=1,
+            clip_id="raw_001",
+            start=2.4,
+            end=4.0,
+            text=" ".join(w for w, _, _ in words_2),
+            words=[WordTimestamp(word=w, start=s, end=e) for w, s, e in words_2],
+        ),
+    ]
 
 
 def test_polish_phase1_protected_box_and_face_aware_lanes(tmp_path: Path) -> None:
@@ -156,11 +194,15 @@ def test_polish_phase1_protected_box_and_face_aware_lanes(tmp_path: Path) -> Non
 
 
 def test_polish_phase2_caption_word_dedup_alignment_and_hinglish_casing() -> None:
+    from tools.video_editor.schemas import EditCut
+
     segs = _v2_segments_fixture()
-    v2_bp = EditBlueprint.model_validate_json(
-        Path(".video_editor_storage/projects/trade-with-edge-v2/03_blueprint/edit_blueprint.json").read_text(encoding="utf-8")
-    )
-    rw = time_remap(segs, v2_bp.cuts, normalize_casing=True)
+    v2_bp_path = Path(".video_editor_storage/projects/trade-with-edge-v2/03_blueprint/edit_blueprint.json")
+    if v2_bp_path.is_file():
+        v2_cuts = EditBlueprint.model_validate_json(v2_bp_path.read_text(encoding="utf-8")).cuts
+    else:
+        v2_cuts = [EditCut(clip_id=s.clip_id, source_start=s.start, source_end=s.end) for s in segs]
+    rw = time_remap(segs, v2_cuts, normalize_casing=True)
     words_lower = [w.word.lower() for w in rw]
     joined = " ".join(words_lower)
 
@@ -169,18 +211,18 @@ def test_polish_phase2_caption_word_dedup_alignment_and_hinglish_casing() -> Non
     assert "buying buying" not in joined
     assert "kaise kaise" not in joined
 
-    align = validate_caption_transcript_alignment(rw, segs, v2_bp.cuts)
+    align = validate_caption_transcript_alignment(rw, segs, v2_cuts)
     assert align["passed"] is True, f"Alignment check failed: {align}"
 
     # Verify validator explicitly catches synthetic duplicate or missing word bugs
     bad_dup = list(rw)
     bad_dup.insert(5, bad_dup[5])
-    fail_dup = validate_caption_transcript_alignment(bad_dup, segs, v2_bp.cuts)
+    fail_dup = validate_caption_transcript_alignment(bad_dup, segs, v2_cuts)
     assert fail_dup["passed"] is False
     assert any("DUPLICATE_ADJACENT_WORD" in e for e in fail_dup["errors"])
 
     bad_miss = [w for i, w in enumerate(rw) if i != 3]
-    fail_miss = validate_caption_transcript_alignment(bad_miss, segs, v2_bp.cuts)
+    fail_miss = validate_caption_transcript_alignment(bad_miss, segs, v2_cuts)
     assert fail_miss["passed"] is False
     assert any("MISSING_TRANSCRIPT_WORDS" in e for e in fail_miss["errors"])
 
@@ -291,7 +333,7 @@ def test_polish_phase3_keyword_pop_design_clearance_and_fullscreen_skip(tmp_path
     assert box_edge_clearance((200.0, float(y_small), 880.0, float(y_acc + 157)), prot_box) >= 40.0
     # Over fullscreen chart ("BUY & SELL" at 5.6..7.1s): either placed clear in bottom empty region (>1403) OR skipped!
     if "BUY & SELL" in txt:
-        m_bs = [ln for ln in txt.splitlines() if "BUY & SELL" in ln and "KeywordPopAccent" in ln][0]
+        [ln for ln in txt.splitlines() if "BUY & SELL" in ln and "KeywordPopAccent" in ln][0]
         m_bs_sm = [ln for ln in txt.splitlines() if "REAL TIME" in ln and "KeywordPopSmall" in ln][0]
         y_bs_sm = int(re.search(r"\\pos\(\d+,(\d+)\)", m_bs_sm).group(1))
         # Must NOT overlap chart bars (y=250..1363)

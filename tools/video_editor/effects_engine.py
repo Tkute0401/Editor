@@ -169,8 +169,8 @@ def _load_pil_font(size: int):
         if fp.is_file():
             try:
                 return ImageFont.truetype(str(fp), size=max(10, int(size)))
-            except Exception:
-                pass
+            except OSError:
+                pass  # Font file unreadable; try next candidate font
     return ImageFont.load_default()
 
 

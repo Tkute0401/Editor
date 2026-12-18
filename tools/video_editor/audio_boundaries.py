@@ -253,7 +253,7 @@ def build_speech_map(
         if seg.clip_id != clip_id:
             continue
         if seg.words:
-            for w_idx, w in enumerate(seg.words):
+            for _w_idx, w in enumerate(seg.words):
                 ws, we = float(w.start), float(w.end)
                 peak = _max_db_in_span(dbs, win, ws, we)
                 covered_by_cue = any(

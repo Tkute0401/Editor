@@ -45,6 +45,7 @@ Measured across the workspace root before Phase 1 vs after approved `git-filter-
 - Verified all `9` overlapping skills in `agents/` and `skills/` (`april-dunford`, `cameron-herold`, `chaaya-baradhwaaj`, `gray-mackenzie`, `harshil-karia`, `jason-swenk`, `karl-sakas`, `video-editor`, `video-editor-effects`) were identical (`diff` / SHA-256).
 - Removed all `9` duplicate `agents/*/SKILL.md` files via `git rm -r agents`, keeping `skills/` as the single canonical source.
 - Updated [tools/video_editor/preflight.py](tools/video_editor/preflight.py), [tools/video_editor/cli.py](tools/video_editor/cli.py), [skills/video-editor/SKILL.md](skills/video-editor/SKILL.md), [docs/video-editor-design.md](docs/video-editor-design.md), [tools/video_editor/tests/test_foundation_phase5.py](tools/video_editor/tests/test_foundation_phase5.py), and [tests/test_video_editor_unit.py](tests/test_video_editor_unit.py) so `preflight --sync-skills` syncs `skills/` -> `$VIDEO_EDITOR_SKILLS_DIR` (or `~/.gemini/config/skills/`) and `SKILL_DRIFT` passes.
+- *(Follow-up, audit Task 7)*: Untracked the ~221 persona folders from `skills/` while keeping only `skills/video-editor/` and `skills/video-editor-effects/` in git; persona skills resolve from `$VIDEO_EDITOR_SKILLS_DIR` / `~/.gemini/config/skills/` (restored on new devices from `Tkute0401/antigravity-skills-vault`).
 
 ---
 
@@ -140,6 +141,6 @@ git filter-repo --invert-paths \
 ## 7. Remaining Items Needing Your Action / Decision
 
 1. **Back up `ds_tutorial_studio/public/*` (`1.13 GB`, `48` files)**: Currently stored **only on local disk** (`MEDIA_MANIFEST.json` holds checksums only, no Drive link yet). Upload to Google Drive / external storage and add the folder link to [MEDIA_MANIFEST.json](ds_tutorial_studio/MEDIA_MANIFEST.json).
-2. **Private-Repo Split (Phase 5 — still tracked)**: Confirm whether to untrack/move `01_input/reference/ig/*` (`55` files), `docs/proposals/*` (`2` files), `03_blueprint/storyboard.*` (`2` files), `05_logs/*` (`11` files), `05_research/*` (`45` files), and `agency_mentors_directory.md` into `clients/` (gitignored) or a separate private repository.
+2. **Private-Repo Split (Phase 5 — partially resolved)**: `01_input/reference/ig/*` (`55` tracked files) and `docs/proposals/*` (`2` files) were subsequently purged from repo/history and moved locally under `<VIDEO_EDITOR_STORAGE_ROOT>/reference/ig/` and `clients/proposals/`. Still tracked: `05_logs/*` (`11` files), `05_research/*` (`45` files), and `agency_mentors_directory.md`.
 3. **Remotion Commercial License**: Still unresolved; confirm commercial eligibility before using Remotion in client delivery renders.
 4. **Re-clone Old Copies**: Any older clone on another machine must be **re-cloned** (never `git pull` or merge against the pre-rewrite history).

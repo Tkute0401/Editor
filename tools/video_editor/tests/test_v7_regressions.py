@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import pytest
+
 import subprocess
 from pathlib import Path
 
-import cv2
-import numpy as np
 
 from tools.video_editor.captions import _candidate_lanes_for_layout, compute_split_bot_y, generate_ass_subtitles
 from tools.video_editor.config import load_config
@@ -20,7 +20,6 @@ from tools.video_editor.schemas import (
     MediaItem,
     MotionOverlay,
     ProjectManifest,
-    TranscriptSegment,
     WordTimestamp,
 )
 from tools.video_editor.workflow_gates import validate_blueprint_effects, validate_card_phrase_mappings
@@ -286,6 +285,7 @@ def test_phase1d_split_bot_y_headroom_and_layout_switch_framing_gate(tmp_path: P
     assert not res_bad["passed"]
 
 
+@pytest.mark.slow
 def test_phase2_auto_detect_stt_no_devanagari_and_local_rapidocr(tmp_path: Path) -> None:
     """Verify STT auto-detect omits forced 'hi' for non-Hindi audio and RapidOCR reads frame text with zero quota."""
     from dataclasses import replace

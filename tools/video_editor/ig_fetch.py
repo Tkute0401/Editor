@@ -135,7 +135,8 @@ def _check_and_update_handle_cooldown(
         except PolicyViolationError:
             raise
         except Exception:
-            pass
+            import logging
+            logging.getLogger(__name__).warning('Instaloader version/metadata probe failed', exc_info=True)
 
 
 def assert_policy_allows_request(
@@ -241,8 +242,8 @@ def parse_metadata_to_metrics_csv(target_dir: Path) -> Path:
                     raw = json.load(fh)
             else:
                 raw = json.loads(jf.read_text(encoding="utf-8"))
-        except Exception:
-            continue
+        except (OSError, json.JSONDecodeError, ValueError):
+            continue  # Skip unreadable or corrupted Instaloader metadata file
         node = raw.get("node", raw) if isinstance(raw, dict) else {}
         if not isinstance(node, dict) or not node.get("shortcode"):
             continue
@@ -385,7 +386,7 @@ def fetch_ig_post(
             dest_dir = cfg.repo_root / "clients" / str(client_slug) / "library" / sc
             owner, usage, rights_ok = "client", "usable", True
         else:
-            dest_dir = cfg.repo_root / "01_input" / "reference" / "ig" / sc
+            dest_dir = cfg.reference_ig_root / sc
             owner, usage, rights_ok = "third_party", "analysis_only", False
         dest_dir.mkdir(parents=True, exist_ok=True)
         loader = _make_instaloader(str(dest_dir))
@@ -472,7 +473,7 @@ def fetch_ig_profile(
             owner, usage, rights_ok = "client", "usable", True
             fast_upd = bool((pol.get("client_own") or {}).get("use_fast_update", True))
         else:
-            dest_dir = cfg.repo_root / "01_input" / "reference" / "ig" / clean_handle
+            dest_dir = cfg.reference_ig_root / clean_handle
             owner, usage, rights_ok = "third_party", "analysis_only", False
             fast_upd = False
 
@@ -552,7 +553,7 @@ def import_existing_ig_folder(
         usage = "usable"
     else:
         rights_ok = False
-        dest_root = cfg.repo_root / "01_input" / "reference" / "ig" / client_slug
+        dest_root = cfg.reference_ig_root / client_slug
         usage = "analysis_only"
     dest_root.mkdir(parents=True, exist_ok=True)
 

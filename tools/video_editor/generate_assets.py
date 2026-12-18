@@ -465,7 +465,8 @@ def ensure_default_assets() -> dict[str, Path]:
         ofl = ensure_ofl_fonts()
         created.update({f"ofl_{k}": v for k, v in ofl.items()})
     except Exception:
-        pass
+        import logging
+        logging.getLogger(__name__).warning('Optional OFL font provisioning failed', exc_info=True)
     return created
 
 

@@ -16,7 +16,6 @@ from tools.video_editor.global_library import (
     search_global_library,
 )
 from tools.video_editor.schemas import EditBlueprint, EditCut, MediaItem, ProjectManifest, SfxTrigger
-from tools.video_editor.transcribe import TranscriptSegment
 
 
 def _setup_lib(tmp_path: Path, monkeypatch):
@@ -147,6 +146,10 @@ def test_client_delivery_blocks_unknown_license_while_default_warns(tmp_path: Pa
         sfx=[SfxTrigger(sfx_name="mystery_hit.wav", timeline_at=0.5)],
     )
     (proj / "03_blueprint" / "edit_blueprint.json").write_text(bp.model_dump_json(indent=2), encoding="utf-8")
+    (proj / "03_blueprint" / "storyboard.md").write_text("# Storyboard\n", encoding="utf-8")
+    from tools.video_editor.workflow_gates import approve_storyboard
+
+    approve_storyboard(proj)
 
     # With --client-delivery, cli render blocks BEFORE render_final_mp4 runs
     with patch("tools.video_editor.cli.render_final_mp4") as mock_render, patch(

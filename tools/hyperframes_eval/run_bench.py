@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from tools.video_editor.config import load_config
-from tools.video_editor.schemas import BrandKitConfig, EditBlueprint, EditCut, MotionOverlay
 
 
 import ctypes

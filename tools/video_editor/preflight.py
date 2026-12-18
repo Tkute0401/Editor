@@ -118,7 +118,7 @@ def list_mounted_drives() -> list[tuple[str, float, float]]:
                     usage = shutil.disk_usage(str(drive))
                     found.append((str(drive), round(usage.free / (1024 ** 3), 2), round(usage.total / (1024 ** 3), 2)))
                 except OSError:
-                    continue
+                    continue  # Unmounted or inaccessible drive letter; skip
     else:
         usage = shutil.disk_usage("/")
         found.append(("/", round(usage.free / (1024 ** 3), 2), round(usage.total / (1024 ** 3), 2)))
@@ -197,8 +197,8 @@ def check_remotion_health(cfg: EditorConfig) -> tuple[bool, str]:
     if pkg_json.exists():
         try:
             ver = json.loads(pkg_json.read_text(encoding="utf-8")).get("version", "installed")
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError):
+            pass  # package.json unreadable; keep default version label
     from .stock_finder import _find_headless_browser
 
     browser = _find_headless_browser()
@@ -270,6 +270,15 @@ def run_preflight(cfg: EditorConfig | None = None, *, with_voxcpm: bool = False)
         report.errors.append(parity_msg)
     else:
         report.info.append(parity_msg)
+
+    # 8. Default council persona resolution check
+    from .council import check_default_roster_personas
+
+    roster_ok, _missing_personas, roster_msg = check_default_roster_personas(repo_root=cfg.repo_root)
+    if roster_ok:
+        report.info.append(roster_msg)
+    else:
+        report.warnings.append(roster_msg)
 
     return report
 

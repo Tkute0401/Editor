@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import csv
 import json
 from pathlib import Path
@@ -15,7 +17,6 @@ from tools.video_editor.schemas import (
     EditBlueprint,
     EditCut,
     MediaItem,
-    MotionOverlay,
     ProjectManifest,
     TranscriptSegment,
     WordTimestamp,
@@ -143,6 +144,7 @@ def test_phase1_v4_fixtures_snap_merge_and_no_hard_cut_split(tmp_path: Path) -> 
         assert v4_res["fragment_count"] > 10
 
 
+@pytest.mark.slow
 def test_phase2_all_11_templates_title_zone_no_overlap_and_rerender(tmp_path: Path) -> None:
     """Phase 2: Re-render ALL 11 templates and verify reserved >=140px title zone + >=24px gap and 0 title-vs-data intersections."""
     from tools.video_editor.config import load_config
@@ -185,10 +187,10 @@ def test_phase2_all_11_templates_title_zone_no_overlap_and_rerender(tmp_path: Pa
             assert info["min_text_px_at_final"] >= 58, info
 
 
+@pytest.mark.slow
 def test_phase3_flash_white_recovery_mic_offset_and_pip_institutions(tmp_path: Path) -> None:
     """Phase 3: flash_white recovers saturation within 10% by +0.15s, lav mic shifts caption down box_h+12px, PiP uses INSTITUTIONS >=58px."""
     import subprocess
-    import cv2
     import numpy as np
     from unittest.mock import patch
     from tools.video_editor.captions import detect_lav_mic_region_in_frame

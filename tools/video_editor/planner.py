@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .captions import RemappedWord, autofill_anchors_from_transcript, check_blueprint_sync_warnings, find_phrase_time, format_timeline_words, time_remap
+from .captions import RemappedWord, check_blueprint_sync_warnings, find_phrase_time, format_timeline_words, time_remap
 from .config import TOOLS_DIR, EditorConfig, atomic_write_text
 from .global_library import resolve_music_path, scan_global_library
 from .schemas import BrandKitConfig, BrollOverlay, EditBlueprint, EditCut, MotionOverlay, MusicKeyframe, ProjectManifest, SfxTrigger, TranscriptSegment, WordTimestamp, load_brand_kit
@@ -21,8 +21,8 @@ def _call_with_target_format(fn: Any, *args: Any, target_format: str, **kwargs: 
             p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
         ):
             kwargs["target_format"] = target_format
-    except Exception:
-        pass
+    except (ValueError, TypeError):
+        pass  # Target helper does not expose inspectable signature
     return fn(*args, **kwargs)
 
 _LEADING_FILLERS = frozenset({"so", "and", "uh", "um", "uhh", "umm", "basically", "actually", "literally"})
@@ -119,7 +119,6 @@ def _trim_clause_fillers_and_false_starts(clauses: list[list[WordTimestamp]]) ->
     i = 0
     while i < len(cleaned):
         cur, cur_had_filler = cleaned[i]
-        cur_txt = " ".join(_clean_tok(w.word) for w in cur)
         cur_content = {_clean_tok(w.word) for w in cur if len(_clean_tok(w.word)) >= 3 and _clean_tok(w.word) not in _STOPWORDS}
         dropped = False
         if i + 1 < len(cleaned):
@@ -283,8 +282,8 @@ def load_reference_targets(project_dir: Path, manifest: ProjectManifest) -> dict
     if t_path.is_file():
         try:
             return json.loads(t_path.read_text(encoding="utf-8"))
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError):
+            pass  # targets.json unreadable; recompute from reference benchmark
     return benchmark_references(project_dir, manifest)
 
 
@@ -681,6 +680,19 @@ def scaffold_draft_blueprint(
     rationale = "Surgical word-gap & filler-trimmed scaffold"
     if cut_notes:
         rationale += ": " + "; ".join(cut_notes[:6])
+    taste_mem = load_taste_memory(cfg)
+    if taste_mem.get("lessons") or taste_mem.get("golden_examples"):
+        rationale += f" | taste_memory(golden={len(taste_mem.get('golden_examples', []))})"
+    patterns = load_failure_patterns(cfg)
+    for rec_cat in patterns.get("recurring_categories", []):
+        projs = patterns["by_category"][rec_cat]["projects"]
+        print(f"[WARN] RECURRING_QA_FAILURE: category '{rec_cat}' failed in {len(projs)} projects ({', '.join(projs[:5])}).")
+    from .council import DEFAULT_LEAD_EDITOR, select_council
+
+    council_data = select_council(project_dir, target_format=manifest.target_format)
+    council_slugs = [str(s["slug"]) for s in council_data.get("seats", []) if s.get("slug")]
+    lead_slug = str(council_data.get("lead_editor") or DEFAULT_LEAD_EDITOR)
+
     blueprint = EditBlueprint(
         project_slug=manifest.project_slug,
         target_format=manifest.target_format,
@@ -697,17 +709,8 @@ def scaffold_draft_blueprint(
         unified_grade=grade,  # type: ignore[arg-type]
         cta_style=bk_cfg.cta_style,
         cta_keyword=bk_cfg.cta_keyword,
-        mentor_council=[
-            "hayden-hillier-smith",
-            "jenny-hoyos",
-            "ben-marriott",
-            "rachel-karten",
-            "peter-mckinnon",
-            "gary-simon",
-            "saptarshi-prakash",
-            "harry-dry",
-        ],
-        lead_editor="hayden-hillier-smith",
+        mentor_council=council_slugs,
+        lead_editor=lead_slug,
         creative_rationale=rationale,
     )
 
@@ -880,9 +883,25 @@ def benchmark_references(project_dir: Path, manifest: ProjectManifest) -> dict[s
                 ):
                     if k in st and st[k] is not None:
                         defaults[k] = st[k]
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError):
+            pass  # style_targets.json unreadable; keep format defaults
     if not ref_items:
+        if defaults.get("source") == "format_default":
+            from .config import load_config as _load_cfg
+
+            golden_dir = _load_cfg().storage_root / "global_library" / "golden_examples"
+            if golden_dir.is_dir():
+                for gp in sorted(golden_dir.glob("*.json")):
+                    try:
+                        gst = json.loads(gp.read_text(encoding="utf-8"))
+                        if isinstance(gst, dict):
+                            for k in ("avg_shot_len_sec", "max_visual_hold_sec", "card_cadence_sec", "min_speaker_ratio", "default_transition"):
+                                if k in gst and gst[k] is not None:
+                                    defaults[k] = gst[k]
+                            defaults["source"] = f"golden_examples:{gp.name}"
+                            break
+                    except (OSError, json.JSONDecodeError):
+                        continue  # Malformed golden example JSON skipped; try next file
         return defaults
 
     mp_path = project_dir / "02_index" / "motion_profile.json"
@@ -1127,6 +1146,36 @@ def log_qa_failure(cfg: EditorConfig, project_slug: str, category: str, note: st
     with log_path.open("a", encoding="utf-8") as fh:
         fh.write(entry + "\n")
     return log_path
+
+
+def load_failure_patterns(cfg: EditorConfig) -> dict[str, Any]:
+    """Read `failure_log.jsonl`, group failures by category and distinct project, and flag >=3 project recurrences."""
+    log_path = cfg.storage_root / "global_library" / "failure_log.jsonl"
+    by_cat: dict[str, dict[str, Any]] = {}
+    if log_path.is_file():
+        for raw_line in log_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue  # Ignore partial/corrupted JSONL lines
+            if not isinstance(row, dict):
+                continue
+            cat = str(row.get("category") or "").strip() or "unknown"
+            proj = str(row.get("project") or "").strip() or "unknown"
+            bucket = by_cat.setdefault(cat, {"count": 0, "projects": set()})
+            bucket["count"] += 1
+            bucket["projects"].add(proj)
+    formatted: dict[str, dict[str, Any]] = {}
+    recurring: list[str] = []
+    for cat, data in sorted(by_cat.items()):
+        projs = sorted(data["projects"])
+        formatted[cat] = {"count": data["count"], "projects": projs}
+        if len(projs) >= 3:
+            recurring.append(cat)
+    return {"by_category": formatted, "recurring_categories": recurring}
 
 
 def generate_hook_variants(segments: list[TranscriptSegment], max_variants: int = 3) -> list[dict[str, Any]]:
@@ -1468,7 +1517,7 @@ def build_beat_treatment_plan(
     min_sub = float(rules.get("sub_beat_min_sec", 2.0))
     max_sub = float(rules.get("sub_beat_max_sec", 4.0))
     min_speaker_pct = float(rules.get("min_speaker_visible_pct", 40.0))
-    speaker_vars = list(catalog_data.get("speaker_variations") or ["punch_in", "alternate_crop"])
+    list(catalog_data.get("speaker_variations") or ["punch_in", "alternate_crop"])
 
     raw_beats = split_transcript_into_beats(segments)
     sub_beats: list[dict[str, Any]] = []
@@ -1505,36 +1554,48 @@ def build_beat_treatment_plan(
         )
         chosen: dict[str, Any] | None = None
 
-        # Tier 1: Licensed stock/archival passing all hard gates (avoid fullscreen if we need speaker time)
-        for it in stock_pool:
-            if it.clip_id in used_stock_ids:
-                continue
-            errs = evaluate_hard_rejects(it, out_w, out_h, used_stock_ids, requested_mode="auto")
-            if errs:
-                continue
+        # Tier 1: Score unused licensed stock/archival candidates via score_broll_candidates
+        unused_pool = [
+            it
+            for it in stock_pool
+            if it.clip_id not in used_stock_ids
+            and not evaluate_hard_rejects(it, out_w, out_h, used_stock_ids, requested_mode="auto")
+        ]
+        if unused_pool:
             from .stock_finder import recommended_usage_for_dims
 
-            umode = recommended_usage_for_dims(it.width, it.height)
-            if umode == "fullscreen" and (dur > 4.0 or need_speaker_now):
-                continue
-            if umode in {"fullscreen", "framed_landscape", "pip", "overlay_texture"}:
-                used_stock_ids.add(it.clip_id)
-                treatment_types_used.add("licensed_stock")
-                chosen = {
-                    "beat_id": sb["beat_id"],
-                    "sub_beat_id": sb["sub_beat_id"],
-                    "start": sb["start"],
-                    "end": sb["end"],
-                    "duration_sec": dur,
-                    "tier": 1,
-                    "treatment_type": "licensed_stock",
-                    "usage_mode": umode,
-                    "clip_id": it.clip_id,
-                    "template": None,
-                    "anchor_phrase": _pick_spoken_anchor_word(text),
-                    "reason": f"Tier 1 licensed stock '{it.clip_id}' ({it.source or it.category}, {umode}) passes all gates.",
-                }
-                break
+            score_res = score_broll_candidates(text, unused_pool)
+            ranked_items = {it.clip_id: it for it in unused_pool}
+            if score_res.get("decision") != "NO_BROLL_STAY_ON_SPEAKER":
+                for cand in score_res.get("candidates", []):
+                    it = ranked_items.get(str(cand.get("clip_id") or ""))
+                    if it is None:
+                        continue
+                    umode = recommended_usage_for_dims(it.width, it.height)
+                    if umode == "fullscreen" and (dur > 4.0 or need_speaker_now):
+                        continue
+                    if umode in {"fullscreen", "framed_landscape", "pip", "overlay_texture"}:
+                        used_stock_ids.add(it.clip_id)
+                        treatment_types_used.add("licensed_stock")
+                        chosen = {
+                            "beat_id": sb["beat_id"],
+                            "sub_beat_id": sb["sub_beat_id"],
+                            "start": sb["start"],
+                            "end": sb["end"],
+                            "duration_sec": dur,
+                            "tier": 1,
+                            "treatment_type": "licensed_stock",
+                            "usage_mode": umode,
+                            "clip_id": it.clip_id,
+                            "template": None,
+                            "anchor_phrase": _pick_spoken_anchor_word(text),
+                            "score": cand.get("total_score", 0.0),
+                            "reason": (
+                                f"Tier 1 scored stock '{it.clip_id}' (score={cand.get('total_score', 0.0):.2f}, "
+                                f"{it.source or it.category}, {umode}) passes all gates."
+                            ),
+                        }
+                        break
 
         # Short beats/punchlines OR speaker cadence alternation -> speaker variation (punch_in / alternate_crop)
         if chosen is None and (is_punchline or (need_speaker_now and idx % 2 == 1)):
@@ -1572,7 +1633,7 @@ def build_beat_treatment_plan(
             for allow_reuse in (False, True):
                 if chosen is not None:
                     break
-                for hits, entry in ranked_classes:
+                for _hits, entry in ranked_classes:
                     if chosen is not None:
                         break
                     blocked_tpls = set(entry.get("requires_fact_for") or []) if not has_fact else set()

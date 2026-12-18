@@ -104,7 +104,7 @@ def build_dense_storyboard(
         try:
             tmp_dir.rmdir()
         except OSError:
-            pass
+            pass  # Temp frame directory cleanup is best-effort
 
 
 def audit_rendered_video_frames(

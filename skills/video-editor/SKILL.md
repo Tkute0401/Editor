@@ -44,7 +44,11 @@ You are the **Production Coordinator** orchestrating Digital Supremacy's creativ
 
 ## 3. Full 8-Agent Planning & Visual Video Review Team (`>= 7–8` Agents Mandatory)
 
-Never rely on 1 perspective or a static contact sheet alone. Assemble a **full 8-specialist creative & QA team** via `invoke_subagent`, having each read their respective `skills/<slug>/SKILL.md` first. Designate **1 Lead Editor Tie-Breaker** whose decision resolves deadlocks into a single coherent `EditBlueprint`.
+Never rely on 1 perspective or a static contact sheet alone. Assemble a **full 8-specialist creative & QA team** (up to 12 seats) via the `council` workflow and `invoke_subagent`:
+1. `python -m tools.video_editor.cli council select --project <slug>` (writes `03_blueprint/council.json`, swapping seats for `format_2_youtube` or India/Hinglish briefs).
+2. `python -m tools.video_editor.cli council brief --project <slug> --slug <persona_slug>` for each seat, then pass that compact brief to `invoke_subagent` (never paste all 220+ personas into context). Personas resolve from `$VIDEO_EDITOR_SKILLS_DIR/<slug>/SKILL.md`, `~/.gemini/config/skills/<slug>/SKILL.md`, or repo `skills/<slug>/SKILL.md` (restore missing personas on a new device from `Tkute0401/antigravity-skills-vault`).
+3. `python -m tools.video_editor.cli council record --project <slug> --slug <persona_slug> --file <review.json>` for each seat (recording criteria scores 1-5, issue timestamps, `skill_sha256`, and `lead_decision` for the tie-breaker).
+4. `python -m tools.video_editor.cli council verify --project <slug>` (required before `render --client-delivery`). Designate **1 Lead Editor Tie-Breaker** whose decision resolves deadlocks into a single coherent `EditBlueprint`. *(Note: This council gate attests that the review process was followed; anyone with local file access can write or edit the JSON files by hand.)*
 
 ### Default 8-Agent Roster (`format_1_shorts` / Brand Reels)
 

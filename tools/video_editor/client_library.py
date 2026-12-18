@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .broll_sourcing import extract_three_frames
-from .config import EditorConfig, atomic_write_text, redact_secrets
+from .config import EditorConfig, atomic_write_text
 from .ig_fetch import client_rights_confirmed, ensure_client_rights_template
 from .llm_router import call_role
 from .media_analyzer import probe_media_item
@@ -36,8 +36,8 @@ def resolve_project_client_slug(project_dir: Path, cfg: EditorConfig) -> str | N
             cs = str(raw.get("client_slug") or "").strip()
             if cs:
                 return cs
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError):
+            pass  # Ignore malformed brand.json when resolving client slug
     croot = _clients_root(cfg)
     if croot.is_dir():
         proj_low = project_dir.name.lower()
@@ -162,7 +162,7 @@ def index_client_library(
         item_frames: list[Path] = []
         try:
             extracted = extract_three_frames(item, cfg.repo_root, cfg)
-            for tag_name, src_f in zip(("start", "mid", "end"), extracted):
+            for tag_name, src_f in zip(("start", "mid", "end"), extracted, strict=False):
                 dst_f = frames_root / f"{cid}_{tag_name}.jpg"
                 shutil.move(str(src_f), str(dst_f))
                 item_frames.append(dst_f)

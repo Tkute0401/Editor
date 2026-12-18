@@ -80,8 +80,8 @@ def _scan_reference_corpus(ref_root: Path) -> list[dict[str, Any]]:
                 if attrs:
                     audio_attr = str(attrs[0])
                 grade = str((sp.get("color_grade") or {}).get("dominant_grade") or "unknown")
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError, ValueError, AttributeError):
+                pass  # Optional IG style profile missing or malformed
 
         records.append(
             {
@@ -161,14 +161,14 @@ def _load_project_raw_context(project_dir: Path | None) -> dict[str, Any]:
                 ctx["raw_opening_hook"] = (hook_txt or full_txt)[:240]
                 ctx["raw_transcript_preview"] = full_txt[:500]
                 ctx["raw_segment_count"] = len(segs)
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError, ValueError):
+            pass  # Optional raw transcript unreadable
     st_path = idx_dir / "style_targets.json"
     if st_path.is_file():
         try:
             ctx["style_targets"] = json.loads(st_path.read_text(encoding="utf-8"))
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError):
+            pass  # Optional style_targets.json unreadable
     return ctx
 
 
@@ -334,8 +334,8 @@ def _fetch_live_trend_signals(
                 and (time.time() - float(cached.get("fetched_epoch") or 0.0)) < TREND_CACHE_TTL_SEC
             ):
                 return list(cached.get("signals") or []), "cached"
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError, ValueError):
+            pass  # Trend cache invalid; refresh from network
 
     fmt_term = "youtube podcast long form retention editing" if target_format in LONGFORM_FORMATS else "short form reels retention editing hooks"
     query_str = f"{niche} {fmt_term}".strip()
@@ -385,10 +385,10 @@ def _fetch_live_trend_signals(
                                         "url": str(hit.get("url") or f"https://news.ycombinator.com/item?id={hit.get('objectID', '')}"),
                                     }
                                 )
-                except Exception:
-                    continue
-    except Exception:
-        pass
+                except (OSError, ValueError, KeyError, json.JSONDecodeError):
+                    continue  # HN search query failed; try next query
+    except (OSError, ValueError):
+        pass  # Trend network fetch unavailable; return offline fallback
 
     status = "live_http" if signals else "offline_fallback"
     if signals:
@@ -407,8 +407,8 @@ def _fetch_live_trend_signals(
                 ),
                 encoding="utf-8",
             )
-        except Exception:
-            pass
+        except OSError:
+            pass  # Trend cache write is best-effort; next run rebuilds it
     return signals, status
 
 
@@ -569,7 +569,7 @@ def generate_viral_trends_report(
             [
                 f"1. **3-Second Proof Teardown ({niche})**: Open with a bold `word_slam` + `split_top_graphic` breakdown, pace cuts cleanly, end with `dm_cta`.",
                 f"2. **Mistake vs Fix Split**: Use `before_after_slider` + `golden_hour_slider` to contrast the amateur vs pro workflow in `{niche}`.",
-                f"3. **Tools & Stack Reveal**: Use `tools_card` + `editorial_lower_third` with a pre-verdict music dropout and `punch_zoom` on key verbs.",
+                "3. **Tools & Stack Reveal**: Use `tools_card` + `editorial_lower_third` with a pre-verdict music dropout and `punch_zoom` on key verbs.",
             ]
         )
 

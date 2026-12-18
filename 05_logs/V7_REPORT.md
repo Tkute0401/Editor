@@ -14,7 +14,7 @@
 - **v7 Draft Render** (`--allow-unknown-license --strict --yes-ffmpeg-cards`, `6` `universal_resources` assets + `DRAFT - UNCLEARED ASSETS` burn-in):
   [trade-with-edge-v7_draft/04_output/final_ready.mp4](.video_editor_storage/projects/trade-with-edge-v7_draft/04_output/final_ready.mp4) (`1080x1920`, `30.0 fps`, `38.167 s`, `av_sync_delta = 0.0287 s`, `-14.0 LUFS`, `-1.0 dBFS`)
 - **Approved Storyboard**: [storyboard.md](03_blueprint/storyboard.md) (approved via `03_blueprint/storyboard.approved`)
-- **Reference Analysis (`DgkglznSK1M`)**: [REFERENCE_ANALYSIS.md](01_input/reference/ig/DgkglznSK1M/REFERENCE_ANALYSIS.md)
+- **Reference Analysis (`DgkglznSK1M`)**: `REFERENCE_ANALYSIS.md` (removed from the repo; kept locally under `<VIDEO_EDITOR_STORAGE_ROOT>/reference/ig/`)
 - **Universal Resources Provenance**: [UNIVERSAL_RESOURCES_PROVENANCE.md](05_research/UNIVERSAL_RESOURCES_PROVENANCE.md)
 
 ---

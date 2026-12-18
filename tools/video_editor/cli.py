@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .config import EditorConfig, atomic_write_text, load_config, redact_secrets
+from .config import atomic_write_text, load_config, redact_secrets
 from .global_library import pull_global_asset, scan_global_library, search_global_library, stage_library_asset_to_project
 from .ingest import ingest_drive_url, ingest_local_path, ingest_reference_url
 from .media_analyzer import analyze_manifest
@@ -37,8 +37,8 @@ def _call_with_target_format(fn: Any, *args: Any, target_format: FormatType, **k
             p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
         ):
             kwargs["target_format"] = target_format
-    except Exception:
-        pass
+    except (ValueError, TypeError):
+        pass  # Target helper does not expose inspectable signature
     return fn(*args, **kwargs)
 
 
@@ -163,7 +163,8 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     # Phase 1.5: Optional IG profile/reel editing style & post intent analysis
     ig_target = str(getattr(args, "ig_target", "") or "").strip()
     local_only = bool(getattr(args, "local_only", False))
-    ig_ref_root = project_dir / "01_input" / "reference" / "ig"
+    proj_ig_dir = project_dir / "01_input" / "reference" / "ig"
+    ig_ref_root = proj_ig_dir if proj_ig_dir.exists() else cfg.reference_ig_root
     style_res: dict[str, Any] | None = None
     if ig_target:
         from .ig_style import aggregate_style_profile, analyze_instagram_target
@@ -204,7 +205,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     from .trend_research import generate_viral_trends_report
 
     niche_val = str(getattr(args, "niche", "") or "creator & business growth")
-    ref_corpus = ig_ref_root if ig_ref_root.exists() else (cfg.repo_root / "01_input" / "reference" / "ig")
+    ref_corpus = cfg.resolve_reference_ig_read_dir(project_dir)
     trends_res = _call_with_target_format(
         generate_viral_trends_report,
         ref_corpus,
@@ -401,11 +402,22 @@ def cmd_render(args: argparse.Namespace) -> int:
     from .stock_finder import verify_project_sources, write_license_ledger
     from .workflow_gates import check_storyboard_gate
 
-    if (
-        ((project_dir / "03_blueprint" / "storyboard.md").is_file() or (cfg.repo_root / "03_blueprint" / "storyboard.md").is_file())
-        and not getattr(args, "skip_storyboard_gate", False)
-    ):
-        check_storyboard_gate(project_dir, repo_root=cfg.repo_root)
+    if getattr(args, "client_delivery", False) and getattr(args, "skip_storyboard_gate", False):
+        print("[ERROR] RENDER_BLOCKED: --skip-storyboard-gate cannot be used with --client-delivery.", file=sys.stderr)
+        return 1
+
+    client_delivery = bool(getattr(args, "client_delivery", False))
+    came_from_plan = (
+        bp_path.parent.name == "03_blueprint"
+        or (project_dir / "03_blueprint" / "edit_blueprint.draft.json").is_file()
+        or (project_dir / "02_index" / "timeline_words.txt").is_file()
+    )
+    if client_delivery or (came_from_plan and not getattr(args, "skip_storyboard_gate", False)):
+        try:
+            check_storyboard_gate(project_dir)
+        except ValueError as exc:
+            print(f"[ERROR] RENDER_BLOCKED: {exc}", file=sys.stderr)
+            return 1
 
     broll_violations = validate_broll_render_gates(blueprint, manifest)
     src_check = verify_project_sources(project_dir, manifest, cfg)
@@ -442,6 +454,16 @@ def cmd_render(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    if client_delivery:
+        from .council import verify_council
+
+        council_res = verify_council(project_dir, repo_root=cfg.repo_root)
+        if not council_res.get("passed"):
+            print(
+                "[ERROR] CLIENT_DELIVERY_COUNCIL_UNVERIFIED: " + "; ".join(council_res.get("reasons", [])),
+                file=sys.stderr,
+            )
+            return 1
     atomic_write_text(project_dir / "03_blueprint" / "edit_summary.md", summary)
     print(f"[Stage 3/4] Wrote human summary to {project_dir / '03_blueprint' / 'edit_summary.md'}")
 
@@ -490,6 +512,11 @@ def cmd_render(args: argparse.Namespace) -> int:
         allow_unknown_license=allow_unknown,
         master_quality=bool(getattr(args, "master_quality", False)),
     )
+    if client_delivery:
+        for k, v in metrics.items():
+            if isinstance(v, dict) and v.get("reason") in {"missing_mp4", "unreadable_mp4"}:
+                print(f"[ERROR] CLIENT_DELIVERY_BLOCKED: QA check '{k}' could not run ({v.get('reason')}).", file=sys.stderr)
+                return 1
     print(json.dumps(metrics, indent=2))
     return 0
 
@@ -550,6 +577,16 @@ def cmd_library(args: argparse.Namespace) -> int:
     for r in inv["remote_catalog"]:
         remote_by_folder[r["folder"]] = remote_by_folder.get(r["folder"], 0) + 1
     print(json.dumps({"root": inv["root"], "local_counts": summary, "remote_catalog_counts": remote_by_folder}, indent=2))
+    return 0
+
+
+def cmd_approve_storyboard(args: argparse.Namespace) -> int:
+    from .workflow_gates import approve_storyboard
+
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    out_p = approve_storyboard(project_dir)
+    print(f"Approved storyboard: {out_p}")
     return 0
 
 
@@ -714,6 +751,9 @@ def cmd_review(args: argparse.Namespace) -> int:
         allow_remote_vision=not bool(getattr(args, "local_only", False)),
         stratified_passes=True,
     )
+    for sk in (result.get("scripted") or {}).get("skipped_checks") or []:
+        ck_info = ((result.get("scripted") or {}).get("checks") or {}).get(sk, {})
+        print(f"[SKIP] {sk}: {ck_info.get('reason', 'skipped')}")
     print(json.dumps(result, indent=2))
     if getattr(args, "strict", False):
         return 0 if result.get("verdict") == "PASS" else 1
@@ -872,7 +912,7 @@ def cmd_style_analyze(args: argparse.Namespace) -> int:
         res = aggregate_style_profile(Path(target), cfg, local_only=bool(getattr(args, "local_only", False)))
         res["ok"] = True
     else:
-        out_root = Path(args.out_dir) if args.out_dir else (cfg.repo_root / "01_input" / "reference" / "ig")
+        out_root = Path(args.out_dir) if args.out_dir else cfg.reference_ig_root
         res = analyze_instagram_target(
             target,
             out_root,
@@ -894,12 +934,9 @@ def cmd_trends(args: argparse.Namespace) -> int:
     if proj_dir and (proj_dir / "02_index" / "manifest.json").is_file() and not getattr(args, "format", None):
         try:
             fmt = ProjectManifest.model_validate(json.loads((proj_dir / "02_index" / "manifest.json").read_text(encoding="utf-8"))).target_format
-        except Exception:
-            pass
-    ref_root = Path(args.ref_dir) if args.ref_dir else (
-        (proj_dir / "01_input" / "reference" / "ig") if (proj_dir and (proj_dir / "01_input" / "reference" / "ig").exists())
-        else (cfg.repo_root / "01_input" / "reference" / "ig")
-    )
+        except (OSError, json.JSONDecodeError, ValueError):
+            pass  # Manifest unreadable; keep requested/default format
+    ref_root = Path(args.ref_dir) if args.ref_dir else cfg.resolve_reference_ig_read_dir(proj_dir)
     out_dir = Path(args.out_dir) if args.out_dir else (
         (proj_dir / "05_research") if proj_dir else (cfg.repo_root / "05_research")
     )
@@ -957,6 +994,49 @@ def cmd_drive_sync(args: argparse.Namespace) -> int:
     if status == "BLOCKED_NEEDS_OAUTH" or res.get("ok") is False:
         return 1
     return 0
+
+
+def cmd_council(args: argparse.Namespace) -> int:
+    from .council import build_persona_brief, record_council_review, run_llm_council_reviews, select_council, validate_slug, verify_council
+
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    action = str(getattr(args, "council_action", "") or "")
+    try:
+        if action == "select":
+            fmt = str(getattr(args, "format", "") or "").strip() or None
+            data = select_council(project_dir, target_format=fmt, repo_root=cfg.repo_root)
+            print(json.dumps(data, indent=2))
+            return 0
+        if action == "brief":
+            slug = validate_slug(str(args.slug))
+            print(build_persona_brief(project_dir, slug, repo_root=cfg.repo_root))
+            return 0
+        if action == "record":
+            slug = validate_slug(str(args.slug))
+            raw = str(getattr(args, "json_str", "") or "").strip()
+            jfile = str(getattr(args, "json_file", "") or "").strip()
+            if jfile:
+                raw = Path(jfile).read_text(encoding="utf-8")
+            if not raw:
+                print("[ERROR] COUNCIL_RECORD_ERROR: Provide --json or --file.", file=sys.stderr)
+                return 1
+            payload = json.loads(raw)
+            out_path = record_council_review(project_dir, slug, payload, repo_root=cfg.repo_root)
+            print(str(out_path))
+            return 0
+        if action == "verify":
+            if getattr(args, "llm_review", False):
+                llm_res = run_llm_council_reviews(project_dir, repo_root=cfg.repo_root)
+                print(json.dumps(llm_res, indent=2))
+                return 0 if llm_res.get("verification", {}).get("passed") else 1
+            res = verify_council(project_dir, repo_root=cfg.repo_root)
+            print(json.dumps(res, indent=2))
+            return 0 if res.get("passed") else 1
+    except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
+        print(f"[ERROR] COUNCIL_ERROR: {exc}", file=sys.stderr)
+        return 1
+    return 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1073,6 +1153,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_pln.add_argument("--review", action="store_true", help="Run pre-render Edit Review pacing/density gate on blueprint")
     p_pln.set_defaults(func=cmd_plan)
 
+    p_app = sub.add_parser("approve-storyboard", help="Approve 03_blueprint/storyboard.md by recording its SHA-256")
+    p_app.add_argument("--project", required=True)
+    p_app.set_defaults(func=cmd_approve_storyboard)
+
     p_cln = sub.add_parser("cleanup", help="Clean normalized proxies/temp while preserving manifest & final MP4")
     p_cln.add_argument("--project", required=True)
     p_cln.add_argument("--keep-final", action="store_true", default=True)
@@ -1132,6 +1216,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_rev.add_argument("--local-only", action="store_true", help="Skip remote router vision calls (records NOT REVIEWED)")
     p_rev.add_argument("--strict", action="store_true", help="Exit non-zero unless overall verdict is PASS")
     p_rev.set_defaults(func=cmd_review)
+
+    p_ccl = sub.add_parser("council", help="Select, brief, record, and verify persona council reviews")
+    ccl_sub = p_ccl.add_subparsers(dest="council_action", required=True)
+
+    p_ccl_sel = ccl_sub.add_parser("select", help="Select deterministic <=12 persona council -> 03_blueprint/council.json")
+    p_ccl_sel.add_argument("--project", required=True)
+    p_ccl_sel.add_argument("--format", default="")
+    p_ccl_sel.set_defaults(func=cmd_council)
+
+    p_ccl_brf = ccl_sub.add_parser("brief", help="Print compact brief for one council persona")
+    p_ccl_brf.add_argument("--project", required=True)
+    p_ccl_brf.add_argument("--slug", required=True)
+    p_ccl_brf.set_defaults(func=cmd_council)
+
+    p_ccl_rec = ccl_sub.add_parser("record", help="Record a persona review JSON -> 04_output/council/<slug>.json")
+    p_ccl_rec.add_argument("--project", required=True)
+    p_ccl_rec.add_argument("--slug", required=True)
+    p_ccl_rec.add_argument("--json", dest="json_str", default="", help="Inline JSON payload")
+    p_ccl_rec.add_argument("--file", dest="json_file", default="", help="Path to JSON payload file")
+    p_ccl_rec.set_defaults(func=cmd_council)
+
+    p_ccl_ver = ccl_sub.add_parser("verify", help="Verify >=7 reviews (or all seats), scores >=4, lead decision, and fresh SKILL.md hashes")
+    p_ccl_ver.add_argument("--project", required=True)
+    p_ccl_ver.add_argument("--llm-review", action="store_true", help="Opt-in: run persona reviews via llm_router text roles (default OFF)")
+    p_ccl_ver.set_defaults(func=cmd_council)
 
     p_ig = sub.add_parser("ig", help="Policy-enforced anonymous Instagram intake and existing download import")
     ig_sub = p_ig.add_subparsers(dest="ig_action", required=True)
@@ -1207,7 +1316,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_sa = sub.add_parser("style-analyze", help="Analyze editing style & audio from an Instagram profile URL, reel URL, or local folder")
     p_sa.add_argument("--target", required=True, help="Instagram profile URL/@handle, reel URL, or local folder")
-    p_sa.add_argument("--out-dir", default=None, help="Output root for fetched reels (default: 01_input/reference/ig)")
+    p_sa.add_argument("--out-dir", default=None, help="Output root for fetched reels (default: <VIDEO_EDITOR_STORAGE_ROOT>/reference/ig)")
     p_sa.add_argument("--max-posts", type=int, default=6)
     p_sa.add_argument("--local-only", action="store_true")
     p_sa.set_defaults(func=cmd_style_analyze)
@@ -1215,7 +1324,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_tr = sub.add_parser("trends", help="Research popular Instagram trends, viral hooks, and audio ideas from reference corpus")
     p_tr.add_argument("--project", default=None, help="Optional project slug to include raw video transcript & IG style context")
     p_tr.add_argument("--format", default="", help="Target format: format_1_shorts, format_2_youtube, format_3_podcast, format_4_faceless")
-    p_tr.add_argument("--ref-dir", default=None, help="Reference corpus folder (default: 01_input/reference/ig)")
+    p_tr.add_argument("--ref-dir", default=None, help="Reference corpus folder (default: <VIDEO_EDITOR_STORAGE_ROOT>/reference/ig)")
     p_tr.add_argument("--out-dir", default=None, help="Output folder (default: 05_research)")
     p_tr.add_argument("--niche", default="creator & business growth")
     p_tr.add_argument("--local-only", action="store_true")

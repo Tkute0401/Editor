@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 import dataclasses
 import json
 import subprocess
@@ -141,6 +143,7 @@ def _sample_project(tmp_path: Path, ffmpeg_bin: Path) -> tuple[Path, EditBluepri
     return pdir, bp, manifest, segs
 
 
+@pytest.mark.slow
 def test_phase5_scripted_qa_8_checks_and_frame_extraction(tmp_path: Path) -> None:
     cfg = load_config()
     assert cfg.ffmpeg_bin is not None
@@ -193,6 +196,7 @@ def test_phase5_scripted_qa_8_checks_and_frame_extraction(tmp_path: Path) -> Non
     assert qa["all_passed"] is True
 
 
+@pytest.mark.slow
 def test_phase5_vision_reviewers_sequential_and_not_reviewed_policy(tmp_path: Path) -> None:
     cfg = load_config()
     assert cfg.ffmpeg_bin is not None
@@ -278,6 +282,7 @@ def test_phase5_vision_reviewers_sequential_and_not_reviewed_policy(tmp_path: Pa
     assert any(v["status"] == "FAIL" for v in v_fail)
 
 
+@pytest.mark.slow
 def test_phase5_cli_review_local_only(tmp_path: Path, monkeypatch) -> None:
     cfg = load_config()
     assert cfg.ffmpeg_bin is not None

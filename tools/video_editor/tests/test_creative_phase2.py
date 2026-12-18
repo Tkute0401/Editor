@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import json
 import shutil
 from pathlib import Path
@@ -9,10 +11,8 @@ from pathlib import Path
 from PIL import Image
 
 from tools.video_editor.captions import (
-    contains_devanagari,
     ensure_contrasting_box_color,
     generate_ass_subtitles,
-    resolve_blueprint_anchors,
     time_remap,
 )
 from tools.video_editor.config import load_config, run_subprocess
@@ -88,6 +88,7 @@ def test_ass_phrase_box_keyword_pop_devanagari_and_legacy_styles(tmp_path: Path)
         assert p_leg.is_file() and "Dialogue:" in p_leg.read_text(encoding="utf-8-sig")
 
 
+@pytest.mark.slow
 def test_phase2_10s_acceptance_render_5_frames_safe_zone_and_contrast(tmp_path: Path) -> None:
     cfg = load_config()
     if not cfg.ffmpeg_bin or not cfg.ffprobe_bin:

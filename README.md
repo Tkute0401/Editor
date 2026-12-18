@@ -113,9 +113,9 @@ $py = ".\.video_editor_storage\.venv\Scripts\python.exe"
    ```
    Review `.video_editor_storage/projects/my-reel/03_blueprint/storyboard.md`. Approve the storyboard gate before rendering:
    ```powershell
-   New-Item -ItemType File -Force ".video_editor_storage/projects/my-reel/03_blueprint/storyboard.approved"
+   & $py -m tools.video_editor.cli approve-storyboard --project my-reel
    ```
-   *(Pass `--skip-storyboard-gate` on `render` during early drafts if needed.)*
+   *(Pass `--skip-storyboard-gate` on `render` during early drafts if needed; blocked under `--client-delivery`.)*
 
 4. **Render preview or client-delivery MP4:**
    ```powershell
@@ -151,7 +151,7 @@ $py = ".\.video_editor_storage\.venv\Scripts\python.exe"
 - **Reference reel teardown (anonymous public Instagram post + structured analysis):**
   ```powershell
   & $py -m tools.video_editor.cli ig post "https://www.instagram.com/reel/SHORTCODE/" --purpose analysis
-  & $py -m tools.video_editor.cli ref-analyze --folder "01_input/reference/ig/SHORTCODE"
+  & $py -m tools.video_editor.cli ref-analyze --folder ".video_editor_storage/reference/ig/SHORTCODE"
   ```
 - **Client footage library & brand voice extraction:**
   ```powershell
@@ -172,10 +172,11 @@ $py = ".\.video_editor_storage\.venv\Scripts\python.exe"
    git checkout -b feature/<short-description>
    ```
 2. **Keep heavy footage and project renders inside `.video_editor_storage/projects/`** (gitignored cleanly).
-3. **Sync skills if editing `skills/video-editor/SKILL.md`:**
+3. **Sync skills if editing `skills/video-editor/SKILL.md` or `skills/video-editor-effects/SKILL.md`:**
    ```powershell
    & $py -m tools.video_editor.cli preflight --sync-skills
    ```
+   *(Only `skills/video-editor/` and `skills/video-editor-effects/` are tracked in this repo. Persona skills resolve from `$VIDEO_EDITOR_SKILLS_DIR` or `~/.gemini/config/skills/`; on a new device, restore them from the private `Tkute0401/antigravity-skills-vault` repo. Note: The council gate attests that the review process was followed; anyone with local file access can write or edit the JSON files by hand.)*
 4. **Verify tests & status before committing/pushing:**
    ```powershell
    & $py -m pytest tools/video_editor/tests/test_foundation_phase0.py tools/video_editor/tests/test_intake_phase1.py -v

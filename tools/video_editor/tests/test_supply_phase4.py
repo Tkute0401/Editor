@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from tools.video_editor.config import EditorConfig, load_config
-from tools.video_editor.graphics_broll import ALL_TEMPLATES, render_graphic_broll
+from tools.video_editor.graphics_broll import render_graphic_broll
 from tools.video_editor.broll_sourcing import validate_broll_render_gates
 from tools.video_editor.planner import build_beat_treatment_plan
 from tools.video_editor.schemas import BrollOverlay, EditBlueprint, EditCut, MediaItem, ProjectManifest, TranscriptSegment
@@ -32,6 +32,7 @@ def _isolated_cfg(tmp_path: Path) -> EditorConfig:
     )
 
 
+@pytest.mark.slow
 def test_ticker_counter_blocks_without_facts_json_and_passes_with_sourced_fact(tmp_path: Path) -> None:
     cfg = _isolated_cfg(tmp_path)
     proj = cfg.projects_root / "gfx-compliance"
@@ -78,6 +79,7 @@ def test_ticker_counter_blocks_without_facts_json_and_passes_with_sourced_fact(t
     assert validate_broll_render_gates(bp, manifest) == []
 
 
+@pytest.mark.slow
 def test_graphic_brand_disclaimer_and_procedural_render(tmp_path: Path) -> None:
     cfg = _isolated_cfg(tmp_path)
     proj = cfg.projects_root / "gfx-brand"

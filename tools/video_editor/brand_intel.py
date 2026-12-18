@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-import ipaddress
 import json
 import re
-import socket
 from collections import Counter
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
 import cv2
 import numpy as np
@@ -64,21 +61,9 @@ def _normalize_ig_target(target: str) -> str:
         handle = raw.lstrip("@")
         return f"https://www.instagram.com/{handle}/reels/"
 
-    parsed = urlparse(raw)
-    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
-        raise ValueError(f"Unsupported Instagram target or URL: {target}")
-    host = (parsed.hostname or "").lower()
-    if host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or host.endswith(".local"):
-        raise ValueError(f"Private/local host blocked: {host}")
-    try:
-        for res in socket.getaddrinfo(host, None):
-            ip_str = res[4][0].split("%", 1)[0]
-            ip = ipaddress.ip_address(ip_str)
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-                raise ValueError(f"Non-public IP blocked: {ip_str}")
-    except socket.gaierror:
-        pass
-    return raw
+    from .net_safety import validate_public_url
+
+    return validate_public_url(raw, allow_http=True)
 
 
 def load_instagram_export_posts(export_path: Path) -> list[dict[str, Any]]:
@@ -196,8 +181,8 @@ def fetch_instagram_posts(
                     "views": int(data.get("view_count") or 0),
                 }
             )
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError, ValueError, TypeError):
+            pass  # Skip malformed or unreadable IG metadata JSON
 
     media_files = sorted(
         f

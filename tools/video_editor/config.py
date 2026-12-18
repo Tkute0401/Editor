@@ -7,7 +7,6 @@ import re
 import shutil
 import ssl
 import subprocess
-import sys
 import time
 import urllib.request
 from dataclasses import dataclass
@@ -154,6 +153,27 @@ class EditorConfig:
     @property
     def global_library_root(self) -> Path:
         return self.storage_root / "global_library"
+
+    @property
+    def reference_ig_root(self) -> Path:
+        return self.storage_root / "reference" / "ig"
+
+    def resolve_reference_ig_read_dir(self, project_dir: Path | None = None) -> Path:
+        """Prefer project-level 01_input/reference/ig, then storage_root/reference/ig, then deprecated repo fallback."""
+        if project_dir is not None:
+            proj_ig = project_dir / "01_input" / "reference" / "ig"
+            if proj_ig.exists():
+                return proj_ig
+        if self.reference_ig_root.exists():
+            return self.reference_ig_root
+        legacy = self.repo_root / "01_input" / "reference" / "ig"
+        if legacy.exists():
+            print(
+                "[WARN] Deprecated repo-level 01_input/reference/ig detected (read-only fallback); "
+                f"move reference reels to {self.reference_ig_root}."
+            )
+            return legacy
+        return self.reference_ig_root
 
 
 def find_binary(name: str, extra_dirs: Sequence[Path] = ()) -> Path | None:
@@ -411,8 +431,8 @@ def has_nvidia_cuda() -> bool:
             res = subprocess.run(["nvidia-smi"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
             if res.returncode == 0:
                 return True
-        except Exception:
-            pass
+        except (OSError, subprocess.SubprocessError):
+            pass  # nvidia-smi absent on CPU-only hosts
     try:
         import torch  # type: ignore
 

@@ -23,7 +23,7 @@
 
 ### Skills, Research & Evaluation Artifacts
 - [skills/video-editor-effects/SKILL.md](skills/video-editor-effects/SKILL.md) (synced copies in `agents/video-editor-effects/SKILL.md`, `~\.agents\skills\video-editor-effects\SKILL.md`, and `~/.gemini/...`).
-- [01_input/reference/ig/DgkglznSK1M/REFERENCE_ANALYSIS.md](01_input/reference/ig/DgkglznSK1M/REFERENCE_ANALYSIS.md), [01_input/reference/ig/DgkglznSK1M/metrics.csv](01_input/reference/ig/DgkglznSK1M/metrics.csv), and [05_research/FUNNEL_NOTES.md](05_research/FUNNEL_NOTES.md).
+- `REFERENCE_ANALYSIS.md`, `metrics.csv` (for `DgkglznSK1M` — removed from the repo; kept locally under `<VIDEO_EDITOR_STORAGE_ROOT>/reference/ig/`), and [05_research/FUNNEL_NOTES.md](05_research/FUNNEL_NOTES.md).
 - [05_research/effects_eval/effects_benchmark.json](05_research/effects_eval/effects_benchmark.json), `tier_A_sheet.jpg`, `tier_B_sheet.jpg`, `tier_C_sheet.jpg`, and `.video_editor_storage/models/cutout/u2netp.onnx` (`4,574,861` bytes).
 - Isolated Phase 7 evaluation sandbox (`tools/hyperframes_eval/`): `package.json`, `package-lock.json`, `index.html`, `run_bench.py`, `remotion_props.json`, `hf_apple_toggles.mp4`, `hf_mid.jpg`, `rem_card_5s.mp4`, `rem_mid.jpg`, `benchmark_result.json`.
 
