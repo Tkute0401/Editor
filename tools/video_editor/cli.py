@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .config import EditorConfig, atomic_write_text, load_config, redact_secrets
+from .config import atomic_write_text, load_config, redact_secrets
 from .global_library import pull_global_asset, scan_global_library, search_global_library, stage_library_asset_to_project
 from .ingest import ingest_drive_url, ingest_local_path, ingest_reference_url
 from .media_analyzer import analyze_manifest
@@ -38,7 +38,7 @@ def _call_with_target_format(fn: Any, *args: Any, target_format: FormatType, **k
         ):
             kwargs["target_format"] = target_format
     except Exception:
-        pass
+        pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return fn(*args, **kwargs)
 
 
@@ -919,7 +919,7 @@ def cmd_trends(args: argparse.Namespace) -> int:
         try:
             fmt = ProjectManifest.model_validate(json.loads((proj_dir / "02_index" / "manifest.json").read_text(encoding="utf-8"))).target_format
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     ref_root = Path(args.ref_dir) if args.ref_dir else (
         (proj_dir / "01_input" / "reference" / "ig") if (proj_dir and (proj_dir / "01_input" / "reference" / "ig").exists())
         else (cfg.repo_root / "01_input" / "reference" / "ig")

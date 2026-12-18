@@ -13,7 +13,7 @@ from PIL import Image
 
 from tools.video_editor import broll_sourcing, llm_router, planner, stock_finder
 from tools.video_editor.config import EditorConfig, load_config
-from tools.video_editor.schemas import MediaItem, ProjectManifest, TranscriptSegment, WordTimestamp
+from tools.video_editor.schemas import ProjectManifest, TranscriptSegment, WordTimestamp
 
 
 def _iso_cfg(tmp_path: Path, *, coverr_key: str = "", cf_token: str = "", cf_acct: str = "", freesound_key: str = "") -> EditorConfig:

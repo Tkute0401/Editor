@@ -170,7 +170,7 @@ def _load_pil_font(size: int):
             try:
                 return ImageFont.truetype(str(fp), size=max(10, int(size)))
             except Exception:
-                pass
+                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return ImageFont.load_default()
 
 

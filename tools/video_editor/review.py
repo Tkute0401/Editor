@@ -28,7 +28,6 @@ from .config import EditorConfig, atomic_write_text, load_config, run_subprocess
 from .face_detector import detect_faces_yunet, expand_protected_face_box
 from .llm_router import call_role, get_role_candidates
 from .planner import (
-    measure_no_flat_hold,
     validate_creative_gates,
     validate_no_same_angle_crossfade,
     validate_transition_rules,
@@ -60,7 +59,7 @@ def _parse_ass_caption_events(ass_path: Path, out_w: int, out_h: int) -> list[di
                     align_default = int(cols[18])
                     margin_v = int(cols[21])
                 except Exception:
-                    pass
+                    pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
 
     def _ts(s: str) -> float:
         parts = s.strip().split(":")
@@ -244,7 +243,7 @@ def verify_caption_lanes_5fps(
 
         if prot_mic is None and face_raw_cur is not None and prot_box is not None:
             probe_fr = frame
-            sx_cl, sy_cl = 1.0, 1.0
+            _sx_cl, _sy_cl = 1.0, 1.0
             if cap_cl is not None and cl_tot > 0 and cl_fps > 0 and cl_w > 0 and cl_h > 0:
                 fr_cl = _read_frame_at_sec(cap_cl, t_sec, cl_fps, cl_tot)
                 if fr_cl is not None:
@@ -334,7 +333,7 @@ def verify_caption_lanes_5fps(
         min_c = picked[0][0]
         cdraw.text((10, 9), f"SMALLEST CLEARANCE (12f | min={min_c:.1f}px | face_int={len(intersecting)} | mic_int={len(mic_intersecting)})", fill=(240, 244, 248))
         sx, sy = tw / float(w), th / float(h)
-        for idx, (clr, ts, f_bgr, cb, pb, mb, tag) in enumerate(picked):
+        for idx, (clr, ts, f_bgr, cb, pb, mb, _tag) in enumerate(picked):
             r_i, c_i = divmod(idx, cols)
             ox, oy = c_i * tw, header_h + r_i * th
             rgb = cv2.cvtColor(f_bgr, cv2.COLOR_BGR2RGB)
@@ -590,7 +589,7 @@ def verify_caption_occlusion_5fps(
         cdraw = ImageDraw.Draw(canvas)
         cdraw.text((10, 9), f"TIGHTEST CAPTION-VS-CONTENT (12 frames | max_edge={max_frac_seen*100:.1f}% | fails={len(failing_rows)})", fill=(240, 244, 248))
         ts_x, ts_y = tw / float(small_w), th / float(small_h)
-        for idx, (sc, ts, f_bgr, cbs, pbf, tag) in enumerate(picked):
+        for idx, (_sc, ts, f_bgr, cbs, pbf, _tag) in enumerate(picked):
             r_i, c_i = divmod(idx, cols_n)
             ox, oy = c_i * tw, header_h + r_i * th
             rgb = cv2.cvtColor(f_bgr, cv2.COLOR_BGR2RGB)
@@ -1040,7 +1039,7 @@ def check_layout_switch_face_framing(
         return {"status": "failed", "passed": False, "reason": "unreadable_mp4", "checked_frames": 0, "failing_count": 0, "failures": []}
     fps = float(cap.get(cv2.CAP_PROP_FPS) or blueprint.fps or 30.0)
     tot = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or blueprint.width)
+    int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or blueprint.width)
     h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or blueprint.height)
     half_h = (h * 46 // 100) // 2 * 2
 
@@ -1491,7 +1490,7 @@ def run_scripted_qa(
         try:
             ft_map[ft_file.stem.replace("face_track_", "", 1)] = json.loads(ft_file.read_text(encoding="utf-8"))
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     lane_res = verify_caption_lanes_5fps(
         mp4_path,
         ass_p,
@@ -1675,7 +1674,7 @@ def run_scripted_qa(
                 if v_d and a_d:
                     sync_delta = round(abs(v_d[0] - a_d[0]), 4)
             except Exception:
-                pass
+                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     sync_ok = (abs(float(sync_delta)) <= 0.080) if sync_delta is not None else bool(sync_res.get("passed", True))
     checks["av_sync_drift"] = {
         "passed": sync_ok,
@@ -1721,7 +1720,7 @@ def run_scripted_qa(
         "detail": f"static_windows_gt_2.8s={len(static_wins)}, reason={static_reason}",
     }
 
-    for ck_name, ck_val in checks.items():
+    for _ck_name, ck_val in checks.items():
         if "status" not in ck_val:
             ck_val["status"] = "passed" if ck_val.get("passed") else "failed"
             ck_val.setdefault("reason", "ok" if ck_val.get("passed") else "check_failed")

@@ -5,8 +5,6 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-import cv2
-import numpy as np
 
 from tools.video_editor.captions import _candidate_lanes_for_layout, compute_split_bot_y, generate_ass_subtitles
 from tools.video_editor.config import load_config
@@ -20,7 +18,6 @@ from tools.video_editor.schemas import (
     MediaItem,
     MotionOverlay,
     ProjectManifest,
-    TranscriptSegment,
     WordTimestamp,
 )
 from tools.video_editor.workflow_gates import validate_blueprint_effects, validate_card_phrase_mappings

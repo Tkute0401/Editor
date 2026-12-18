@@ -450,7 +450,7 @@ def write_storyboard_md(
     lines = [
         f"# Storyboard — `{blueprint.project_slug}`",
         "",
-        f"> Build stops until `03_blueprint/storyboard.approved` exists.",
+        "> Build stops until `03_blueprint/storyboard.approved` exists.",
         f"> **Catalog Effects ({len(blueprint.effects)}/{max_fx} max)**: {fx_summary} | **Grade**: `{blueprint.unified_grade}` | **Cards**: `FREE MASTERCLASS`, `CLICK BELOW TO JOIN`",
         "",
         "| # | time | spoken line | on screen | catalog effect | anchor word | cost class |",

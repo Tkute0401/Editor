@@ -16,7 +16,6 @@ from tools.video_editor.global_library import (
     search_global_library,
 )
 from tools.video_editor.schemas import EditBlueprint, EditCut, MediaItem, ProjectManifest, SfxTrigger
-from tools.video_editor.transcribe import TranscriptSegment
 
 
 def _setup_lib(tmp_path: Path, monkeypatch):

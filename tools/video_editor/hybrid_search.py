@@ -54,7 +54,7 @@ def bm25_rank(
             df[tok] += 1
 
     scored: list[tuple[str, float]] = []
-    for doc, toks in zip(docs, doc_tokens):
+    for doc, toks in zip(docs, doc_tokens, strict=False):
         tf = Counter(toks)
         dl = len(toks)
         score = 0.0

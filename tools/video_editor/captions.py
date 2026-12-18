@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import csv
+import json
 import math
 from pathlib import Path
 import re
@@ -723,7 +724,7 @@ def track_clip_lav_mic(
 
     # Interpolate gaps <= carry_max_sec between detected boxes, then carry forward <= carry_max_sec
     det_indices = [i for i, r in enumerate(raw_samples) if r.get("box") is not None]
-    for a_i, b_i in zip(det_indices, det_indices[1:]):
+    for a_i, b_i in zip(det_indices, det_indices[1:], strict=False):
         if b_i - a_i > 1:
             t_a, t_b = float(raw_samples[a_i]["t"]), float(raw_samples[b_i]["t"])
             if (t_b - t_a) <= carry_max_sec + 1e-6:
@@ -830,8 +831,8 @@ def ensure_clip_mic_boxes(
         if p_dir is not None and (p_dir / "02_index" / f"face_track_{cid}.json").is_file():
             try:
                 atomic_write_text(p_dir / "02_index" / f"face_track_{cid}.json", json.dumps(track, indent=2))
-            except Exception:
-                pass
+            except OSError:
+                pass  # Safe to skip cache persistence when storage is read-only
 
 
 def _cut_at_timeline_t(
@@ -1286,7 +1287,6 @@ def write_caption_lanes_csv(rows: list[dict[str, Any]], out_csv: Path) -> Path:
         "min_mic_clearance_px",
         "mic_coverage_pct",
     ]
-    lines: list[str] = []
     import io
 
     buf = io.StringIO()

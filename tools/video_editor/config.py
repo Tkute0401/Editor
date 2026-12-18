@@ -7,7 +7,6 @@ import re
 import shutil
 import ssl
 import subprocess
-import sys
 import time
 import urllib.request
 from dataclasses import dataclass
@@ -412,7 +411,7 @@ def has_nvidia_cuda() -> bool:
             if res.returncode == 0:
                 return True
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     try:
         import torch  # type: ignore
 

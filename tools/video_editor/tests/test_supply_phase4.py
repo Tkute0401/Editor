@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from tools.video_editor.config import EditorConfig, load_config
-from tools.video_editor.graphics_broll import ALL_TEMPLATES, render_graphic_broll
+from tools.video_editor.graphics_broll import render_graphic_broll
 from tools.video_editor.broll_sourcing import validate_broll_render_gates
 from tools.video_editor.planner import build_beat_treatment_plan
 from tools.video_editor.schemas import BrollOverlay, EditBlueprint, EditCut, MediaItem, ProjectManifest, TranscriptSegment

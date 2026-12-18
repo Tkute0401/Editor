@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import csv
 import datetime as dt
 import json
-import os
 import re
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from .config import EditorConfig, atomic_write_text, load_config, redact_secrets, run_subprocess
+from .config import EditorConfig, atomic_write_text, load_config, run_subprocess
 from .ingest import (
     SUPPORTED_GIF_EXTS,
     SUPPORTED_IMAGE_EXTS,
@@ -529,7 +527,7 @@ def score_candidate_clip(
                     "notes": str(data.get("notes") or ""),
                 }
             except Exception:
-                pass
+                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
 
     if clip_score is not None:
         return {

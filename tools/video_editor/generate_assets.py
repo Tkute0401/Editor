@@ -465,7 +465,7 @@ def ensure_default_assets() -> dict[str, Path]:
         ofl = ensure_ofl_fonts()
         created.update({f"ofl_{k}": v for k, v in ofl.items()})
     except Exception:
-        pass
+        pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return created
 
 

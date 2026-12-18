@@ -24,11 +24,9 @@ from .captions import (
     validate_caption_transcript_alignment,
 )
 from .config import (
-    ASSETS_DEFAULT_DIR,
     REMOTION_DIR,
     EditorConfig,
     atomic_write_text,
-    find_binary,
     replace_with_retry,
     run_subprocess,
 )
@@ -55,7 +53,7 @@ def _call_with_target_format(fn: Any, *args: Any, target_format: str, **kwargs: 
         ):
             kwargs["target_format"] = target_format
     except Exception:
-        pass
+        pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return fn(*args, **kwargs)
 
 
@@ -813,7 +811,7 @@ def normalize_selected_subclips(
                 if re.match(r"^#[0-9A-Fa-f]{6}$", acc):
                     brand_hex = "0x" + acc[1:].upper()
             except Exception:
-                pass
+                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
 
         if eff_mode == "framed_landscape":
             w, h = blueprint.width, blueprint.height
@@ -1133,7 +1131,7 @@ def render_remotion_cards(
                 if idx in pil_map and pil_map[idx].exists():
                     out_map[idx] = pil_map[idx]
             except Exception:
-                pass
+                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return out_map
 
 
@@ -1168,7 +1166,6 @@ def render_final_mp4(
     if not ff:
         raise RuntimeError("FFmpeg missing.")
 
-    from .global_library import audit_used_assets_for_risk
     from .schemas import load_brand_kit
     from .stock_finder import verify_project_sources, write_license_ledger
 
@@ -2214,7 +2211,6 @@ def render_final_mp4(
         # Build Pass-1 audio-only input list (primary [0:a] + audio_inputs, re-indexed to 0, 1, ...)
         p1_inputs: list[str] = ["-protocol_whitelist", "file,pipe", "-i", inputs[3]]
         p1_steps: list[str] = []
-        p1_next = 1
         p1_speech = "[0:a]"
         if music_src is not None:
             p1_steps.append("[0:a]asplit=2[a_voice][a_sc]")
@@ -2222,7 +2218,7 @@ def render_final_mp4(
         p1_mix: list[str] = [p1_speech]
         # Map audio_steps indices cleanly using dedicated index offsets starting at 1
         step_remap: dict[int, int] = {}
-        orig_audio_start = (len(inputs) - len(audio_inputs))
+        (len(inputs) - len(audio_inputs))
         # Parse each `-i <path>` from audio_inputs in order
         ai_ptr = 0
         # Recompute original indices assigned to audio_inputs

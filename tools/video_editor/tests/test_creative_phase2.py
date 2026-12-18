@@ -9,10 +9,8 @@ from pathlib import Path
 from PIL import Image
 
 from tools.video_editor.captions import (
-    contains_devanagari,
     ensure_contrasting_box_color,
     generate_ass_subtitles,
-    resolve_blueprint_anchors,
     time_remap,
 )
 from tools.video_editor.config import load_config, run_subprocess

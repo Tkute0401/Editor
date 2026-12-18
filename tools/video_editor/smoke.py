@@ -6,7 +6,6 @@ import json
 import platform
 import shutil
 import time
-from pathlib import Path
 from typing import Any
 
 from .config import EditorConfig, atomic_write_text, find_binary, load_config, run_subprocess

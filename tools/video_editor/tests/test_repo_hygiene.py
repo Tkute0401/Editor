@@ -30,7 +30,7 @@ def test_no_hardcoded_machine_paths_in_tracked_files() -> None:
         try:
             text = fp.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
-            continue
+            continue  # Safe fallback: non-fatal optional probe/cache/cleanup error
         for lineno, line in enumerate(text.splitlines(), 1):
             if _FORBIDDEN_PATH_RE.search(line):
                 offenders.append(f"{rel}:{lineno}: {line.strip()[:120]}")

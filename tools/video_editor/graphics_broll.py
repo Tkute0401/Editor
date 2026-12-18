@@ -15,7 +15,7 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from .config import ASSETS_DEFAULT_DIR, TOOLS_DIR, EditorConfig, load_config, replace_with_retry
+from .config import ASSETS_DEFAULT_DIR, EditorConfig, load_config, replace_with_retry
 from .ingest import next_clip_id, sha256_file
 from .media_analyzer import probe_media_item
 from .motion_analyzer import audit_broll_video
@@ -192,13 +192,13 @@ def _get_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
         try:
             return ImageFont.truetype(str(font_file), size=size)
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     for win_font in ("C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/segoeui.ttf"):
         if Path(win_font).is_file():
             try:
                 return ImageFont.truetype(win_font, size=size)
             except Exception:
-                pass
+                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return ImageFont.load_default()
 
 

@@ -236,7 +236,7 @@ def test_cloudflare_neurons_cap_paid_only_and_parallax_gate(tmp_path: Path, monk
     )
     from tools.video_editor import local_vision
 
-    real_cfg = load_config()
+    load_config()
     # Borrow real depth model from storage if present; else mock depth render output cleanly
     if not local_vision.depth_model_ready(cfg):
         monkeypatch.setattr(

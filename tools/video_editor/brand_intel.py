@@ -77,7 +77,7 @@ def _normalize_ig_target(target: str) -> str:
             if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
                 raise ValueError(f"Non-public IP blocked: {ip_str}")
     except socket.gaierror:
-        pass
+        pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return raw
 
 
@@ -197,7 +197,7 @@ def fetch_instagram_posts(
                 }
             )
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
 
     media_files = sorted(
         f

@@ -115,7 +115,7 @@ def _extract_audio_profile(folder: Path, cfg: EditorConfig) -> dict[str, Any]:
                 audio_title = f"{clips_meta.get('song_name', 'Unknown')} — {clips_meta.get('artist_name', 'Unknown')}"
                 break
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return {"bpm_est": bpm, "beat_count": beat_count, "audio_attribution": audio_title}
 
 

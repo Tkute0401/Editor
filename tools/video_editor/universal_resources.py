@@ -25,7 +25,6 @@ from .global_library import (
     SUPPORTED_VIDEO_EXTS,
     UNIVERSAL_RESOURCES_DRIVE_URL,
     _normalize_format_type,
-    audit_overlay_safety,
     detect_suspicious_asset_name,
     enforce_copyright_free,
     generate_license_registry,
@@ -476,7 +475,7 @@ def probe_universal_media(path: Path, ffprobe_bin: Path | None) -> dict[str, Any
                         try:
                             rot = int(sd["rotation"])
                         except Exception:
-                            pass
+                            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
                 if abs(rot) in {90, 270}:
                     w, h = h, w
                 out["width"] = w
@@ -503,7 +502,7 @@ def probe_universal_media(path: Path, ffprobe_bin: Path | None) -> dict[str, Any
         elif out["has_audio"]:
             out["media_type"] = "audio"
     except Exception:
-        pass
+        pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return out
 
 
@@ -530,7 +529,7 @@ def _to_portable_path(path: Path, cfg: EditorConfig) -> str:
         try:
             return resolved.relative_to(base).as_posix()
         except ValueError:
-            continue
+            continue  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return resolved.name
 
 
@@ -1002,9 +1001,9 @@ def _write_markdown_reports(
         "# Universal Resources Provenance & License Posture",
         "",
         f"- **Source Folder**: `{url}`",
-        f"- **Default Classification**: `license=UNKNOWN`, `cleared=false`, `risk=unverified_pack`, `safe_for_client_delivery=false`",
-        f"- **Client Delivery Policy**: Blocked automatically under `--client-delivery` (which writes `04_output/ASSET_RISK.md` if any referenced asset lacks a verified commercial license).",
-        f"- **Personal / Scratch Opt-In**: Only top registered clean items in `effects_catalog.json` (`source=universal_resources`) are reachable, and ONLY when `--allow-unknown-license` is passed without `--client-delivery`.",
+        "- **Default Classification**: `license=UNKNOWN`, `cleared=false`, `risk=unverified_pack`, `safe_for_client_delivery=false`",
+        "- **Client Delivery Policy**: Blocked automatically under `--client-delivery` (which writes `04_output/ASSET_RISK.md` if any referenced asset lacks a verified commercial license).",
+        "- **Personal / Scratch Opt-In**: Only top registered clean items in `effects_catalog.json` (`source=universal_resources`) are reachable, and ONLY when `--allow-unknown-license` is passed without `--client-delivery`.",
         f"- **Commercial / Ripped Pack Exclusions**: `{len(excluded_items)}` items isolated in [EXCLUDED_REPORT.md]({excl_md.name}).",
         f"- **Download Errors / Unfetched**: `{len(download_errors)}`",
         "",
@@ -1342,7 +1341,7 @@ def record_universal_resources_provenance(
                     cat_entries[str(ent.get("id", "")).lower()] = ent
                     cat_entries[str(ent.get("name", "")).lower()] = ent
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
 
     for ua in used_assets:
         ref = str(ua.get("ref") or "").strip()

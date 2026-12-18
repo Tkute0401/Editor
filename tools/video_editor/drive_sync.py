@@ -57,7 +57,7 @@ def _drive_sources_content_sha256(path: Path) -> str:
             canonical = json.dumps(cleaned, sort_keys=True, separators=(",", ":")).encode("utf-8")
             return hashlib.sha256(canonical).hexdigest()
     except Exception:
-        pass
+        pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return _sha256_file(path)
 
 
@@ -132,7 +132,7 @@ def _resolve_drive_access_token(cfg: EditorConfig) -> str:
                 if tok:
                     return tok
             except Exception:
-                pass
+                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return ""
 
 

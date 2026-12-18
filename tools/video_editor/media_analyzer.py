@@ -253,7 +253,7 @@ def build_contact_sheet(
         try:
             tmp_dir.rmdir()
         except OSError:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
 
 
 def analyze_reference_pacing(item: MediaItem, project_dir: Path, cfg: EditorConfig) -> dict:

@@ -128,7 +128,7 @@ def detect_faces_yunet(
 
     try:
         outs = sess.run(None, {sess.get_inputs()[0].name: inp})
-        out_map = dict(zip([o.name for o in sess.get_outputs()], outs))
+        out_map = dict(zip([o.name for o in sess.get_outputs()], outs, strict=False))
     except Exception:
         return "unavailable", []
 
@@ -216,7 +216,7 @@ def track_video_faces_yunet(
             if cached.get("sig") == sig and cached.get("samples"):
                 return cached
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
 
     model_path = ensure_yunet_model(cfg, allow_download=allow_download)
     if model_path is None or _get_session(model_path) is None:
@@ -343,7 +343,7 @@ def track_video_faces_yunet(
         try:
             atomic_write_text(cache_path, json.dumps(result, indent=2))
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return result
 
 

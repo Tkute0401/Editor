@@ -81,7 +81,7 @@ def _scan_reference_corpus(ref_root: Path) -> list[dict[str, Any]]:
                     audio_attr = str(attrs[0])
                 grade = str((sp.get("color_grade") or {}).get("dominant_grade") or "unknown")
             except Exception:
-                pass
+                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
 
         records.append(
             {
@@ -162,13 +162,13 @@ def _load_project_raw_context(project_dir: Path | None) -> dict[str, Any]:
                 ctx["raw_transcript_preview"] = full_txt[:500]
                 ctx["raw_segment_count"] = len(segs)
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     st_path = idx_dir / "style_targets.json"
     if st_path.is_file():
         try:
             ctx["style_targets"] = json.loads(st_path.read_text(encoding="utf-8"))
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return ctx
 
 
@@ -335,7 +335,7 @@ def _fetch_live_trend_signals(
             ):
                 return list(cached.get("signals") or []), "cached"
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
 
     fmt_term = "youtube podcast long form retention editing" if target_format in LONGFORM_FORMATS else "short form reels retention editing hooks"
     query_str = f"{niche} {fmt_term}".strip()
@@ -386,9 +386,9 @@ def _fetch_live_trend_signals(
                                     }
                                 )
                 except Exception:
-                    continue
+                    continue  # Safe fallback: non-fatal optional probe/cache/cleanup error
     except Exception:
-        pass
+        pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
 
     status = "live_http" if signals else "offline_fallback"
     if signals:
@@ -408,7 +408,7 @@ def _fetch_live_trend_signals(
                 encoding="utf-8",
             )
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return signals, status
 
 
@@ -569,7 +569,7 @@ def generate_viral_trends_report(
             [
                 f"1. **3-Second Proof Teardown ({niche})**: Open with a bold `word_slam` + `split_top_graphic` breakdown, pace cuts cleanly, end with `dm_cta`.",
                 f"2. **Mistake vs Fix Split**: Use `before_after_slider` + `golden_hour_slider` to contrast the amateur vs pro workflow in `{niche}`.",
-                f"3. **Tools & Stack Reveal**: Use `tools_card` + `editorial_lower_third` with a pre-verdict music dropout and `punch_zoom` on key verbs.",
+                "3. **Tools & Stack Reveal**: Use `tools_card` + `editorial_lower_third` with a pre-verdict music dropout and `punch_zoom` on key verbs.",
             ]
         )
 

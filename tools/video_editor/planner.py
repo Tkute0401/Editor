@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .captions import RemappedWord, autofill_anchors_from_transcript, check_blueprint_sync_warnings, find_phrase_time, format_timeline_words, time_remap
+from .captions import RemappedWord, check_blueprint_sync_warnings, find_phrase_time, format_timeline_words, time_remap
 from .config import TOOLS_DIR, EditorConfig, atomic_write_text
 from .global_library import resolve_music_path, scan_global_library
 from .schemas import BrandKitConfig, BrollOverlay, EditBlueprint, EditCut, MotionOverlay, MusicKeyframe, ProjectManifest, SfxTrigger, TranscriptSegment, WordTimestamp, load_brand_kit
@@ -22,7 +22,7 @@ def _call_with_target_format(fn: Any, *args: Any, target_format: str, **kwargs: 
         ):
             kwargs["target_format"] = target_format
     except Exception:
-        pass
+        pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return fn(*args, **kwargs)
 
 _LEADING_FILLERS = frozenset({"so", "and", "uh", "um", "uhh", "umm", "basically", "actually", "literally"})
@@ -119,7 +119,7 @@ def _trim_clause_fillers_and_false_starts(clauses: list[list[WordTimestamp]]) ->
     i = 0
     while i < len(cleaned):
         cur, cur_had_filler = cleaned[i]
-        cur_txt = " ".join(_clean_tok(w.word) for w in cur)
+        " ".join(_clean_tok(w.word) for w in cur)
         cur_content = {_clean_tok(w.word) for w in cur if len(_clean_tok(w.word)) >= 3 and _clean_tok(w.word) not in _STOPWORDS}
         dropped = False
         if i + 1 < len(cleaned):
@@ -284,7 +284,7 @@ def load_reference_targets(project_dir: Path, manifest: ProjectManifest) -> dict
         try:
             return json.loads(t_path.read_text(encoding="utf-8"))
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return benchmark_references(project_dir, manifest)
 
 
@@ -881,7 +881,7 @@ def benchmark_references(project_dir: Path, manifest: ProjectManifest) -> dict[s
                     if k in st and st[k] is not None:
                         defaults[k] = st[k]
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     if not ref_items:
         return defaults
 
@@ -1468,7 +1468,7 @@ def build_beat_treatment_plan(
     min_sub = float(rules.get("sub_beat_min_sec", 2.0))
     max_sub = float(rules.get("sub_beat_max_sec", 4.0))
     min_speaker_pct = float(rules.get("min_speaker_visible_pct", 40.0))
-    speaker_vars = list(catalog_data.get("speaker_variations") or ["punch_in", "alternate_crop"])
+    list(catalog_data.get("speaker_variations") or ["punch_in", "alternate_crop"])
 
     raw_beats = split_transcript_into_beats(segments)
     sub_beats: list[dict[str, Any]] = []
@@ -1572,7 +1572,7 @@ def build_beat_treatment_plan(
             for allow_reuse in (False, True):
                 if chosen is not None:
                     break
-                for hits, entry in ranked_classes:
+                for _hits, entry in ranked_classes:
                     if chosen is not None:
                         break
                     blocked_tpls = set(entry.get("requires_fact_for") or []) if not has_fact else set()

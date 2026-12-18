@@ -6,7 +6,6 @@ import json
 import subprocess
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
@@ -18,12 +17,10 @@ from tools.video_editor.effects_engine import (
     load_effects_catalog,
     render_catalog_effect,
 )
-from tools.video_editor.planner import scaffold_draft_blueprint, validate_creative_gates
+from tools.video_editor.planner import scaffold_draft_blueprint
 from tools.video_editor.ref_analysis import analyze_reference_reel
 from tools.video_editor.schemas import (
     BrandKitConfig,
-    EditBlueprint,
-    EditCut,
     EffectChoice,
     KeywordPopOverlay,
     MediaItem,

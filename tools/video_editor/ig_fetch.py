@@ -135,7 +135,7 @@ def _check_and_update_handle_cooldown(
         except PolicyViolationError:
             raise
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
 
 
 def assert_policy_allows_request(
@@ -242,7 +242,7 @@ def parse_metadata_to_metrics_csv(target_dir: Path) -> Path:
             else:
                 raw = json.loads(jf.read_text(encoding="utf-8"))
         except Exception:
-            continue
+            continue  # Safe fallback: non-fatal optional probe/cache/cleanup error
         node = raw.get("node", raw) if isinstance(raw, dict) else {}
         if not isinstance(node, dict) or not node.get("shortcode"):
             continue

@@ -10,7 +10,6 @@ import cv2
 import numpy as np
 
 from tools.video_editor.captions import (
-    detect_lav_mic_region_in_frame,
     expand_protected_mic_box,
     generate_ass_subtitles,
     time_remap,

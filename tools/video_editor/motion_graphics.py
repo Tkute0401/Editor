@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import math
 import os
-import random
 import subprocess
 from pathlib import Path
 
@@ -23,12 +21,12 @@ def _load_font(candidates: list[str], size: int) -> ImageFont.FreeTypeFont | Ima
             try:
                 return ImageFont.truetype(str(p), size=size)
             except OSError:
-                continue
+                continue  # Safe fallback: non-fatal optional probe/cache/cleanup error
     if fallback.is_file():
         try:
             return ImageFont.truetype(str(fallback), size=size)
         except OSError:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return ImageFont.load_default()
 
 
@@ -150,7 +148,7 @@ def _render_text_sprite(
     gd = ImageDraw.Draw(glow)
 
     yc = pad - 4
-    for ln, lh in zip(lines, line_heights):
+    for ln, lh in zip(lines, line_heights, strict=False):
         bb = bd.textbbox((0, 0), ln, font=font)
         lw = bb[2] - bb[0]
         lx = (sw - lw) // 2 if align_center else pad
@@ -373,7 +371,7 @@ def render_pillow_motion_cards(
                         frame = bg.copy()
                     else:
                         r_c, g_c, b_c, a_c = bg.split()
-                        frame = Image.merge("RGBA", (r_c, g_c, b_c, a_c.point(lambda v: int(v * bg_alpha))))
+                        frame = Image.merge("RGBA", (r_c, g_c, b_c, a_c.point(lambda v, m=bg_alpha: int(v * m))))
 
                     if sub_sprite and f >= 1:
                         _paste_scaled_fade(
@@ -474,7 +472,7 @@ def render_pillow_motion_cards(
                     canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
                     if alpha_mul < 0.99:
                         r_c, g_c, b_c, a_c = sprite.split()
-                        mod = Image.merge("RGBA", (r_c, g_c, b_c, a_c.point(lambda v: int(v * alpha_mul))))
+                        mod = Image.merge("RGBA", (r_c, g_c, b_c, a_c.point(lambda v, m=alpha_mul: int(v * m))))
                     else:
                         mod = sprite
                     px = max(0, min(w - mod.width, ax + dx))
@@ -484,7 +482,7 @@ def render_pillow_motion_cards(
 
             proc.stdin.close()
         except BrokenPipeError:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
         stderr_data = proc.stderr.read().decode("utf-8", errors="ignore") if proc.stderr else ""
         rc = proc.wait(timeout=120)
         if rc == 0 and tmp_webm.exists():

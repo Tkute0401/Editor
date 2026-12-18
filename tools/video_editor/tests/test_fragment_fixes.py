@@ -15,7 +15,6 @@ from tools.video_editor.schemas import (
     EditBlueprint,
     EditCut,
     MediaItem,
-    MotionOverlay,
     ProjectManifest,
     TranscriptSegment,
     WordTimestamp,
@@ -188,7 +187,6 @@ def test_phase2_all_11_templates_title_zone_no_overlap_and_rerender(tmp_path: Pa
 def test_phase3_flash_white_recovery_mic_offset_and_pip_institutions(tmp_path: Path) -> None:
     """Phase 3: flash_white recovers saturation within 10% by +0.15s, lav mic shifts caption down box_h+12px, PiP uses INSTITUTIONS >=58px."""
     import subprocess
-    import cv2
     import numpy as np
     from unittest.mock import patch
     from tools.video_editor.captions import detect_lav_mic_region_in_frame

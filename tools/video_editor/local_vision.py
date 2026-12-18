@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import math
 import subprocess
 import threading
 import time
@@ -14,7 +13,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from .config import EditorConfig, atomic_write_text, load_config, replace_with_retry
+from .config import EditorConfig, load_config, replace_with_retry
 
 _SESSION_LOCK = threading.Lock()
 _CLIP_CACHE: dict[str, tuple[Any, Any, Any]] = {}
@@ -224,7 +223,7 @@ def estimate_depth_map(
             if isinstance(cached, np.ndarray) and cached.ndim == 2:
                 return {"depth": cached.astype(np.float32), "elapsed_sec": 0.0, "cached": True}
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
 
     with Image.open(still_path) as im:
         rgb = im.convert("RGB")

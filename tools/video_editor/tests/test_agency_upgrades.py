@@ -123,7 +123,6 @@ def test_ig_style_profile_and_viral_trends(tmp_path: Path) -> None:
 
 
 def test_integrated_workflow_raw_ig_style_trends_and_phase_b_guard(tmp_path: Path) -> None:
-    import pytest
 
     cfg = load_config()
     proj_dir = tmp_path / "proj"

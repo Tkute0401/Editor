@@ -48,7 +48,7 @@ def validate_public_url(url: str) -> str:
             raise ValueError(f"Resolved IP {resolved} for '{host}' is private/disallowed.")
     except socket.gaierror:
         # DNS may be unavailable offline in unit tests or sandbox; syntax + allowlist still hold.
-        pass
+        pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return cleaned
 
 

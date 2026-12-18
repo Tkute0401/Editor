@@ -15,7 +15,6 @@ from tools.video_editor.captions import (
 from tools.video_editor.config import load_config
 from tools.video_editor.face_detector import (
     expand_protected_face_box,
-    track_video_faces_yunet,
 )
 from tools.video_editor.schemas import (
     BrandKitConfig,
@@ -291,7 +290,7 @@ def test_polish_phase3_keyword_pop_design_clearance_and_fullscreen_skip(tmp_path
     assert box_edge_clearance((200.0, float(y_small), 880.0, float(y_acc + 157)), prot_box) >= 40.0
     # Over fullscreen chart ("BUY & SELL" at 5.6..7.1s): either placed clear in bottom empty region (>1403) OR skipped!
     if "BUY & SELL" in txt:
-        m_bs = [ln for ln in txt.splitlines() if "BUY & SELL" in ln and "KeywordPopAccent" in ln][0]
+        [ln for ln in txt.splitlines() if "BUY & SELL" in ln and "KeywordPopAccent" in ln][0]
         m_bs_sm = [ln for ln in txt.splitlines() if "REAL TIME" in ln and "KeywordPopSmall" in ln][0]
         y_bs_sm = int(re.search(r"\\pos\(\d+,(\d+)\)", m_bs_sm).group(1))
         # Must NOT overlap chart bars (y=250..1363)

@@ -122,3 +122,39 @@ def test_task2_tristate_qa_missing_unreadable_and_skipped(tmp_path: Path) -> Non
         assert r_gh["reason"] == "too_short"
         qa = run_scripted_qa(short_mp4, bp, ProjectManifest(project_slug="t2", target_format="format_1_shorts"), tmp_path, cfg)
         assert "ghost_all_transitions" in qa["skipped_checks"]
+
+
+def test_task3_captions_mic_track_cache_and_motion_graphics_closures(tmp_path: Path) -> None:
+    import json
+    import subprocess
+    from tools.video_editor.captions import ensure_clip_mic_boxes
+    from tools.video_editor.schemas import MediaItem, ProjectManifest
+
+    cfg = load_config()
+    if not cfg.ffmpeg_bin:
+        return
+    proj = tmp_path / "t3_mic"
+    (proj / "01_input" / "raw").mkdir(parents=True, exist_ok=True)
+    (proj / "02_index").mkdir(parents=True, exist_ok=True)
+    raw_mp4 = proj / "01_input" / "raw" / "raw_001.mp4"
+    subprocess.run(
+        [str(cfg.ffmpeg_bin), "-y", "-f", "lavfi", "-i", "color=c=gray:s=270x480:r=15:d=0.6", str(raw_mp4)],
+        check=True,
+        capture_output=True,
+    )
+    ft_path = proj / "02_index" / "face_track_raw_001.json"
+    ft_path.write_text(json.dumps({"samples": [{"t": 0.0, "status": "detected", "box": [80, 100, 160, 200]}]}), encoding="utf-8")
+    tracks = {"raw_001": json.loads(ft_path.read_text(encoding="utf-8"))}
+    mf = ProjectManifest(
+        project_slug="t3-mic",
+        target_format="format_1_shorts",
+        items=[MediaItem(clip_id="raw_001", category="raw", orig_filename="raw_001.mp4", relative_path="01_input/raw/raw_001.mp4", width=270, height=480, duration_sec=0.6)],
+    )
+    ensure_clip_mic_boxes(mf, tracks, proj)
+    persisted = json.loads(ft_path.read_text(encoding="utf-8"))
+    assert "mic_track" in persisted
+
+    # Verify ruff F,B passes with 0 findings
+    import sys
+    r = subprocess.run([sys.executable, "-m", "ruff", "check", "tools", "tests", "--select", "F,B"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr

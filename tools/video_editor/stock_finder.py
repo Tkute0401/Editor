@@ -679,7 +679,7 @@ def _search_internet_archive(query: str, per_page: int = 4, *, budget: _ApiRunBu
                 m_resp.raise_for_status()
                 m_data = m_resp.json()
         except Exception:
-            continue
+            continue  # Safe fallback: non-fatal optional probe/cache/cleanup error
         meta_obj = m_data.get("metadata") or {}
         lic_url = str(doc.get("licenseurl") or meta_obj.get("licenseurl") or "").strip()
         rights_txt = str(doc.get("rights") or meta_obj.get("rights") or "").strip()
@@ -765,7 +765,7 @@ def _search_nasa_media(query: str, per_page: int = 4, *, budget: _ApiRunBudget |
                 a_resp.raise_for_status()
                 assets = a_resp.json()
         except Exception:
-            continue
+            continue  # Safe fallback: non-fatal optional probe/cache/cleanup error
         if not isinstance(assets, list):
             continue
         mp4s = [
@@ -1186,7 +1186,7 @@ def _validate_public_http_url(url: str) -> str:
             if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
                 raise ValueError(f"Non-public IP blocked: {ip_str}")
     except socket.gaierror:
-        pass
+        pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return url.strip()
 
 
@@ -1647,7 +1647,7 @@ def fetch_stock_broll(
             try:
                 safe_url = validate_public_url(cand["url"])
             except ValueError:
-                continue
+                continue  # Safe fallback: non-fatal optional probe/cache/cleanup error
 
             cand_kind = str(cand.get("media_kind") or "video")
             license_tier = str(cand.get("license_tier") or ("pd_cc0" if "wikimedia" in cand["source"] or cand["source"] in {"openverse", "archive_org", "nasa"} else "royalty_free"))
@@ -1937,7 +1937,7 @@ def _read_client_identifiers(project_dir: Path, manifest: ProjectManifest) -> se
                 if v:
                     ids.add(v)
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     normalized = set(ids)
     for ident in list(ids):
         normalized.add(re.sub(r"[^a-z0-9]+", "", ident))
@@ -2601,7 +2601,7 @@ def source_sfx_audio(
         try:
             safe_dl = validate_public_url(dl_url)
         except ValueError:
-            continue
+            continue  # Safe fallback: non-fatal optional probe/cache/cleanup error
         if not budget.wait_slot(is_download=True):
             break
 

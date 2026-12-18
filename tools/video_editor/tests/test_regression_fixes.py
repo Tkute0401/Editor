@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -22,7 +21,7 @@ from tools.video_editor.graphics_broll import (
     render_graphic_broll,
 )
 from tools.video_editor.planner import validate_creative_gates
-from tools.video_editor.render_ffmpeg import NO_CROSSFADE_OVERLAY_PRESETS, _compute_cut_handles_and_overlaps, render_final_mp4
+from tools.video_editor.render_ffmpeg import NO_CROSSFADE_OVERLAY_PRESETS, _compute_cut_handles_and_overlaps
 from tools.video_editor.review import (
     check_transition_ghosting,
     run_vision_reviewers,

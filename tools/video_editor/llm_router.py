@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import hashlib
-import io
 import json
 import math
 import os
@@ -613,7 +612,7 @@ def _retry_after_sec(resp: httpx.Response, attempt: int) -> float:
         try:
             return min(30.0, max(0.2, float(ra)))
         except ValueError:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     base = 0.75 * (2 ** attempt)
     jitter = random.uniform(0.0, 0.35)
     return min(15.0, base + jitter)
@@ -789,7 +788,7 @@ def _invoke_single_candidate(
                         if cf_account_id:
                             atomic_write_text(cfg.storage_root / "cf_account.json", json.dumps({"account_id": cf_account_id}))
             except Exception:
-                pass
+                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
         if not cf_account_id:
             _log_call(
                 cfg,

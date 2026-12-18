@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 from tools.video_editor import cli, drive_sync
-from tools.video_editor.audio_analysis import analyze_project_audio_beats, detect_audio_beats_and_onsets
+from tools.video_editor.audio_analysis import analyze_project_audio_beats
 from tools.video_editor.captions import RemappedWord, generate_ass_subtitles
 from tools.video_editor.config import ALLOWED_DOWNLOAD_DOMAINS, TOOLS_DIR, EditorConfig, load_config
 from tools.video_editor.effects_engine import (
@@ -24,13 +24,11 @@ from tools.video_editor.effects_engine import (
     load_effects_catalog,
     render_catalog_effect,
 )
-from tools.video_editor.generate_assets import _build_overlay_videos, ensure_default_assets
+from tools.video_editor.generate_assets import _build_overlay_videos
 from tools.video_editor.global_library import (
     audit_used_assets_for_risk,
     enforce_copyright_free,
     generate_license_registry,
-    resolve_music_path,
-    resolve_overlay_path,
     resolve_sfx_path,
 )
 from tools.video_editor.graphics_broll import (
@@ -42,7 +40,7 @@ from tools.video_editor.graphics_broll import (
 from tools.video_editor.ingest import ingest_drive_url
 from tools.video_editor.media_analyzer import detect_non_silent_audio
 from tools.video_editor.motion_analyzer import analyze_video_motion
-from tools.video_editor.planner import scaffold_draft_blueprint, validate_creative_gates
+from tools.video_editor.planner import scaffold_draft_blueprint
 from tools.video_editor.ref_analysis import _match_catalog_effects
 from tools.video_editor.render_ffmpeg import (
     _build_music_dropout_expr,

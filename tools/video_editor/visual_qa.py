@@ -104,7 +104,7 @@ def build_dense_storyboard(
         try:
             tmp_dir.rmdir()
         except OSError:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
 
 
 def audit_rendered_video_frames(

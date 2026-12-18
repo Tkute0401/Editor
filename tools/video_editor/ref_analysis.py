@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import EditorConfig, atomic_write_text
-from .effects_engine import catalog_effect_names, load_effects_catalog
+from .effects_engine import load_effects_catalog
 from .llm_router import call_role
 
 
@@ -168,7 +168,7 @@ def _run_local_rapidocr_all_frames(frames: list[dict[str, Any]]) -> tuple[dict[s
                     meta["frames_with_text"] = sum(1 for f in frames if (cached[str(f["rel_path"])].get("boxes") or []))
                     return cached, meta
             except Exception:
-                pass
+                pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     try:
         from rapidocr_onnxruntime import RapidOCR
 
@@ -225,7 +225,7 @@ def _run_local_rapidocr_all_frames(frames: list[dict[str, Any]]) -> tuple[dict[s
             cache_p = Path(frames[0]["path"]).parent.parent / "frames_ocr_local.json"
             atomic_write_text(cache_p, json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
         except Exception:
-            pass
+            pass  # Safe fallback: non-fatal optional probe/cache/cleanup error
     return results, meta
 
 
@@ -296,8 +296,6 @@ def _match_catalog_effects(
     # 1. Visual + OCR evidence scan over every sampled frame
     word_slam_hits: list[dict[str, Any]] = []
     prev_warmth: float | None = None
-    prev_luma: float | None = None
-    prev_frame_gray: Any = None
     max_split_warm_diff: tuple[float, float, str] = (0.0, 0.0, "")
     best_warm_jump: tuple[float, float, str] = (0.0, 0.0, "")
     best_moody_frame: tuple[float, float, str] = (999.0, 0.0, "")
@@ -383,8 +381,6 @@ def _match_catalog_effects(
                 if gx > 1.0 and (gy / max(0.5, gx)) > best_whip_ratio[0]:
                     best_whip_ratio = (gy / max(0.5, gx), t_sec, rel)
                 prev_warmth = warmth
-                prev_luma = luma
-                prev_frame_gray = gray_i
 
     if len(word_slam_hits) >= 2:
         t0_ws = float(word_slam_hits[0]["t_sec"])
@@ -436,7 +432,6 @@ def analyze_reference_reel(
         )
 
     stt_text = "NOT AVAILABLE"
-    stt_lang = "auto"
     stt_words: list[dict[str, Any]] = []
     detected_lang = "unknown"
     used_hinglish_prompt = False
@@ -453,7 +448,7 @@ def analyze_reference_reel(
                     stt_resp = stt_hi
                     used_hinglish_prompt = True
             stt_text = str(stt_resp["text"]).strip()
-            stt_lang = str((stt_resp.get("data") or {}).get("language") or "auto")
+            str((stt_resp.get("data") or {}).get("language") or "auto")
             for w in (stt_resp.get("words") or []):
                 stt_words.append(w)
     has_devanagari = any("\u0900" <= ch <= "\u097f" for ch in stt_text)
