@@ -78,13 +78,33 @@ $VenvDir = Join-Path $StorageRoot ".venv"
 $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
 if (-not (Test-Path $VenvPython)) {
     Write-Host "`nCreating Python virtual environment at $VenvDir..."
-    if (Test-Path "C:\Python314\python.exe") {
-        & "C:\Python314\python.exe" -m venv $VenvDir
-    } elseif (Get-Command py -ErrorAction SilentlyContinue) {
-        py -3 -m venv $VenvDir
-    } else {
-        python -m venv $VenvDir
+    $PyCmd = $null
+    $PyArgs = @()
+    if (Get-Command py -ErrorAction SilentlyContinue) {
+        & py -3.12 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)" 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            $PyCmd = "py"
+            $PyArgs = @("-3.12")
+        } else {
+            & py -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)" 2>$null
+            if ($LASTEXITCODE -eq 0) {
+                $PyCmd = "py"
+                $PyArgs = @("-3")
+            }
+        }
     }
+    if (-not $PyCmd -and (Get-Command python -ErrorAction SilentlyContinue)) {
+        & python -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)" 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            $PyCmd = "python"
+            $PyArgs = @()
+        }
+    }
+    if (-not $PyCmd) {
+        Write-Host "`n[ABORTED] Python 3.12 or newer is required (checked 'py -3.12', 'py -3', and 'python')." -ForegroundColor Red
+        exit 1
+    }
+    & $PyCmd @PyArgs -m venv $VenvDir
 }
 if (-not (Test-Path $VenvPython)) {
     $VenvPython = Join-Path $VenvDir "bin\python.exe"
