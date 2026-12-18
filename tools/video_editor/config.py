@@ -141,6 +141,9 @@ class EditorConfig:
     google_drive_target_folder_id: str = "1hRPVbFSnMZCZP-z-0xTSnV-TYITWkL16"
     google_drive_mirror_folder_id: str = "1isPj3JUlSLrYQXdJxVX98ig3mN-A-1N3"
     remotion_concurrency: int = 2
+    p0_broll_relevance: bool = True
+    p0_audio_beat_timing: bool = True
+    p0_effects_tracks: bool = True
 
     @property
     def ffmpeg_bin(self) -> Path | None:
@@ -242,6 +245,9 @@ def load_config(env_path: Path | None = None) -> EditorConfig:
             os.environ.get("GOOGLE_DRIVE_MIRROR_FOLDER_ID", "").strip() or "1isPj3JUlSLrYQXdJxVX98ig3mN-A-1N3"
         ),
         remotion_concurrency=remotion_conc,
+        p0_broll_relevance=os.environ.get("VIDEO_EDITOR_P0_BROLL_RELEVANCE", "1").strip().lower() not in {"0", "false", "no", "off"},
+        p0_audio_beat_timing=os.environ.get("VIDEO_EDITOR_P0_AUDIO_BEAT_TIMING", "1").strip().lower() not in {"0", "false", "no", "off"},
+        p0_effects_tracks=os.environ.get("VIDEO_EDITOR_P0_EFFECTS_TRACKS", "1").strip().lower() not in {"0", "false", "no", "off"},
     )
 
 
