@@ -73,12 +73,53 @@ Branch: `fix/audit-findings` (branched from `main`; not pushed, history not rewr
 ## Verification Results
 
 - `ruff check tools tests --select F,B`: **0 findings** (`All checks passed!`).
-- Clean-clone fast suite (`pytest -m "not slow" -q` with isolated empty `VIDEO_EDITOR_STORAGE_ROOT` and `ffmpeg` on `PATH`): **`136 passed, 4 skipped, 27 deselected in 21.50s`**.
-- Full test suite (`pytest tools/video_editor/tests tests -q`): **`167 passed in 554.67s (0:09:14)`** (0 failures).
+- Real clean `git clone` fast suite (`git clone --branch fix/audit-followup` to a temp dir with no `.env` and no `.video_editor_storage/`, offline DNS mocked, `ffmpeg` on `PATH`):
+  ```text
+  136 passed, 4 skipped, 27 deselected in 27.47s
+  ```
+- Full test suite on `fix/audit-followup` (`pytest tools/video_editor/tests tests -q`): **`171 passed in 594.05s (0:09:54)`** (0 failures).
 - `git ls-files skills`: only `skills/video-editor-effects/SKILL.md` and `skills/video-editor/SKILL.md` (disk `skills/` directory count unchanged at `223`).
-- `tools/video_editor/tests/test_audit_fixes.py`: 6 regression tests covering Tasks 1, 2, 3, 4, 8, and 9 (`6 passed`).
+- `tools/video_editor/tests/test_audit_fixes.py`: 9 regression tests covering Tasks 1–4, 8–9, and B–D (`9 passed`).
+
+---
+
+## Follow-Up Pass (`fix/audit-followup`)
+
+### Task A (`5ff5371`) — Offline Clean-Clone Test Fixes
+- Mocked `socket.getaddrinfo` in [tests/test_video_editor_unit.py](tests/test_video_editor_unit.py) (`test_validate_public_url_allowlist`) so it needs no live DNS, plus added an explicit mocked `socket.gaierror` rejection check.
+- Added a self-contained synthetic Hinglish `TranscriptSegment` fallback in `_v2_segments_fixture()` in [tools/video_editor/tests/test_polish_phase1_to_3.py](tools/video_editor/tests/test_polish_phase1_to_3.py) when `.video_editor_storage/projects/trade-with-edge-v2/02_index/transcript.json` is absent.
+- Verified on a real `git clone` in a temp directory (`136 passed, 4 skipped, 27 deselected in 27.47s`).
+
+### Task B (`d0397e9`) — Hardened Council Gate & Slug Validation
+- Added `validate_slug()` (`^[a-z0-9][a-z0-9-]{0,63}$`) and `Path.resolve().is_relative_to(...)` bounds checks in [tools/video_editor/council.py](tools/video_editor/council.py) and `cmd_council` in [tools/video_editor/cli.py](tools/video_editor/cli.py).
+- `record_council_review` now rejects non-seat slugs and stores `blueprint_sha256` (`03_blueprint/edit_blueprint.json`) and `council_sha256` (`03_blueprint/council.json`).
+- `verify_council` ignores outsider JSONs (reporting `ignored_outsiders`), fails on stale blueprint/council/SKILL.md hashes, fails on missing required criteria, and handles non-numeric/out-of-range hand-edited scores as failed reviews without raising.
+- Added an honest attestation note in [skills/video-editor/SKILL.md](skills/video-editor/SKILL.md) and [README.md](README.md).
+
+### Task C (`3a8afab`) — Render Gate Wiring
+- Updated `cmd_render` in [tools/video_editor/cli.py](tools/video_editor/cli.py) so `--client-delivery` always runs `check_storyboard_gate(project_dir)` regardless of `--blueprint` path, catching `ValueError` and exiting `1` with `[ERROR] RENDER_BLOCKED: ...`.
+
+### Task D (`4667ecb`) — Active Taste Memory, Golden Benchmarks & QA Patterns
+- Included capped `lessons.md` rules in `revise_project_from_notes` ([tools/video_editor/workflow_gates.py](tools/video_editor/workflow_gates.py)) and `build_persona_brief` ([tools/video_editor/council.py](tools/video_editor/council.py)).
+- Updated `benchmark_references()` in [tools/video_editor/planner.py](tools/video_editor/planner.py) to load numeric targets from `global_library/golden_examples/*.json` when no project reference clip or `style_targets.json` is present.
+- Added `load_failure_patterns(cfg)` in [tools/video_editor/planner.py](tools/video_editor/planner.py); categories recurring in `>= 3` projects emit `[WARN] RECURRING_QA_FAILURE` during planning and mark matching checks `required_by_history=True` in [tools/video_editor/review.py](tools/video_editor/review.py).
+- Removed the stray unused `" ".join(...)` expression in [tools/video_editor/planner.py](tools/video_editor/planner.py).
+
+### Task E (`d19576e`) — Narrowed `except` Blocks & Zero Boilerplate
+- Narrowed all 55 boilerplate `except` blocks across 26 files to specific exception types (`OSError`, `json.JSONDecodeError`, `ValueError`, `subprocess.SubprocessError`, etc.) or `logging.getLogger(__name__).warning(..., exc_info=True)` with specific one-line comments.
+- Added `test_no_boilerplate_except_comments` in [tools/video_editor/tests/test_repo_hygiene.py](tools/video_editor/tests/test_repo_hygiene.py).
+- Re-ran the full suite (`171 passed in 594.05s`).
+
+### Task F — Integration Merge Trial (`integration/try`, unpushed)
+- Merged in order: `fix/audit-followup` -> `feat/p0-planner-wiring` -> `fix/plan-conformance`.
+- **Conflicts resolved:**
+  1. `feat/p0-planner-wiring` -> [tools/video_editor/planner.py](tools/video_editor/planner.py) (`build_beat_treatment_plan` Tier 1 relevance scoring): kept `feat/p0-planner-wiring`'s `use_relevance` / `shortlist_scores` path with `"score"` field preserved.
+  2. `fix/plan-conformance` -> [tools/video_editor/planner.py](tools/video_editor/planner.py) (beat snapping + topic-shift transitions + `enforce_target_conformance`): merged both beat-snapping/dropouts/SFX and target conformance.
+  3. `fix/plan-conformance` -> [tools/video_editor/review.py](tools/video_editor/review.py) (`duplicated_adjacent_words` vs tri-state/failure-pattern loop): kept `duplicated_adjacent_words` before the tri-state normalization & telemetry loop.
+  4. `fix/plan-conformance` -> [tools/video_editor/workflow_gates.py](tools/video_editor/workflow_gates.py) (track scheduler + stopword/pivot anchor filter + `validate_card_typography_floor`): kept both sides and confirmed `check_storyboard_gate` retains SHA-256 verification + `conformance.json` blocking with zero `repo_root` fallback.
+- **Verification on `integration/try`:** `ruff check tools tests --select F,B` passed (0 findings) and `pytest -m "not slow" -q` passed (**`158 passed, 27 deselected in 53.60s`**).
 
 ## Decisions & Follow-Ups for User
-1. **Tracked private/third-party files (`docs/proposals/*` and `01_input/reference/ig/*`):** Left intact on `fix/audit-findings` per your instruction to keep the repo public and strip them from git history later.
+1. **Repo visibility & tracked private/third-party files:** `docs/proposals/` (2 files) and `01_input/reference/ig/` (55 files) remain tracked on `fix/audit-followup`. You still own whether to keep the repo public with them tracked or rewrite git history to remove them.
 2. **Untracked `skills/` history:** Git history still retains the old persona skill commits; let me know if/when you want a history rewrite.
 3. **Optional `--llm-review`:** Implemented behind `--llm-review` (default OFF) on `cli council verify`.
