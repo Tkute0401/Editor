@@ -405,13 +405,18 @@ def cmd_render(args: argparse.Namespace) -> int:
         print("[ERROR] RENDER_BLOCKED: --skip-storyboard-gate cannot be used with --client-delivery.", file=sys.stderr)
         return 1
 
+    client_delivery = bool(getattr(args, "client_delivery", False))
     came_from_plan = (
         bp_path.parent.name == "03_blueprint"
         or (project_dir / "03_blueprint" / "edit_blueprint.draft.json").is_file()
         or (project_dir / "02_index" / "timeline_words.txt").is_file()
     )
-    if came_from_plan and not getattr(args, "skip_storyboard_gate", False):
-        check_storyboard_gate(project_dir)
+    if client_delivery or (came_from_plan and not getattr(args, "skip_storyboard_gate", False)):
+        try:
+            check_storyboard_gate(project_dir)
+        except ValueError as exc:
+            print(f"[ERROR] RENDER_BLOCKED: {exc}", file=sys.stderr)
+            return 1
 
     broll_violations = validate_broll_render_gates(blueprint, manifest)
     src_check = verify_project_sources(project_dir, manifest, cfg)

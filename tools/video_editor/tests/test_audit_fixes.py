@@ -558,3 +558,39 @@ def test_taskB_council_outsiders_path_traversal_blueprint_hash_and_malformed_sco
     malformed_res = verify_council(proj, repo_root=repo_skills)
     assert malformed_res["passed"] is False
     assert malformed_res["reasons"]
+
+
+def test_taskC_client_delivery_always_runs_storyboard_gate_and_catches_valueerror(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tools.video_editor import cli
+    from tools.video_editor.config import load_config
+    from tools.video_editor.schemas import EditBlueprint, EditCut, ProjectManifest
+
+    monkeypatch.setenv("VIDEO_EDITOR_STORAGE_ROOT", str(tmp_path / "storage"))
+    cfg = load_config()
+    proj = cfg.projects_root / "proj_c"
+    (proj / "02_index").mkdir(parents=True)
+    (proj / "03_blueprint").mkdir(parents=True)
+    (proj / "02_index" / "manifest.json").write_text(
+        ProjectManifest(project_slug="proj_c", target_format="format_1_shorts").model_dump_json(indent=2),
+        encoding="utf-8",
+    )
+    custom_bp = tmp_path / "custom_bp.json"
+    custom_bp.write_text(
+        EditBlueprint(
+            project_slug="proj_c",
+            target_format="format_1_shorts",
+            cuts=[EditCut(clip_id="raw_001", source_start=0.0, source_end=2.0)],
+            mentor_council=["hayden-hillier-smith"],
+            lead_editor="hayden-hillier-smith",
+        ).model_dump_json(indent=2),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cli, "load_config", lambda: cfg)
+    # Even with custom --blueprint outside 03_blueprint/, --client-delivery MUST run storyboard gate and return rc=1 (no uncaught ValueError)
+    rc = cli.main(["render", "--project", "proj_c", "--blueprint", str(custom_bp), "--client-delivery"])
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "RENDER_BLOCKED" in err
+    assert "storyboard" in err.lower()
