@@ -162,7 +162,7 @@ Branch: `fix/audit-findings` (branched from `main`; not pushed, history not rewr
   - Slow & feature-branch verification (`test_effects_workflow_cta.py`, `test_creative_phase5.py`, `test_p0_planner_wiring.py`, `test_p1_plan_conformance.py`, `tests/test_video_editor_unit.py`, `test_intake_phase1.py` with `--timeout=600`): **`42 passed in 158.89s (0:02:38)`** (slowest calls: `test_phase4_tier_a_b_c_effects_benchmark_and_contact_sheets` `59.65s`, `test_phase5_scripted_qa_8_checks_and_frame_extraction` `36.19s`, `test_phase3_phase5_and_phase6_gates_storyboard_safezone_facts_revise_and_cta` `21.24s`, `test_phase5_vision_reviewers_sequential_and_not_reviewed_policy` `20.09s`, `test_phase5_cli_review_local_only` `10.35s`)
   - **Clean clone (`git clone --branch merge/everything`, no `.env`, no `.video_editor_storage`, `ffmpeg` on `PATH`):**
     ```text
-    > git clone --branch merge/everything . C:\Users\Kutet\AppData\Local\Temp\editor-clean-verify
+    > git clone --branch merge/everything . $env:TEMP\editor-clean-verify
     > Test-Path .env -> False | Test-Path .video_editor_storage -> False
     > ruff check tools tests --select F,B
     All checks passed!
