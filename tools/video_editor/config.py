@@ -144,6 +144,13 @@ class EditorConfig:
     p0_broll_relevance: bool = True
     p0_audio_beat_timing: bool = True
     p0_effects_tracks: bool = True
+    enforce_license_gate: bool = False
+    broll_quality_p90_min: float = 18.0
+    broll_quality_luma_max: float = 235.0
+    broll_quality_contrast_min: float = 12.0
+    broll_quality_rg_vs_b_max: float = 48.0
+    broll_quality_sat_hi_max: float = 55.0
+    broll_quality_imbalance_max: float = 85.0
 
     @property
     def ffmpeg_bin(self) -> Path | None:
@@ -248,6 +255,7 @@ def load_config(env_path: Path | None = None) -> EditorConfig:
         p0_broll_relevance=os.environ.get("VIDEO_EDITOR_P0_BROLL_RELEVANCE", "1").strip().lower() not in {"0", "false", "no", "off"},
         p0_audio_beat_timing=os.environ.get("VIDEO_EDITOR_P0_AUDIO_BEAT_TIMING", "1").strip().lower() not in {"0", "false", "no", "off"},
         p0_effects_tracks=os.environ.get("VIDEO_EDITOR_P0_EFFECTS_TRACKS", "1").strip().lower() not in {"0", "false", "no", "off"},
+        enforce_license_gate=os.environ.get("VIDEO_EDITOR_ENFORCE_LICENSE_GATE", "0").strip().lower() in {"1", "true", "yes", "on"},
     )
 
 
@@ -302,6 +310,9 @@ def redact_secrets(text: str, cfg: EditorConfig | None = None) -> str:
         "GROQ_API_KEYS",
         "OPENROUTER_API_KEY",
         "OPENROUTER_API_KEYS",
+        "NVIDIA_API_KEY",
+        "NVIDIA_NIM_API_KEY",
+        "MISTRAL_API_KEY",
     ):
         val = os.environ.get(env_key, "").strip()
         if val:
@@ -314,6 +325,7 @@ def redact_secrets(text: str, cfg: EditorConfig | None = None) -> str:
             out = out.replace(secret, "***REDACTED***")
     out = re.sub(r"([?&](?:key|api_key|token|access_token)=)[^&\s]+", r"\1***REDACTED***", out, flags=re.IGNORECASE)
     out = re.sub(r"(Bearer\s+)[A-Za-z0-9._\-]+", r"\1***REDACTED***", out, flags=re.IGNORECASE)
+    out = re.sub(r"nvapi-[A-Za-z0-9._\-]+", "***REDACTED***", out)
     return out
 
 

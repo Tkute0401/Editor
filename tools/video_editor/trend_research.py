@@ -142,8 +142,12 @@ def _extract_hook_formulas(records: list[dict[str, Any]], niche: str, cta_keywor
     return formulas
 
 
-def infer_niche_from_project(project_dir: Path | None, raw_ctx: dict[str, Any] | None = None) -> str:
-    """Infer concrete niche from brand.json or transcript; never invent an unrelated niche."""
+def infer_niche_from_project(
+    project_dir: Path | None,
+    raw_ctx: dict[str, Any] | None = None,
+    client_ig: str = "",
+) -> str:
+    """Infer concrete niche from brand.json, handles/filenames, and transcript via weighted evidence."""
     if project_dir is not None:
         brand_p = project_dir / "01_input" / "brand_kit" / "brand.json"
         if brand_p.is_file():
@@ -156,10 +160,23 @@ def infer_niche_from_project(project_dir: Path | None, raw_ctx: dict[str, Any] |
             except Exception:
                 pass
     blob_parts: list[str] = []
+    meta_parts: list[str] = [str(client_ig or "")]
     if raw_ctx:
         blob_parts.append(str(raw_ctx.get("raw_opening_hook") or ""))
         blob_parts.append(" ".join(str(x) for x in (raw_ctx.get("topics") or [])))
+        meta_parts.append(str(raw_ctx.get("client_ig") or ""))
     if project_dir is not None:
+        meta_parts.append(project_dir.name)
+        mf_p = project_dir / "02_index" / "manifest.json"
+        if mf_p.is_file():
+            try:
+                mf_obj = json.loads(mf_p.read_text(encoding="utf-8"))
+                for it in (mf_obj.get("items") or []):
+                    if isinstance(it, dict) and it.get("category") == "raw":
+                        meta_parts.append(str(it.get("orig_filename") or ""))
+                        meta_parts.append(str(it.get("handle") or ""))
+            except Exception:
+                pass
         tr_p = project_dir / "02_index" / "transcript.json"
         if tr_p.is_file():
             try:
@@ -167,13 +184,36 @@ def infer_niche_from_project(project_dir: Path | None, raw_ctx: dict[str, Any] |
                 blob_parts.append(" ".join(str(s.get("text") or "") for s in segs if isinstance(s, dict)))
             except Exception:
                 pass
+
+    meta_blob = " ".join(meta_parts).lower()
     blob = " ".join(blob_parts).lower()
-    if any(t in blob for t in ("property", "properties", "square foot", "real estate", "apartment", "housing")):
-        return "real estate & property development"
-    if any(t in blob for t in ("trading", "nifty", "forex", "candlestick", "stock market", "options")):
-        return "trading & market analysis"
-    if any(t in blob for t in ("software", "saas", "code", "app", "dashboard", "engineering")):
-        return "software & product engineering"
+
+    scores: dict[str, int] = {
+        "software & coding": 0,
+        "trading & market analysis": 0,
+        "real estate & property development": 0,
+    }
+    for t in ("code", "coding", "codebase", "software", "saas", "programming", "python", "react", "api", "debug", "backend", "frontend", "github", "typescript", "javascript", "docker"):
+        if t in meta_blob:
+            scores["software & coding"] += 4
+        if re.search(rf"\b{re.escape(t)}\b", blob):
+            scores["software & coding"] += 2
+
+    for t in ("trading", "nifty", "forex", "candlestick", "stock market", "options", "drawdown", "liquidity"):
+        if t in meta_blob:
+            scores["trading & market analysis"] += 4
+        if t in blob:
+            scores["trading & market analysis"] += 2
+
+    for t in ("real estate", "apartment", "housing", "realtor", "mortgage", "property", "properties", "square foot"):
+        if t in meta_blob:
+            scores["real estate & property development"] += 4
+        if t in blob:
+            scores["real estate & property development"] += 2
+
+    best_niche, best_score = max(scores.items(), key=lambda kv: kv[1])
+    if best_score >= 2:
+        return best_niche
     return "general"
 
 
@@ -421,9 +461,9 @@ def _fetch_live_trend_signals(
                                         "url": str(hit.get("url") or f"https://news.ycombinator.com/item?id={hit.get('objectID', '')}"),
                                     }
                                 )
-                except (OSError, ValueError, KeyError, json.JSONDecodeError):
+                except (OSError, ValueError, KeyError, json.JSONDecodeError, httpx.HTTPError):
                     continue  # HN search query failed; try next query
-    except (OSError, ValueError):
+    except (OSError, ValueError, httpx.HTTPError):
         pass  # Trend network fetch unavailable; return offline fallback
 
     status = "live_http" if signals else "offline_fallback"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import subprocess
 from pathlib import Path
@@ -16,7 +17,7 @@ def _load_font(candidates: list[str], size: int) -> ImageFont.FreeTypeFont | Ima
     win_fonts = Path("C:/Windows/Fonts")
     fallback = ASSETS_DEFAULT_DIR / "fonts" / "default_bold.ttf"
     for name in candidates:
-        p = win_fonts / name
+        p = Path(name) if Path(name).is_file() else (win_fonts / name)
         if p.is_file():
             try:
                 return ImageFont.truetype(str(p), size=size)
@@ -169,7 +170,9 @@ def _render_card_sprite(card: MotionOverlay, width: int, height: int) -> tuple[I
     rgb = _hex_to_rgb(card.accent_color)
     r, g, b = rgb
 
-    if card.y_anchor == "middle":
+    if card.y_anchor == "chest_glow":
+        anchor_y_ratio = 0.65
+    elif card.y_anchor == "middle":
         anchor_y_ratio = 0.38
     elif card.y_anchor == "bottom":
         anchor_y_ratio = 0.72
@@ -215,36 +218,219 @@ def _render_card_sprite(card: MotionOverlay, width: int, height: int) -> tuple[I
             d.text((text_x, ty + 6), card.subtext, font=f_sub, fill=(r, g, b, 240))
         return base, (width - sw) // 2, int(height * anchor_y_ratio)
 
-    # Frosted dark glass / crimson callout card
-    sw, sh = int(width * 0.90), 160 if card.subtext else 118
+    if card.badge_text == "CTA_PILL":
+        u = max(0.35, float(width) / 1080.0)
+        sw = int(width * 0.66)
+        sh = max(54, int(round(104 * u)))
+        base = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+        pad = max(6, int(round(10 * u)))
+        x0, y0, x1, y1 = pad, pad, sw - pad - 2, sh - pad - 2
+        pill_r = (y1 - y0) // 2
+
+        shadow = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+        ImageDraw.Draw(shadow).rounded_rectangle([x0 + 2, y0 + 5, x1 + 2, y1 + 6], radius=pill_r, fill=(0, 0, 0, 195))
+        shadow = shadow.filter(ImageFilter.GaussianBlur(radius=max(4, int(round(12 * u)))))
+        base = Image.alpha_composite(base, shadow)
+
+        d = ImageDraw.Draw(base)
+        d.rounded_rectangle([x0, y0, x1, y1], radius=pill_r, fill=(15, 23, 42, 242), outline=(r, g, b, 245), width=max(2, int(round(3 * u))))
+
+        # Left orange circle phone badge
+        badge_d = (y1 - y0) - int(round(18 * u))
+        bx0 = x0 + int(round(10 * u))
+        by0 = y0 + int(round(9 * u))
+        d.ellipse([bx0, by0, bx0 + badge_d, by0 + badge_d], fill=(r, g, b, 255))
+        cx_b, cy_b = bx0 + badge_d // 2, by0 + badge_d // 2
+        # Crisp upright phone handset icon inside orange circle
+        icon_sz = max(24, int(round(badge_d * 0.72)))
+        icon_im = Image.new("RGBA", (icon_sz, icon_sz), (0, 0, 0, 0))
+        idraw = ImageDraw.Draw(icon_im)
+        ic = icon_sz // 2
+        # Handset spine + earpiece + mouthpiece (drawn upright, then rotated -42 deg)
+        sw_h = max(3, int(round(6 * u)))
+        idraw.arc(
+            [ic - int(round(12 * u)), ic - int(round(16 * u)), ic + int(round(12 * u)), ic + int(round(16 * u))],
+            start=120,
+            end=240,
+            fill=(255, 255, 255, 255),
+            width=sw_h,
+        )
+        # Earpiece (top-left of arc) and mouthpiece (bottom-left of arc) pads
+        idraw.rounded_rectangle(
+            [ic - int(round(8 * u)), ic - int(round(17 * u)), ic + int(round(1 * u)), ic - int(round(8 * u))],
+            radius=max(2, int(round(3 * u))),
+            fill=(255, 255, 255, 255),
+        )
+        idraw.rounded_rectangle(
+            [ic - int(round(8 * u)), ic + int(round(8 * u)), ic + int(round(1 * u)), ic + int(round(17 * u))],
+            radius=max(2, int(round(3 * u))),
+            fill=(255, 255, 255, 255),
+        )
+        icon_rot = icon_im.rotate(-35, resample=Image.BICUBIC)
+        base.alpha_composite(icon_rot, dest=(cx_b - icon_rot.width // 2 + int(round(2 * u)), cy_b - icon_rot.height // 2))
+
+        hl_sz = max(16, int(round(40 * u)))
+        text_x = bx0 + badge_d + int(round(18 * u))
+        max_tw = x1 - text_x - int(round(26 * u))
+        f_hl = _load_font([".video_editor_storage/fonts/Montserrat-ExtraBold.ttf", "segoeuib.ttf"], hl_sz)
+        while hl_sz > 14 and (d.textbbox((0, 0), card.headline, font=f_hl)[2] - d.textbbox((0, 0), card.headline, font=f_hl)[0]) > max_tw:
+            hl_sz -= 2
+            f_hl = _load_font([".video_editor_storage/fonts/Montserrat-ExtraBold.ttf", "segoeuib.ttf"], hl_sz)
+        d.text(((text_x + x1 - int(round(16 * u))) // 2, (y0 + y1) // 2), card.headline, font=f_hl, fill=(255, 255, 255, 255), anchor="mm")
+        return base, (width - sw) // 2, int(height * anchor_y_ratio)
+
+    # Prominent Editorial Card (warm ivory paper + bold accent kicker pill + live chart + deep 3D shadow)
+    u = max(0.35, float(width) / 1080.0)
+    sw = int(width * 0.92)
+    sh = max(84, int(round((236 if card.subtext else 176) * u)))
     base = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    pad = max(8, int(round(14 * u)))
+    rad = max(12, int(round(28 * u)))
+    x0, y0, x1, y1 = pad, pad, sw - pad - 2, sh - pad - 2
+
+    # 1. Deep 3D drop shadow + subtle warm rim
     shadow = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
     ImageDraw.Draw(shadow).rounded_rectangle(
-        [12, 16, sw - 8, sh - 4],
-        radius=24,
-        fill=(r, g, b, 95) if card.template == "callout" else (0, 0, 0, 185),
+        [x0 + 2, y0 + 8, x1 + 2, y1 + 10],
+        radius=rad,
+        fill=(0, 0, 0, 195),
     )
-    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=16))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=max(6, int(round(18 * u)))))
     base = Image.alpha_composite(base, shadow)
 
+    # 2. Warm ivory/parchment card body with crisp accent border
+    card_body = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    grad = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    g_draw = ImageDraw.Draw(grad)
+    span_y = max(1, y1 - y0)
+    for yy in range(y0, y1 + 1):
+        t_y = (yy - y0) / span_y
+        cr = int(255 - 8 * t_y)
+        cg = int(253 - 10 * t_y)
+        cb = int(246 - 14 * t_y)
+        g_draw.line([(x0, yy), (x1, yy)], fill=(cr, cg, cb, 248))
+    mask = Image.new("L", (sw, sh), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([x0, y0, x1, y1], radius=rad, fill=255)
+    card_body.paste(grad, (0, 0), mask)
+    cb_draw = ImageDraw.Draw(card_body)
+    cb_draw.rounded_rectangle([x0, y0, x1, y1], radius=rad, outline=(r, g, b, 235), width=max(2, int(round(3.5 * u))))
+    # Left bold accent stripe inside card
+    cb_draw.rounded_rectangle([x0, y0, x0 + int(round(14 * u)), y1], radius=max(4, int(round(8 * u))), fill=(r, g, b, 255))
+    base = Image.alpha_composite(base, card_body)
+
     d = ImageDraw.Draw(base)
-    fill_col = (int(r * 0.24), int(g * 0.14), int(b * 0.14), 236) if card.template == "callout" else (12, 15, 22, 232)
-    d.rounded_rectangle([8, 8, sw - 12, sh - 12], radius=22, fill=fill_col, outline=(r, g, b, 210), width=3 if card.template == "callout" else 2)
-    d.rounded_rectangle([8, 8, 24, sh - 12], radius=10, fill=(r, g, b, 255))
+    # 3. Kicker pill badge at top-left
+    kicker_txt = "CTA • FREE ACCESS" if "WEBINAR" in card.headline.upper() or "JOIN" in card.headline.upper() else "KEY INSIGHT"
+    f_kick = _load_font([".video_editor_storage/fonts/PlusJakartaSans-ExtraBold.ttf", "segoeuib.ttf"], max(10, int(round(20 * u))))
+    kb = d.textbbox((0, 0), kicker_txt, font=f_kick)
+    kw = (kb[2] - kb[0]) + int(round(28 * u))
+    kh = max(20, int(round(34 * u)))
+    kx0 = x0 + int(round(34 * u))
+    ky0 = y0 + int(round(22 * u))
+    d.rounded_rectangle([kx0, ky0, kx0 + kw, ky0 + kh], radius=kh // 2, fill=(r, g, b, 255))
+    d.text((kx0 + kw // 2, ky0 + kh // 2), kicker_txt, font=f_kick, fill=(255, 255, 255, 255), anchor="mm")
 
-    f_hl = _load_font(["georgiai.ttf", "segoeuib.ttf"] if card.template == "callout" else ["bahnschrift.ttf", "segoeuib.ttf"], 40)
-    f_sub = _load_font(["segoeuib.ttf", "bahnschrift.ttf"], 28)
-    hb = d.textbbox((0, 0), card.headline, font=f_hl)
-    hw = hb[2] - hb[0]
-    hx = max(42, (sw - hw) // 2)
-    hy = 28 if card.subtext else (sh - (hb[3] - hb[1])) // 2 - 4
-    d.text((hx, hy), card.headline, font=f_hl, fill=(255, 255, 255, 255))
+    # 4. Typography: Large 54px Montserrat ExtraBold headline + dark slate subtext
+    hl_sz = max(18, int(round(52 * u)))
+    sub_sz = max(12, int(round(28 * u)))
+    text_x = kx0
+    # Reserve right-side 160px for live animated sparkline/bars
+    right_viz_w = int(round(165 * u))
+    max_text_w = x1 - text_x - right_viz_w - int(round(24 * u))
+    hl_fonts = [
+        ".video_editor_storage/fonts/Montserrat-ExtraBold.ttf",
+        ".video_editor_storage/fonts/PlusJakartaSans-ExtraBold.ttf",
+        "segoeuib.ttf",
+    ]
+    sub_fonts = [
+        ".video_editor_storage/fonts/PlusJakartaSans-Bold.ttf",
+        ".video_editor_storage/fonts/Montserrat-Bold.ttf",
+        "segoeuib.ttf",
+    ]
+    f_hl = _load_font(hl_fonts, hl_sz)
+    while hl_sz > 16 and (d.textbbox((0, 0), card.headline, font=f_hl)[2] - d.textbbox((0, 0), card.headline, font=f_hl)[0]) > max_text_w:
+        hl_sz -= 2
+        f_hl = _load_font(hl_fonts, hl_sz)
+    f_sub = _load_font(sub_fonts, sub_sz)
+    while sub_sz > 12 and card.subtext and (d.textbbox((0, 0), card.subtext, font=f_sub)[2] - d.textbbox((0, 0), card.subtext, font=f_sub)[0]) > max_text_w:
+        sub_sz -= 2
+        f_sub = _load_font(sub_fonts, sub_sz)
+
+    hy = ky0 + kh + int(round(14 * u))
+    d.text((text_x, hy), card.headline, font=f_hl, fill=(15, 23, 42, 255))
     if card.subtext:
-        sb = d.textbbox((0, 0), card.subtext, font=f_sub)
-        sx = max(42, (sw - (sb[2] - sb[0])) // 2)
-        d.text((sx, hy + 52), card.subtext, font=f_sub, fill=(r, g, b, 248))
+        hb = d.textbbox((0, 0), card.headline, font=f_hl)
+        sy = hy + (hb[3] - hb[1]) + int(round(14 * u))
+        d.text((text_x, sy), card.subtext, font=f_sub, fill=(71, 85, 105, 255))
 
-    return base, (width - sw) // 2, int(height * anchor_y_ratio)
+    # Position slightly higher (y=0.075) so taller 236px card clears the speaker's head cleanly
+    top_y = int(round(height * 0.115)) if card.y_anchor == "top" else int(height * anchor_y_ratio)
+    return base, (width - sw) // 2, top_y
+
+
+def render_card_preview_still(
+    card: MotionOverlay,
+    width: int,
+    height: int,
+    *,
+    out_png: Path | None = None,
+) -> Image.Image:
+    """Render a deterministic full-resolution RGBA still matching `render_pillow_motion_cards` for storyboard mockups."""
+    w = max(16, int(width))
+    h = max(16, int(height))
+    rgb = _hex_to_rgb(card.accent_color)
+    r, g, b = rgb
+
+    if card.template == "kinetic_slate":
+        frame = _render_editorial_paper_bg(w, h, rgb)
+        f_sub = _load_font(["bahnschrift.ttf", "segoeuib.ttf"], max(16, int(w * 0.048)))
+        f_main = _load_font(["georgiai.ttf", "impact.ttf", "segoeuib.ttf"], max(28, int(w * 0.125)))
+        if card.subtext:
+            sub_sprite = _render_text_sprite(card.subtext.lower(), f_sub, fill_rgba=(55, 62, 75, 235), max_w=int(w * 0.84))
+            _paste_scaled_fade(frame, sub_sprite, w // 2, int(h * 0.40), scale=1.0, alpha=1.0)
+        hl_sprite = _render_text_sprite(
+            card.headline.upper(),
+            f_main,
+            fill_rgba=(max(165, r), int(g * 0.35), int(b * 0.35), 255) if r > 180 else (18, 22, 32, 255),
+            glow_rgba=(r, g, b, 195),
+            max_w=int(w * 0.88),
+        )
+        _paste_scaled_fade(frame, hl_sprite, w // 2, int(h * 0.50), scale=1.0, alpha=1.0)
+    elif card.template == "glow_statement":
+        frame = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        f_sub = _load_font(["bahnschrift.ttf", "segoeuib.ttf"], max(14, int(round(38 * (w / 1080.0)))))
+        f_hl = _load_font(["impact.ttf", "segoeuib.ttf", "arialbd.ttf"], max(22, int(round(66 * (w / 1080.0)))))
+        cy_base = int(h * (0.14 if card.y_anchor == "top" else (0.40 if card.y_anchor == "middle" else 0.74)))
+        if card.subtext:
+            sub_sprite = _render_text_sprite(
+                card.subtext.upper(),
+                f_sub,
+                fill_rgba=(250, 252, 255, 255),
+                glow_rgba=(r, g, b, 200),
+                max_w=int(w * 0.90),
+            )
+            _paste_scaled_fade(frame, sub_sprite, w // 2, cy_base - 38, scale=1.0, alpha=1.0)
+        hl_sprite = _render_text_sprite(
+            card.headline.upper(),
+            f_hl,
+            fill_rgba=(r, g, b, 255),
+            glow_rgba=(r, g, b, 240),
+            max_w=int(w * 0.92),
+        )
+        _paste_scaled_fade(frame, hl_sprite, w // 2, cy_base + 24, scale=1.0, alpha=1.0)
+    else:
+        sprite, ax, ay = _render_card_sprite(card, w, h)
+        frame = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        px = max(0, min(w - sprite.width, ax)) if w >= sprite.width else 0
+        py = max(0, min(h - sprite.height, ay)) if h >= sprite.height else 0
+        if sprite.width > w or sprite.height > h:
+            sprite.thumbnail((w, h), Image.Resampling.LANCZOS)
+        frame.alpha_composite(sprite, dest=(px, py))
+
+    if out_png is not None:
+        out_png.parent.mkdir(parents=True, exist_ok=True)
+        frame.save(out_png, format="PNG")
+    return frame
 
 
 def render_pillow_motion_cards(
@@ -440,44 +626,144 @@ def render_pillow_motion_cards(
                         )
                     proc.stdin.write(frame.tobytes())
 
-            else:
-                # Spring-eased rounded frosted glass cards (callout, numbered_card, title_card, stat_card)
-                sprite, ax, ay = _render_card_sprite(card, w, h)
+            if card.badge_text == "CTA_PILL":
+                base_sprite, ax, ay = _render_card_sprite(card, w, h)
+                u = max(0.35, float(w) / 1080.0)
+                sw, sh = base_sprite.width, base_sprite.height
                 enter_frames = min(10, max(5, n_frames // 5))
                 exit_frames = min(6, max(3, n_frames // 7))
-                static_frame_bytes: bytes | None = None
-
                 for f in range(n_frames):
-                    is_entering = f < enter_frames
-                    is_exiting = f >= n_frames - exit_frames
-                    if not is_entering and not is_exiting:
-                        if static_frame_bytes is None:
-                            canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-                            canvas.alpha_composite(sprite, dest=(ax, ay))
-                            static_frame_bytes = canvas.tobytes()
-                        proc.stdin.write(static_frame_bytes)
-                        continue
-
-                    if is_entering:
+                    t_sec = f / float(fps)
+                    if f < enter_frames:
                         p = (f + 1) / enter_frames
                         eased = _ease_out_back(p)
                         alpha_mul = _ease_out_cubic(p)
-                        dx = int((1.0 - eased) * 160) if card.template == "callout" else 0
-                        dy = 0 if card.template == "callout" else int((1.0 - eased) * -48)
-                    else:
+                        scale_cur = 0.85 + 0.15 * eased
+                        dy = int((1.0 - eased) * 28)
+                    elif f >= n_frames - exit_frames:
                         rem = (n_frames - 1 - f) / max(1, exit_frames - 1)
                         alpha_mul = _ease_out_cubic(rem)
-                        dx, dy = 0, int((1.0 - alpha_mul) * -24)
+                        scale_cur = 0.94 + 0.06 * alpha_mul
+                        dy = int((1.0 - alpha_mul) * 18)
+                    else:
+                        alpha_mul = 1.0
+                        scale_cur = 1.0 + 0.012 * math.sin(t_sec * 3.0)
+                        dy = int(round(math.sin(t_sec * 3.2) * 3.5 * u))
+                    canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                    _paste_scaled_fade(canvas, base_sprite, ax + sw // 2, ay + sh // 2 + dy, scale=scale_cur, alpha=alpha_mul)
+                    proc.stdin.write(canvas.tobytes())
+            else:
+                # Continuously animated prominent ivory editorial card (live 5-bar chart, sweeping sheen, progress bar, spring enter)
+                base_sprite, ax, ay = _render_card_sprite(card, w, h)
+                u = max(0.35, float(w) / 1080.0)
+                rgb = _hex_to_rgb(card.accent_color)
+                r_a, g_a, b_a = rgb
+                sw, sh = base_sprite.width, base_sprite.height
+                pad = max(8, int(round(14 * u)))
+                rad = max(12, int(round(28 * u)))
+                x0, y0, x1, y1 = pad, pad, sw - pad - 2, sh - pad - 2
+
+                # Right-side animated 5-bar live chart box
+                viz_w = int(round(138 * u))
+                viz_h = int(round(126 * u))
+                vx0 = x1 - viz_w - int(round(24 * u))
+                vy0 = (y0 + y1 - viz_h) // 2
+                vx1, vy1 = vx0 + viz_w, vy0 + viz_h
+                bw = max(5, int(round(14 * u)))
+                gap_b = max(4, int(round(8 * u)))
+                bx_start = vx0 + (viz_w - (5 * bw + 4 * gap_b)) // 2
+                bar_bot = vy1 - int(round(16 * u))
+
+                card_mask = Image.new("L", (sw, sh), 0)
+                ImageDraw.Draw(card_mask).rounded_rectangle([x0, y0, x1, y1], radius=rad, fill=255)
+
+                enter_frames = min(12, max(6, n_frames // 5))
+                exit_frames = min(7, max(4, n_frames // 7))
+
+                for f in range(n_frames):
+                    t_sec = f / float(fps)
+                    p_life = f / float(max(1, n_frames - 1))
+                    frame_sprite = base_sprite.copy()
+
+                    # 1. Sweeping warm highlight sheen across ivory card
+                    sheen_phase = (t_sec * 0.85) % 1.35 - 0.18
+                    if 0.0 <= sheen_phase <= 1.0:
+                        sheen_layer = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+                        sd = ImageDraw.Draw(sheen_layer)
+                        sx_c = int(x0 + sheen_phase * (x1 - x0))
+                        band_w = max(28, int(round(80 * u)))
+                        sd.polygon(
+                            [
+                                (sx_c - band_w, y1),
+                                (sx_c, y1),
+                                (sx_c + int(round(110 * u)), y0),
+                                (sx_c + int(round(110 * u)) - band_w, y0),
+                            ],
+                            fill=(r_a, g_a, b_a, 24),
+                        )
+                        sheen_masked = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+                        sheen_masked.paste(sheen_layer, (0, 0), card_mask)
+                        frame_sprite = Image.alpha_composite(frame_sprite, sheen_masked)
+
+                    fd = ImageDraw.Draw(frame_sprite)
+
+                    # 2. Right-side dark mini-chart tile with 5 live animated bars
+                    fd.rounded_rectangle(
+                        [vx0, vy0, vx1, vy1],
+                        radius=max(8, int(round(18 * u))),
+                        fill=(15, 23, 42, 245),
+                        outline=(r_a, g_a, b_a, 180),
+                        width=max(1, int(round(2 * u))),
+                    )
+                    for bi, base_frac in enumerate((0.35, 0.55, 0.45, 0.78, 0.90)):
+                        wave = 0.16 * math.sin(t_sec * 6.5 + bi * 1.1)
+                        bh_frac = max(0.20, min(0.94, base_frac + wave))
+                        bh = int(round((viz_h - int(round(34 * u))) * bh_frac))
+                        bx = bx_start + bi * (bw + gap_b)
+                        bar_col = (r_a, g_a, b_a, 255) if bi in (3, 4) else (56, 189, 248, 235)
+                        fd.rounded_rectangle(
+                            [bx, bar_bot - bh, bx + bw, bar_bot],
+                            radius=max(2, int(round(4 * u))),
+                            fill=bar_col,
+                        )
+
+                    # 3. Bottom progress bar filling smoothly across card duration
+                    prog_w = max(10, int(round((x1 - x0 - 2 * rad) * p_life)))
+                    py_bar = y1 - max(4, int(round(6 * u)))
+                    fd.rounded_rectangle(
+                        [x0 + rad, py_bar, x0 + rad + prog_w, py_bar + max(3, int(round(4 * u)))],
+                        radius=2,
+                        fill=(r_a, g_a, b_a, 235),
+                    )
+
+                    # 4. Spring scale + floating breath + alpha
+                    if f < enter_frames:
+                        p = (f + 1) / enter_frames
+                        eased = _ease_out_back(p)
+                        alpha_mul = _ease_out_cubic(p)
+                        scale_cur = 0.84 + 0.16 * eased
+                        dx = int((1.0 - eased) * 140) if card.template == "callout" else 0
+                        dy = 0 if card.template == "callout" else int((1.0 - eased) * -58)
+                    elif f >= n_frames - exit_frames:
+                        rem = (n_frames - 1 - f) / max(1, exit_frames - 1)
+                        alpha_mul = _ease_out_cubic(rem)
+                        scale_cur = 0.92 + 0.08 * alpha_mul
+                        dx, dy = 0, int((1.0 - alpha_mul) * -32)
+                    else:
+                        alpha_mul = 1.0
+                        scale_cur = 1.0 + 0.010 * math.sin(t_sec * 2.8)
+                        dx = 0
+                        dy = int(round(math.sin(t_sec * 3.2) * 5.0 * u))
 
                     canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-                    if alpha_mul < 0.99:
-                        r_c, g_c, b_c, a_c = sprite.split()
-                        mod = Image.merge("RGBA", (r_c, g_c, b_c, a_c.point(lambda v, m=alpha_mul: int(v * m))))
-                    else:
-                        mod = sprite
-                    px = max(0, min(w - mod.width, ax + dx))
-                    py = max(0, min(h - mod.height, ay + dy))
-                    canvas.alpha_composite(mod, dest=(px, py))
+                    _paste_scaled_fade(
+                        canvas,
+                        frame_sprite,
+                        ax + sw // 2 + dx,
+                        ay + sh // 2 + dy,
+                        scale=scale_cur,
+                        alpha=alpha_mul,
+                    )
                     proc.stdin.write(canvas.tobytes())
 
             proc.stdin.close()

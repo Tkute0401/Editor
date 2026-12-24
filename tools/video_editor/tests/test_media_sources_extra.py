@@ -71,10 +71,14 @@ def test_secret_redaction_no_unsplash_secret_and_picsum_disabled_default(tmp_pat
 
     sources = stock_finder.load_broll_sources(cfg)
     assert sources["unsplash"]["enabled"] is True
-    assert sources["picsum"]["enabled"] is False
+    assert sources["picsum"]["enabled"] is True
     assert sources["imgflip"]["enabled"] is True
+    from dataclasses import replace
+
+    sources_on = stock_finder.load_broll_sources(replace(cfg, enforce_license_gate=True))
+    assert sources_on["picsum"]["enabled"] is False
     assert sources["giphy"]["enabled"] is True
-    assert sources["getty_images_mcp"]["enabled"] is False
+    assert sources_on["getty_images_mcp"]["enabled"] is False
 
 
 def test_unsplash_adapter_rules_cache_hourly_cap_and_ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -309,7 +313,13 @@ def test_unsplash_face_and_clip_logo_flag_needs_manual_clearance(tmp_path: Path,
         mentor_council=["qa"],
         lead_editor="qa",
     )
-    risk = global_library.audit_used_assets_for_risk(bp, mf, proj, cfg, write_report=True, client_delivery=True)
+    risk_off = global_library.audit_used_assets_for_risk(bp, mf, proj, cfg, write_report=True, client_delivery=True)
+    assert risk_off["blocked"] is False
+    from dataclasses import replace
+
+    risk = global_library.audit_used_assets_for_risk(
+        bp, mf, proj, replace(cfg, enforce_license_gate=True), write_report=True, client_delivery=True
+    )
     assert risk["blocked"] is True
     assert any(a["flag"] == "needs_manual_clearance" for a in risk["unknown_assets"])
 

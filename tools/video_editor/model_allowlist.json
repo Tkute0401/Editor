@@ -1,7 +1,13 @@
 {
   "version": 1,
+  "provider_order": {
+    "text": ["nvidia", "groq", "mistral", "cloudflare", "openrouter", "gemini"],
+    "vision": ["gemini", "openrouter", "cloudflare"]
+  },
   "daily_caps": {
+    "nvidia": 1000,
     "groq": 500,
+    "mistral": 500,
     "gemini": 250,
     "openrouter": 40,
     "cloudflare": 120
@@ -19,18 +25,50 @@
     ],
     "text_fast": [
       {
+        "provider": "nvidia",
+        "model": "qwen/qwen4-35b-a3b"
+      },
+      {
         "provider": "groq",
         "model": "openai/gpt-oss-20b"
       },
       {
+        "provider": "mistral",
+        "model": "mistral-small-latest"
+      },
+      {
         "provider": "cloudflare",
         "model": "@cf/meta/llama-3.1-8b-instruct"
+      },
+      {
+        "provider": "openrouter",
+        "model": "google/gemma-4-31b-it:free"
       }
     ],
     "text_heavy": [
       {
+        "provider": "nvidia",
+        "model": "qwen/qwen4-35b-a3b"
+      },
+      {
         "provider": "groq",
         "model": "openai/gpt-oss-120b"
+      },
+      {
+        "provider": "groq",
+        "model": "openai/gpt-oss-20b"
+      },
+      {
+        "provider": "mistral",
+        "model": "mistral-large-latest"
+      },
+      {
+        "provider": "cloudflare",
+        "model": "@cf/meta/llama-3.1-8b-instruct"
+      },
+      {
+        "provider": "openrouter",
+        "model": "google/gemma-4-31b-it:free"
       },
       {
         "provider": "gemini",

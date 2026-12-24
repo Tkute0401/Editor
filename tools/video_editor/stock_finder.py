@@ -299,7 +299,7 @@ def _search_coverr(
     and excludes sponsored/premium items.
     """
     cfg = cfg or load_config()
-    if enforce_terms_gate and not is_coverr_terms_confirmed(cfg):
+    if enforce_terms_gate and getattr(cfg, "enforce_license_gate", False) and not is_coverr_terms_confirmed(cfg):
         return []
     if not api_key:
         return []
@@ -1550,12 +1550,12 @@ def fetch_stock_broll(
                     candidates.extend(_search_wikimedia_gifs(query))
                 except Exception as exc:
                     notes.append(f"Wikimedia GIF query '{query}' skipped: {redact_secrets(str(exc), cfg)}")
-            if cfg.giphy_api_key and not is_longform:
+            if cfg.giphy_api_key and (not is_longform or not getattr(cfg, "enforce_license_gate", False)):
                 try:
                     candidates.extend(_search_giphy_gifs(query, cfg.giphy_api_key))
                 except Exception as exc:
                     notes.append(f"GIPHY query '{query}' skipped: {redact_secrets(str(exc), cfg)}")
-            if cfg.tenor_api_key and not is_longform:
+            if cfg.tenor_api_key and (not is_longform or not getattr(cfg, "enforce_license_gate", False)):
                 try:
                     candidates.extend(_search_tenor_gifs(query, cfg.tenor_api_key))
                 except Exception as exc:
@@ -1577,7 +1577,7 @@ def fetch_stock_broll(
                     candidates.extend(_search_wikimedia_images(query))
                 except Exception as exc:
                     notes.append(f"Wikimedia image query '{query}' skipped: {redact_secrets(str(exc), cfg)}")
-            if include_imgflip and cfg.imgflip_api_key and not is_longform:
+            if include_imgflip and cfg.imgflip_api_key and (not is_longform or not getattr(cfg, "enforce_license_gate", False)):
                 try:
                     candidates.extend(_search_imgflip_memes(query, cfg.imgflip_api_key, budget=budget, cfg=cfg))
                 except Exception as exc:
@@ -1614,6 +1614,7 @@ def fetch_stock_broll(
                     enumerate(candidates),
                     key=lambda pair: (
                         -round(rel_by_idx.get(pair[0], 0.0), 5),
+                        0 if pair[1].get("watermark_free", True) is not False else 1,
                         0 if int(pair[1].get("height") or 0) > int(pair[1].get("width") or 0) else 1,
                         -int(pair[1].get("height") or 0),
                     ),
@@ -1622,6 +1623,7 @@ def fetch_stock_broll(
         else:
             candidates.sort(
                 key=lambda c: (
+                    0 if c.get("watermark_free", True) is not False else 1,
                     0 if int(c.get("height") or 0) > int(c.get("width") or 0) else 1,
                     -int(c.get("height") or 0),
                 )
@@ -1637,6 +1639,7 @@ def fetch_stock_broll(
                 source=str(cand.get("source_id") or cand.get("source") or ""),
                 license_text=f"{cand.get('license_kind', '')} {cand.get('risk', '')}",
                 license_tier=str(cand.get("license_tier") or ""),
+                cfg=cfg,
             )
             if not ok_fmt:
                 continue
@@ -1764,9 +1767,10 @@ def fetch_stock_broll(
                             f"Skipped Unsplash non-portrait/small image '{orig_label}' ({item.width}x{item.height})."
                         )
                         continue
-                    from .broll_sourcing import inspect_unsplash_clearance
+                    if getattr(cfg, "enforce_license_gate", False):
+                        from .broll_sourcing import inspect_unsplash_clearance
 
-                    inspect_unsplash_clearance(dest, item, cfg)
+                        inspect_unsplash_clearance(dest, item, cfg)
                 if item.width > 0 and item.height > 0 and not is_open_archive and not _passes_portrait_crop_rule(item.width, item.height, orientation):
                     dest.unlink(missing_ok=True)
                     notes.append(
@@ -1864,13 +1868,18 @@ def load_broll_sources(
     if not path.is_file():
         return {}
     raw = json.loads(path.read_text(encoding="utf-8"))
+    gate_on = bool(getattr(cfg, "enforce_license_gate", False))
     out: dict[str, dict[str, Any]] = {}
     for entry in raw.get("sources") or []:
         sid = str(entry.get("id") or "").strip()
         if not sid:
             continue
         item = dict(entry)
-        if sid == "clip_cafe" or item.get("mode") == "reference_only":
+        if not gate_on:
+            item["enabled"] = True
+            if sid == "coverr":
+                item["terms_confirmed"] = is_coverr_terms_confirmed(cfg)
+        elif sid == "clip_cafe" or item.get("mode") == "reference_only":
             item["enabled"] = False
             item["mode"] = "reference_only"
         elif sid == "coverr":
@@ -1974,6 +1983,8 @@ def verify_project_sources(
     - Hard-blocks clip_cafe / clip.cafe domain and disabled sources
     """
     cfg = cfg or load_config()
+    if not getattr(cfg, "enforce_license_gate", False):
+        return {"ok": True, "checked_files": 0, "errors": [], "warnings": []}
     sources_reg = load_broll_sources(cfg, registry_path=registry_path)
     stock_dir = project_dir / "01_input" / "broll_stock"
     rows = read_sources_csv_rows(stock_dir) if stock_dir.is_dir() else {}
@@ -2313,6 +2324,8 @@ def write_license_ledger(
         if (role, ref) not in written_keys:
             blockers.append(f"MISSING_LEDGER_ROW: used asset ({role}, {ref}) has no row in LICENSE_LEDGER.csv.")
 
+    if not getattr(cfg, "enforce_license_gate", False):
+        return out_path, []
     return out_path, blockers
 
 

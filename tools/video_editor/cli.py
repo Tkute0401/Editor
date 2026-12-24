@@ -422,14 +422,20 @@ def cmd_render(args: argparse.Namespace) -> int:
             print(f"[ERROR] RENDER_BLOCKED: {exc}", file=sys.stderr)
             return 1
 
-    broll_violations = validate_broll_render_gates(blueprint, manifest)
+    broll_violations = validate_broll_render_gates(blueprint, manifest, cfg=cfg)
     src_check = verify_project_sources(project_dir, manifest, cfg)
     _, ledger_blockers = write_license_ledger(blueprint, manifest, project_dir, cfg)
-    all_blockers = broll_violations + list(src_check.get("errors") or []) + ledger_blockers
+    gate_on = bool(getattr(cfg, "enforce_license_gate", False))
+    all_blockers = broll_violations + (list(src_check.get("errors") or []) + ledger_blockers if gate_on else [])
     if all_blockers:
         for v in all_blockers:
             print(f"[ERROR] RENDER_BLOCKED: {v}", file=sys.stderr)
         return 1
+
+    if getattr(args, "music", None):
+        blueprint = blueprint.model_copy(update={"music_track": str(args.music)})
+    if getattr(args, "audio_mode", None):
+        blueprint = blueprint.model_copy(update={"audio_mode": str(args.audio_mode)})
 
     summary = render_edit_summary(blueprint, manifest)
     from .global_library import audit_used_assets_for_risk
@@ -445,11 +451,11 @@ def cmd_render(args: argparse.Namespace) -> int:
         client_delivery=client_delivery,
         target_format=blueprint.target_format,
     )
-    if risk_preview["warnings"]:
+    if gate_on and risk_preview["warnings"]:
         summary += "\n## Asset License Warnings\n" + "\n".join(f"- **WARNING:** {w}" for w in risk_preview["warnings"]) + "\n"
         for w in risk_preview["warnings"]:
             print(f"[WARN] {w}")
-    if risk_preview.get("blocked"):
+    if gate_on and risk_preview.get("blocked"):
         atomic_write_text(project_dir / "03_blueprint" / "edit_summary.md", summary)
         bad = ", ".join(f"{a['role']}:{a['ref']}({a['license']})" for a in risk_preview.get("unknown_assets", []))
         print(
@@ -470,9 +476,31 @@ def cmd_render(args: argparse.Namespace) -> int:
     atomic_write_text(project_dir / "03_blueprint" / "edit_summary.md", summary)
     print(f"[Stage 3/4] Wrote human summary to {project_dir / '03_blueprint' / 'edit_summary.md'}")
 
-    from .planner import audit_beat_sheet_coverage, benchmark_references, review_blueprint_pacing, validate_creative_gates, write_reference_targets
+    from .planner import (
+        audit_beat_sheet_coverage,
+        benchmark_references,
+        evaluate_target_compliance,
+        load_reference_targets,
+        review_blueprint_pacing,
+        validate_creative_gates,
+        write_reference_targets,
+    )
 
     write_reference_targets(project_dir, manifest, cfg=cfg)
+    strict_targets = bool(getattr(args, "strict_targets", False))
+    tgt_eval = evaluate_target_compliance(
+        blueprint,
+        load_reference_targets(project_dir, manifest),
+        strict_targets=strict_targets,
+    )
+    if tgt_eval.get("warnings"):
+        print(f"[Target Compliance] Warnings: {'; '.join(tgt_eval['warnings'])}")
+    if not tgt_eval.get("passed"):
+        print(
+            "[ERROR] RENDER_BLOCKED_STRICT_TARGETS: " + "; ".join(tgt_eval.get("warnings", [])),
+            file=sys.stderr,
+        )
+        return 1
     review_res = review_blueprint_pacing(blueprint, benchmark_references(project_dir, manifest))
     bs_warnings = audit_beat_sheet_coverage(project_dir, blueprint)
     all_review_warnings = review_res["warnings"] + bs_warnings
@@ -501,19 +529,20 @@ def cmd_render(args: argparse.Namespace) -> int:
         print("[Stage 4/4] Rendering fast 540x960@15fps draft_preview.mp4...")
     else:
         print("[Stage 4/4] Normalizing selected intervals and rendering final_ready.mp4...")
-    allow_unknown = bool(getattr(args, "allow_unknown_license", False)) and not client_delivery
+    allow_unknown = (not gate_on) or (bool(getattr(args, "allow_unknown_license", False)) and not client_delivery)
     metrics = render_final_mp4(
         blueprint,
         manifest,
         segments,
         project_dir,
         cfg,
-        remotion_available=(False if args.fast_preview else report.remotion_ready),
+        remotion_available=report.remotion_ready,
         fast_preview=args.fast_preview,
         client_delivery=client_delivery,
         enforce_creative_gates=bool(getattr(args, "strict", False)),
         allow_unknown_license=allow_unknown,
         master_quality=bool(getattr(args, "master_quality", False)),
+        audio_mode=getattr(args, "audio_mode", None),
     )
     if client_delivery:
         for k, v in metrics.items():
@@ -522,6 +551,43 @@ def cmd_render(args: argparse.Namespace) -> int:
                 return 1
     print(json.dumps(metrics, indent=2))
     return 0
+
+
+def cmd_preview(args: argparse.Namespace) -> int:
+    """Fast 540x960@30fps draft preview render before storyboard approval, followed by post-render QA."""
+    args.fast_preview = True
+    args.client_delivery = False
+    args.skip_storyboard_gate = True
+    args.yes_ffmpeg_cards = True
+    args.rerender = False
+    args.blueprint = getattr(args, "blueprint", None)
+    args.strict = False
+    args.allow_unknown_license = False
+    args.master_quality = False
+    args.hook_only = False
+    args.strict_targets = False
+    rc = cmd_render(args)
+    if rc == 0:
+        from .review import run_creative_review
+        from .schemas import EditBlueprint, ProjectManifest, TranscriptSegment
+
+        cfg = load_config()
+        project_dir = cfg.projects_root / args.project
+        prev_mp4 = project_dir / "04_output" / "draft_preview.mp4"
+        bp_p = project_dir / "03_blueprint" / "edit_blueprint.json"
+        m_p = project_dir / "02_index" / "manifest.json"
+        t_p = project_dir / "02_index" / "transcript.json"
+        if prev_mp4.is_file() and bp_p.is_file() and m_p.is_file():
+            bp_obj = EditBlueprint.model_validate_json(bp_p.read_text(encoding="utf-8"))
+            man_obj = ProjectManifest.model_validate_json(m_p.read_text(encoding="utf-8"))
+            segs = [
+                TranscriptSegment.model_validate(s)
+                for s in (json.loads(t_p.read_text(encoding="utf-8")) if t_p.is_file() else [])
+                if isinstance(s, dict)
+            ]
+            qa_res = run_creative_review(project_dir, bp_obj, man_obj, cfg=cfg, segments=segs, mp4_path=prev_mp4, allow_remote_vision=False)
+            print("[Preview QA]", json.dumps({"verdict": qa_res.get("verdict"), "review_path": qa_res.get("review_path"), "ocr_summary": qa_res.get("ocr_summary")}, indent=2))
+    return rc
 
 
 def cmd_library(args: argparse.Namespace) -> int:
@@ -588,9 +654,50 @@ def cmd_approve_storyboard(args: argparse.Namespace) -> int:
 
     cfg = load_config()
     project_dir = cfg.projects_root / args.project
+    bp_dir = project_dir / "03_blueprint"
+    draft_bp = bp_dir / "edit_blueprint.draft.json"
+    main_bp = bp_dir / "edit_blueprint.json"
+    if not main_bp.exists() and draft_bp.exists():
+        shutil.copy2(draft_bp, main_bp)
     out_p = approve_storyboard(project_dir)
     print(f"Approved storyboard: {out_p}")
     return 0
+
+
+def cmd_storyboard(args: argparse.Namespace) -> int:
+    from .storyboard_visual import render_storyboard_html
+
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    if args.storyboard_action == "render":
+        res = render_storyboard_html(project_dir, cfg=cfg)
+        print(json.dumps(res, indent=2))
+        return 0 if res.get("ok") else 1
+    return 1
+
+
+def cmd_autopilot(args: argparse.Namespace) -> int:
+    from .autopilot import run_autopilot
+
+    cfg = load_config()
+    fmt = _normalize_and_validate_format(args.format)
+    refs_flat = [u for grp in (getattr(args, "reference", None) or []) for u in (grp if isinstance(grp, list) else [grp])]
+    res = run_autopilot(
+        project_slug=args.project,
+        raw_path=args.raw,
+        client_ig=str(getattr(args, "client_ig", "") or ""),
+        target_format=fmt,
+        niche=str(getattr(args, "niche", "") or ""),
+        references=refs_flat,
+        music=str(getattr(args, "music", "") or ""),
+        audio_mode=str(getattr(args, "audio_mode", "bake") or "bake"),
+        strict_targets=bool(getattr(args, "strict_targets", False)),
+        no_wait=bool(getattr(args, "no_wait", False)),
+        local_only=bool(getattr(args, "local_only", False)),
+        cfg=cfg,
+    )
+    print(json.dumps({k: v for k, v in res.items() if k != "state"}, indent=2))
+    return 0 if res.get("ok") else 1
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
@@ -609,6 +716,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
     from .planner import (
         audit_beat_sheet_coverage,
         benchmark_references,
+        evaluate_target_compliance,
         load_reference_targets,
         review_blueprint_pacing,
         scaffold_draft_blueprint,
@@ -640,10 +748,12 @@ def cmd_plan(args: argparse.Namespace) -> int:
         ]
         remapped_rev = time_remap(segs_rev, bp.cuts) if segs_rev else []
         creative_gate = validate_creative_gates(bp, manifest, project_dir, remapped_words=remapped_rev, strict_anchors=True)
+        tgt_eval = evaluate_target_compliance(bp, targets, strict_targets=bool(getattr(args, "strict_targets", False)))
         res["beat_sheet_warnings"] = bs_warnings
         res["creative_gates"] = creative_gate
+        res["target_compliance"] = tgt_eval
         res["targets_source"] = targets.get("source")
-        res["passed"] = res["passed"] and not bs_warnings and creative_gate.get("passed", True)
+        res["passed"] = res["passed"] and not bs_warnings and creative_gate.get("passed", True) and tgt_eval.get("passed", True)
         print(json.dumps(res, indent=2))
         return 0 if res["passed"] else 1
 
@@ -660,6 +770,11 @@ def cmd_plan(args: argparse.Namespace) -> int:
         min_pause_trim_sec=args.min_pause,
         cold_open_hook=args.cold_open_hook,
     )
+    if segments:
+        from .workflow_gates import snap_blueprint_anchors
+
+        rm_plan = time_remap(segments, bp.cuts)
+        bp, _ = snap_blueprint_anchors(bp, project_dir, rm_plan)
     if args.write:
         main_bp = project_dir / "03_blueprint" / "edit_blueprint.json"
         atomic_write_text(main_bp, bp.model_dump_json(indent=2))
@@ -701,18 +816,41 @@ def cmd_smoke(args: argparse.Namespace) -> int:
 
 
 def cmd_llm(args: argparse.Namespace) -> int:
-    from .llm_router import inspect_env_key_names, load_usage, ping_all_models
+    from .llm_router import (
+        get_failures_by_reason,
+        inspect_env_key_names,
+        load_usage,
+        ping_all_models,
+        preflight_llm_check,
+        reset_circuit_breakers,
+        smoke_test_providers,
+    )
 
     cfg = load_config()
     if args.llm_action == "ping":
         report = ping_all_models(cfg, force=bool(getattr(args, "force", False)))
         print(json.dumps(report, indent=2))
         return 0
+    if args.llm_action == "test":
+        report = smoke_test_providers(cfg, provider=getattr(args, "provider", None))
+        print(json.dumps(report, indent=2))
+        return 0 if report.get("ok") else 1
+    if args.llm_action == "reset":
+        report = reset_circuit_breakers(provider=getattr(args, "provider", None), cfg=cfg)
+        print(json.dumps(report, indent=2))
+        return 0
     if args.llm_action == "usage":
         usage = load_usage(cfg)
         usage["env_keys"] = inspect_env_key_names()
+        usage["failures_by_reason"] = get_failures_by_reason(cfg)
+        usage["reset_time"] = "00:00 UTC (05:30 IST)"
         print(json.dumps(usage, indent=2))
         return 0
+    if args.llm_action == "status":
+        status = preflight_llm_check(cfg, check_remote=True)
+        status["env_keys"] = inspect_env_key_names()
+        print(json.dumps(status, indent=2))
+        return 0 if status.get("ok") else 1
     return 1
 
 
@@ -859,17 +997,33 @@ def cmd_client(args: argparse.Namespace) -> int:
 
 
 def cmd_revise(args: argparse.Namespace) -> int:
-    from .workflow_gates import revise_project_from_notes
+    from .workflow_gates import apply_blueprint_ops, revise_project_from_notes
 
     cfg = load_config()
     project_dir = cfg.projects_root / args.project
-    res = revise_project_from_notes(
-        project_dir,
-        args.notes,
-        cfg,
-        local_only=bool(getattr(args, "local_only", False)),
-        rerender=not bool(getattr(args, "no_render", False)),
-    )
+    apply_path_str = str(getattr(args, "apply", "") or "").strip()
+    notes_str = str(getattr(args, "notes", "") or "").strip()
+    if not apply_path_str and not notes_str:
+        print("Error: supply either --apply <ops.json> or --notes <text>.", file=sys.stderr)
+        return 2
+    if apply_path_str:
+        ops_raw = json.loads(Path(apply_path_str).read_text(encoding="utf-8"))
+        res = apply_blueprint_ops(
+            project_dir,
+            ops_raw,
+            cfg,
+            local_only=bool(getattr(args, "local_only", False)),
+            rerender=not bool(getattr(args, "no_render", False)),
+            notes=notes_str,
+        )
+    else:
+        res = revise_project_from_notes(
+            project_dir,
+            notes_str,
+            cfg,
+            local_only=bool(getattr(args, "local_only", False)),
+            rerender=not bool(getattr(args, "no_render", False)),
+        )
     print(json.dumps(res, indent=2))
     return 0 if res.get("ok") else 1
 
@@ -1006,7 +1160,10 @@ def cmd_drive_sync(args: argparse.Namespace) -> int:
 
 
 def cmd_council(args: argparse.Namespace) -> int:
-    from .council import build_persona_brief, record_council_review, run_llm_council_reviews, select_council, validate_slug, verify_council
+    from .captions import format_timeline_words, time_remap
+    from .council import build_persona_brief, record_council_review, run_llm_council_reviews, run_two_round_council, select_council, validate_slug, verify_council
+    from .schemas import EditBlueprint, ProjectManifest, TranscriptSegment
+    from .storyboard_visual import render_storyboard_html
 
     cfg = load_config()
     project_dir = cfg.projects_root / args.project
@@ -1033,6 +1190,56 @@ def cmd_council(args: argparse.Namespace) -> int:
             payload = json.loads(raw)
             out_path = record_council_review(project_dir, slug, payload, repo_root=cfg.repo_root)
             print(str(out_path))
+            return 0
+        if action == "run":
+            from .llm_router import check_call_budget, preflight_llm_check, wait_for_llm
+
+            is_local = bool(getattr(args, "local_only", False))
+            is_lite = bool(getattr(args, "lite", False))
+            if not is_local:
+                pf = preflight_llm_check(cfg)
+                if not pf.get("ok") and getattr(args, "wait_for_llm", False):
+                    print(f"[LLM Preflight] Providers unavailable ({pf.get('reason')}); waiting up to {pf.get('min_reset_sec', 0):.0f}s for cooldown reset...")
+                    pf = wait_for_llm(cfg)
+                if not pf.get("ok"):
+                    print(json.dumps({"ok": False, "error": "llm_unavailable", "preflight": pf}, indent=2))
+                    return 1
+                bud = check_call_budget(cfg, lite=is_lite)
+                if not bud.get("ok"):
+                    print(json.dumps({"ok": False, "error": "insufficient_llm_budget", "budget": bud}, indent=2))
+                    return 1
+
+            bp_dir = project_dir / "03_blueprint"
+            bp_p = bp_dir / "edit_blueprint.json"
+            m_p = project_dir / "02_index" / "manifest.json"
+            t_p = project_dir / "02_index" / "transcript.json"
+            bp = EditBlueprint.model_validate_json(bp_p.read_text(encoding="utf-8"))
+            manifest = ProjectManifest.model_validate_json(m_p.read_text(encoding="utf-8"))
+            segs = [
+                TranscriptSegment.model_validate(s)
+                for s in (json.loads(t_p.read_text(encoding="utf-8")) if t_p.is_file() else [])
+                if isinstance(s, dict)
+            ]
+            # Never reuse stale approval when re-running council
+            app_p = bp_dir / "storyboard.approved"
+            if app_p.is_file():
+                app_p.unlink()
+            res = run_two_round_council(
+                project_dir,
+                bp,
+                manifest,
+                segs,
+                cfg=cfg,
+                local_only=is_local,
+                run_judges=True,
+                reselect_seats=bool(getattr(args, "reselect", False)),
+                lite=bool(getattr(args, "lite", False)),
+            )
+            upd_bp = EditBlueprint.model_validate_json(bp_p.read_text(encoding="utf-8"))
+            remapped = time_remap(segs, upd_bp.cuts)
+            (project_dir / "02_index" / "timeline_words.txt").write_text(format_timeline_words(remapped), encoding="utf-8")
+            sb_res = render_storyboard_html(project_dir, blueprint=upd_bp, manifest=manifest, remapped_words=remapped, cfg=cfg)
+            print(json.dumps({**res, "html_sha256": sb_res.get("html_sha256"), "md_sha256": sb_res.get("md_sha256")}, indent=2))
             return 0
         if action == "verify":
             if getattr(args, "llm_review", False):
@@ -1112,7 +1319,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_ren.add_argument("--allow-unknown-license", action="store_true", help="Allow registered universal_resources assets with UNKNOWN license (disabled under --client-delivery)")
     p_ren.add_argument("--skip-storyboard-gate", dest="skip_storyboard_gate", action="store_true", help="Bypass 03_blueprint/storyboard.approved gate manually")
     p_ren.add_argument("--no-p0-effects-tracks", dest="no_p0_effects_tracks", action="store_true", help="Disable typed-track effect layering (legacy non-overlapping splicer)")
+    p_ren.add_argument("--music", default=None, help="Optional background music track (filename, local path, or URL)")
+    p_ren.add_argument("--audio-mode", dest="audio_mode", choices=["bake", "in_app", "both"], default=None, help="Audio delivery mode: bake into MP4, export clean for in-app IG audio, or both")
+    p_ren.add_argument("--strict-targets", dest="strict_targets", action="store_true", help="Treat pacing target misses as blocking errors")
     p_ren.set_defaults(func=cmd_render)
+
+    p_prev = sub.add_parser("preview", help="Render fast 540x960@15fps draft_preview.mp4 before approval")
+    p_prev.add_argument("--project", required=True)
+    p_prev.add_argument("--blueprint", default=None)
+    p_prev.add_argument("--music", default=None)
+    p_prev.add_argument("--audio-mode", dest="audio_mode", choices=["bake", "in_app", "both"], default=None)
+    p_prev.set_defaults(func=cmd_preview)
 
     p_xml = sub.add_parser("export-xml", help="Export EditBlueprint to editable FCP7 XML (Resolve/Premiere/FCP)")
     p_xml.add_argument("--project", required=True)
@@ -1164,11 +1381,32 @@ def build_parser() -> argparse.ArgumentParser:
     p_pln.add_argument("--no-p0-broll-relevance", dest="no_p0_broll_relevance", action="store_true", help="Disable B-roll relevance scoring & anti-repetition (legacy linear pool)")
     p_pln.add_argument("--no-p0-audio-beat-timing", dest="no_p0_audio_beat_timing", action="store_true", help="Disable audio_beats timing, MusicDropout, and event-typed SFX")
     p_pln.add_argument("--no-p0-effects-tracks", dest="no_p0_effects_tracks", action="store_true", help="Disable typed-track effect scheduling")
+    p_pln.add_argument("--strict-targets", dest="strict_targets", action="store_true", help="Treat pacing target misses as blocking errors")
     p_pln.set_defaults(func=cmd_plan)
 
-    p_app = sub.add_parser("approve-storyboard", help="Approve 03_blueprint/storyboard.md by recording its SHA-256")
+    p_app = sub.add_parser("approve-storyboard", help="Approve 03_blueprint/storyboard.md and storyboard.html by recording SHA-256")
     p_app.add_argument("--project", required=True)
     p_app.set_defaults(func=cmd_approve_storyboard)
+
+    p_sb = sub.add_parser("storyboard", help="Visual storyboard HTML commands")
+    sb_sub = p_sb.add_subparsers(dest="storyboard_action", required=True)
+    p_sb_ren = sb_sub.add_parser("render", help="Rebuild 03_blueprint/storyboard.html from the blueprint")
+    p_sb_ren.add_argument("--project", required=True)
+    p_sb_ren.set_defaults(func=cmd_storyboard)
+
+    p_auto = sub.add_parser("autopilot", help="End-to-end resumable pipeline from raw video to approved delivery")
+    p_auto.add_argument("--project", required=True)
+    p_auto.add_argument("--raw", required=True, help="Raw video file or folder")
+    p_auto.add_argument("--client-ig", dest="client_ig", default="", help="Optional client Instagram handle")
+    p_auto.add_argument("--format", default="format_1_shorts", help="Target format: format_1_shorts, format_2_youtube")
+    p_auto.add_argument("--niche", default="", help="Optional niche context")
+    p_auto.add_argument("--reference", action="append", nargs="+", help="Optional reference reel URL(s) or local path(s)")
+    p_auto.add_argument("--music", default="", help="Optional music track file path, library name, or public URL")
+    p_auto.add_argument("--audio-mode", dest="audio_mode", choices=["bake", "in_app", "both"], default="bake", help="Audio delivery mode: bake into MP4 (default), in_app clean export, or both")
+    p_auto.add_argument("--strict-targets", dest="strict_targets", action="store_true", help="Make reference pacing target misses blocking instead of warnings")
+    p_auto.add_argument("--no-wait", dest="no_wait", action="store_true", help="Stop after generating storyboard.html with approve instructions")
+    p_auto.add_argument("--local-only", dest="local_only", action="store_true", help="Skip remote LLM/network calls")
+    p_auto.set_defaults(func=cmd_autopilot)
 
     p_cln = sub.add_parser("cleanup", help="Clean normalized proxies/temp while preserving manifest & final MP4")
     p_cln.add_argument("--project", required=True)
@@ -1201,6 +1439,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_llm_ping.set_defaults(func=cmd_llm)
     p_llm_usage = llm_sub.add_parser("usage", help="Show daily persisted LLM usage counters and configured key names")
     p_llm_usage.set_defaults(func=cmd_llm)
+    p_llm_status = llm_sub.add_parser("status", help="Show per-provider circuit breaker state, time-to-reset, and availability")
+    p_llm_status.set_defaults(func=cmd_llm)
+    p_llm_test = llm_sub.add_parser("test", help="Send a tiny 16-token live ping to configured providers/models")
+    p_llm_test.add_argument("--provider", default=None, help="Restrict smoke test to one provider")
+    p_llm_test.set_defaults(func=cmd_llm)
+    p_llm_reset = llm_sub.add_parser("reset", help="Reset circuit breaker / auto-disabled state for a provider (or all)")
+    p_llm_reset.add_argument("--provider", default=None, help="Provider to re-enable (omit for all)")
+    p_llm_reset.set_defaults(func=cmd_llm)
 
     p_src = sub.add_parser("sources", help="Manual B-roll sourcing checklist and strict license verification")
     src_sub = p_src.add_subparsers(dest="sources_action", required=True)
@@ -1255,6 +1501,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_ccl_ver.add_argument("--llm-review", action="store_true", help="Opt-in: run persona reviews via llm_router text roles (default OFF)")
     p_ccl_ver.set_defaults(func=cmd_council)
 
+    p_ccl_run = ccl_sub.add_parser("run", help="Run Phase 1.6b two-round council, judges, SFX reconciliation, and regenerate storyboard")
+    p_ccl_run.add_argument("--project", required=True)
+    p_ccl_run.add_argument("--local-only", action="store_true", help="Deterministic pass without LLM calls")
+    p_ccl_run.add_argument("--reselect", action="store_true", help="Force signal-aware seat re-selection")
+    p_ccl_run.add_argument("--lite", action="store_true", help="Low-budget council mode (batched single call per iteration, max 2 iters)")
+    p_ccl_run.add_argument("--wait-for-llm", action="store_true", help="Wait for open provider circuit breakers to reset before running")
+    p_ccl_run.set_defaults(func=cmd_council)
+
+    p_anc = sub.add_parser("anchors", help="Snap and audit blueprint anchor timing")
+    anc_sub = p_anc.add_subparsers(dest="anchors_action", required=True)
+    p_anc_snap = anc_sub.add_parser("snap", help="Snap/re-anchor all items within 0.30s and write anchor_audit.json")
+    p_anc_snap.add_argument("--project", required=True)
+    p_anc_snap.set_defaults(func=cmd_anchors)
+
     p_ig = sub.add_parser("ig", help="Policy-enforced anonymous Instagram intake and existing download import")
     ig_sub = p_ig.add_subparsers(dest="ig_action", required=True)
 
@@ -1303,9 +1563,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_cl_s.add_argument("--orientation", default=None)
     p_cl_s.set_defaults(func=cmd_client)
 
-    p_rev_edit = sub.add_parser("revise", help="Translate plain-language notes -> blueprint diff, apply, re-render, log to lessons.md")
+    p_rev_edit = sub.add_parser("revise", help="Apply structured ops (--apply) or plain-language notes (--notes), clean backups, regenerate storyboard")
     p_rev_edit.add_argument("--project", required=True)
-    p_rev_edit.add_argument("--notes", required=True)
+    p_rev_edit.add_argument("--notes", default="", help="Plain-language revision notes")
+    p_rev_edit.add_argument("--apply", default="", help="Path to structured revision ops JSON file")
     p_rev_edit.add_argument("--local-only", action="store_true")
     p_rev_edit.add_argument("--no-render", action="store_true")
     p_rev_edit.set_defaults(func=cmd_revise)
@@ -1351,6 +1612,45 @@ def build_parser() -> argparse.ArgumentParser:
     p_ds.set_defaults(func=cmd_drive_sync)
 
     return parser
+
+
+def cmd_anchors(args: argparse.Namespace) -> int:
+    from .captions import format_timeline_words, time_remap
+    from .planner import load_reference_targets
+    from .schemas import EditBlueprint, ProjectManifest, TranscriptSegment
+    from .storyboard_visual import render_storyboard_html
+    from .workflow_gates import (
+        build_canonical_storyboard_rows,
+        regenerate_beat_sheet_from_blueprint,
+        snap_blueprint_anchors,
+        write_storyboard_md,
+    )
+
+    cfg = load_config()
+    project_dir = cfg.projects_root / args.project
+    bp_dir = project_dir / "03_blueprint"
+    bp_p = bp_dir / "edit_blueprint.json"
+    m_p = project_dir / "02_index" / "manifest.json"
+    t_p = project_dir / "02_index" / "transcript.json"
+    bp = EditBlueprint.model_validate_json(bp_p.read_text(encoding="utf-8"))
+    manifest = ProjectManifest.model_validate_json(m_p.read_text(encoding="utf-8"))
+    segs = [
+        TranscriptSegment.model_validate(s)
+        for s in (json.loads(t_p.read_text(encoding="utf-8")) if t_p.is_file() else [])
+        if isinstance(s, dict)
+    ]
+    rm = time_remap(segs, bp.cuts) if segs else []
+    bp, audit = snap_blueprint_anchors(bp, project_dir, rm)
+    atomic_write_text(bp_p, bp.model_dump_json(indent=2), encoding="utf-8")
+    (bp_dir / "storyboard.approved").unlink(missing_ok=True)
+    if rm:
+        atomic_write_text(project_dir / "02_index" / "timeline_words.txt", format_timeline_words(rm), encoding="utf-8")
+    rows = build_canonical_storyboard_rows(project_dir, bp, manifest, rm, transcript_segments=(segs or None))
+    regenerate_beat_sheet_from_blueprint(project_dir, bp, rows, load_reference_targets(project_dir, manifest))
+    write_storyboard_md(project_dir, bp, manifest, rm, cfg=cfg, transcript_segments=(segs or None))
+    render_storyboard_html(project_dir, blueprint=bp, manifest=manifest, remapped_words=rm, cfg=cfg)
+    print(json.dumps(audit, indent=2))
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -49,12 +49,16 @@ def test_excluded_flag_set_and_resolvers_skip_excluded(tmp_path: Path, monkeypat
     assert rows["packs/motion_background/x2download.app-loop.mp4"]["excluded"] == "true"
     assert rows["sfx/boom_library_whoosh.wav"]["excluded"] == "true"
 
-    # Resolvers & search must skip excluded files without deleting them
+    # Flag off by default: resolvers allow excluded assets; flag on: resolvers skip excluded files without deleting them
     assert rip_overlay.exists()
     assert bad_sfx.exists()
-    assert resolve_overlay_path("x2download.app-loop.mp4", proj, cfg) is None
-    assert resolve_sfx_path("boom_library_whoosh.wav", proj, cfg) is None
-    search_res = search_global_library("boom_library", cfg)
+    assert resolve_overlay_path("x2download.app-loop.mp4", proj, cfg) == rip_overlay
+    assert resolve_sfx_path("boom_library_whoosh.wav", proj, cfg) == bad_sfx
+
+    cfg_on = cfg.__class__(**{**cfg.__dict__, "enforce_license_gate": True})
+    assert resolve_overlay_path("x2download.app-loop.mp4", proj, cfg_on) is None
+    assert resolve_sfx_path("boom_library_whoosh.wav", proj, cfg_on) is None
+    search_res = search_global_library("boom_library", cfg_on)
     assert search_res["local"] == []
 
 
@@ -151,7 +155,17 @@ def test_client_delivery_blocks_unknown_license_while_default_warns(tmp_path: Pa
 
     approve_storyboard(proj)
 
-    # With --client-delivery, cli render blocks BEFORE render_final_mp4 runs
+    # Flag off by default: neither client_delivery nor default render blocks on unknown license
+    with patch("tools.video_editor.cli.render_final_mp4", return_value={"passed": True}) as mock_render, patch(
+        "tools.video_editor.planner.audit_beat_sheet_coverage", return_value=[]
+    ), patch("tools.video_editor.cli.run_preflight") as mock_pre:
+        mock_pre.return_value.remotion_ready = False
+        rc_off = cli.main(["render", "--project", "p_client", "--yes-ffmpeg-cards"])
+        assert rc_off == 0
+        assert mock_render.called
+
+    # Flag ON: with --client-delivery, cli render blocks BEFORE render_final_mp4 runs
+    monkeypatch.setenv("VIDEO_EDITOR_ENFORCE_LICENSE_GATE", "true")
     with patch("tools.video_editor.cli.render_final_mp4") as mock_render, patch(
         "tools.video_editor.planner.audit_beat_sheet_coverage", return_value=[]
     ):

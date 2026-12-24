@@ -57,7 +57,10 @@ def test_audit_used_assets_flags_disallowed_project_audio_and_overlay_in_longfor
         mentor_council=["qa"],
         lead_editor="qa",
     )
-    res = audit_used_assets_for_risk(bp, mf, proj, cfg, target_format="format_2_youtube")
+    res_off = audit_used_assets_for_risk(bp, mf, proj, cfg, target_format="format_2_youtube")
+    assert res_off["blocked"] is False
+    cfg_on = replace(cfg, enforce_license_gate=True)
+    res = audit_used_assets_for_risk(bp, mf, proj, cfg_on, target_format="format_2_youtube")
     flagged_roles = {a["role"] for a in res["unknown_assets"]}
     assert res["blocked"] is True
     assert {"sfx", "music", "texture_overlay"}.issubset(flagged_roles), res
@@ -77,8 +80,10 @@ def test_resolve_ambient_path_enforces_copyright_gate_on_project_audio(tmp_path:
     (proj / "01_input" / "audio" / "clip_cafe_amb.wav").write_bytes(b"RIFF0000WAVEfmt ")
     (proj / "01_input" / "audio" / "giphy_amb.wav").write_bytes(b"RIFF0000WAVEfmt ")
 
-    assert resolve_ambient_path("clip_cafe_amb", proj, cfg, target_format="format_1_shorts") is None
-    assert resolve_ambient_path("giphy_amb", proj, cfg, target_format="format_2_youtube") is None
+    assert resolve_ambient_path("clip_cafe_amb", proj, cfg, target_format="format_1_shorts") is not None
+    cfg_on = replace(cfg, enforce_license_gate=True)
+    assert resolve_ambient_path("clip_cafe_amb", proj, cfg_on, target_format="format_1_shorts") is None
+    assert resolve_ambient_path("giphy_amb", proj, cfg_on, target_format="format_2_youtube") is None
 
 
 def test_enforce_copyright_free_handles_multi_whitespace_not_copyrighted() -> None:

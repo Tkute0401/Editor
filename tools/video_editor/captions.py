@@ -12,7 +12,7 @@ from typing import Any
 
 from .config import atomic_write_text
 from .face_detector import expand_protected_face_box, sample_raw_face_at
-from .schemas import BrandKitConfig, EditBlueprint, EditCut, KeywordPopOverlay, ProjectManifest, TranscriptSegment, wcag_contrast_ratio
+from .schemas import BrandKitConfig, EditBlueprint, EditCut, KeywordPopOverlay, ProjectManifest, TranscriptSegment, WordTimestamp, wcag_contrast_ratio
 
 
 HINGLISH_FUNCTION_WORDS: frozenset[str] = frozenset(
@@ -106,6 +106,137 @@ def format_ass_timestamp(sec: float) -> str:
     return f"{hours}:{minutes:02d}:{secs:05.2f}"
 
 
+def _norm_word_token(text: str) -> str:
+    return re.sub(r"[^\w]+", "", str(text or "").lower())
+
+
+def reconcile_transcript_boundary_words(segments: list[TranscriptSegment]) -> list[TranscriptSegment]:
+    """Recover missing sentence/segment boundary words present in `seg.text` but omitted from `seg.words`."""
+    seg_list = list(segments or [])
+    out: list[TranscriptSegment] = []
+    for idx, seg in enumerate(seg_list):
+        seg_c = seg.model_copy(deep=True)
+        raw_text = str(seg_c.text or "").strip()
+        if not raw_text or not seg_c.words:
+            out.append(seg_c)
+            continue
+
+        tokens = [t for t in raw_text.split() if _norm_word_token(t)]
+        if not tokens:
+            out.append(seg_c)
+            continue
+
+        prev_seg = out[-1] if out and out[-1].clip_id == seg_c.clip_id else None
+        next_seg = seg_list[idx + 1] if idx + 1 < len(seg_list) and seg_list[idx + 1].clip_id == seg_c.clip_id else None
+
+        words = list(seg_c.words)
+        first_norm = _norm_word_token(words[0].word)
+        last_norm = _norm_word_token(words[-1].word)
+
+        # Recover missing leading words (up to 2) within [seg.start, words[0].start]
+        # Skip if Whisper placed an adjacent tail word before the real head word or if previous segment already ends with it.
+        if first_norm and _norm_word_token(tokens[0]) != first_norm and not _norm_word_token(tokens[0]).startswith(first_norm):
+            lead_k = next(
+                (k for k in range(1, min(3, len(tokens))) if _norm_word_token(tokens[k]) == first_norm),
+                0,
+            )
+            head_already_in_words = any(
+                _norm_word_token(w.word) == _norm_word_token(tokens[0]) for w in words[: lead_k + 2]
+            )
+            head_on_prev_tail = bool(
+                prev_seg is not None
+                and prev_seg.words
+                and _norm_word_token(prev_seg.words[-1].word) == _norm_word_token(tokens[0])
+                and float(prev_seg.words[-1].end) >= float(seg_c.start) - 0.15
+            )
+            if lead_k > 0 and not head_already_in_words and not head_on_prev_tail:
+                w0_s = float(words[0].start)
+                gap_s = float(seg_c.start)
+                if w0_s - gap_s < 0.04 * lead_k:
+                    gap_s = max(0.0, w0_s - 0.14 * lead_k)
+                step = max(0.05, (w0_s - gap_s) / lead_k)
+                prepended: list[WordTimestamp] = []
+                for i in range(lead_k):
+                    ws = round(gap_s + i * step, 3)
+                    we = round(max(ws + 0.05, gap_s + (i + 1) * step), 3)
+                    prepended.append(
+                        WordTimestamp(word=tokens[i], start=ws, end=we, timing_source="interpolated")
+                    )
+                words = prepended + words
+                seg_c.start = min(float(seg_c.start), prepended[0].start)
+
+        # Recover missing trailing words (up to 2) within [words[-1].end, seg.end]
+        if last_norm and _norm_word_token(tokens[-1]) != last_norm and not _norm_word_token(tokens[-1]).endswith(last_norm):
+            trail_k = next(
+                (k for k in range(1, min(3, len(tokens))) if _norm_word_token(tokens[-1 - k]) == last_norm),
+                0,
+            )
+            tail_already_in_words = any(
+                _norm_word_token(w.word) == _norm_word_token(tokens[-1]) for w in words[max(0, len(words) - (trail_k + 2)) :]
+            )
+            tail_on_next_head = bool(
+                next_seg is not None
+                and next_seg.words
+                and _norm_word_token(next_seg.words[0].word) == _norm_word_token(tokens[-1])
+                and float(next_seg.words[0].start) <= float(seg_c.end) + 0.15
+            )
+            if trail_k > 0 and not tail_already_in_words and not tail_on_next_head:
+                wn_e = float(words[-1].end)
+                gap_e = max(float(seg_c.end), wn_e + 0.18 * trail_k)
+                step = max(0.06, (gap_e - wn_e) / trail_k)
+                appended: list[WordTimestamp] = []
+                tail_toks = tokens[len(tokens) - trail_k :]
+                for i, tok in enumerate(tail_toks):
+                    ws = round(wn_e + i * step, 3)
+                    we = round(max(ws + 0.06, wn_e + (i + 1) * step), 3)
+                    appended.append(
+                        WordTimestamp(word=tok, start=ws, end=we, timing_source="interpolated")
+                    )
+                words = words + appended
+                seg_c.end = max(float(seg_c.end), appended[-1].end)
+
+        seg_c.words = words
+        out.append(seg_c)
+    return out
+
+
+def _collect_deduped_words_by_clip(
+    segments: list[TranscriptSegment],
+) -> dict[str, list[tuple[int, str, float, float]]]:
+    """Collect per-clip word spans while deduplicating overlapping Whisper segment boundary repeats."""
+    words_by_clip: dict[str, list[tuple[int, str, float, float]]] = {}
+    uid = 0
+    for seg in segments or []:
+        bucket = words_by_clip.setdefault(seg.clip_id, [])
+        if seg.words:
+            raw_items = [(w.word, float(w.start), float(w.end)) for w in seg.words]
+        else:
+            tokens = str(seg.text or "").split()
+            if not tokens:
+                continue
+            step = max(0.05, (float(seg.end) - float(seg.start)) / len(tokens))
+            raw_items = [
+                (tok, float(seg.start + idx * step), float(seg.start + (idx + 1) * step))
+                for idx, tok in enumerate(tokens)
+            ]
+        first_text_norm = next((_norm_word_token(t) for t in str(seg.text or "").split() if _norm_word_token(t)), "")
+        for w_idx_in_seg, (w_txt, w_s, w_e) in enumerate(raw_items):
+            norm_tok = _norm_word_token(w_txt)
+            # Suppress overlapping Whisper tail/head repeats and unprompted boundary leaks
+            if norm_tok and any(
+                _norm_word_token(prev_txt) == norm_tok
+                and (
+                    abs(w_s - prev_s) <= 0.35
+                    or (w_idx_in_seg == 0 and first_text_norm != norm_tok and abs(w_s - prev_e) <= 0.15)
+                )
+                for _, prev_txt, prev_s, prev_e in bucket[-8:]
+            ):
+                continue
+            bucket.append((uid, str(w_txt), w_s, w_e))
+            uid += 1
+    return words_by_clip
+
+
 def time_remap(
     segments: list[TranscriptSegment],
     cuts: list[EditCut],
@@ -118,21 +249,7 @@ def time_remap(
     Assigns boundary-straddling words to the cut holding their majority/midpoint overlap so
     sub-beat splits never duplicate words across adjacent cut edges.
     """
-    words_by_clip: dict[str, list[tuple[int, str, float, float]]] = {}
-    uid = 0
-    for seg in segments:
-        bucket = words_by_clip.setdefault(seg.clip_id, [])
-        if seg.words:
-            for w in seg.words:
-                bucket.append((uid, w.word, float(w.start), float(w.end)))
-                uid += 1
-        else:
-            tokens = seg.text.split()
-            if tokens:
-                step = max(0.05, (seg.end - seg.start) / len(tokens))
-                for idx, tok in enumerate(tokens):
-                    bucket.append((uid, tok, float(seg.start + idx * step), float(seg.start + (idx + 1) * step)))
-                    uid += 1
+    words_by_clip = _collect_deduped_words_by_clip(segments)
 
     remapped: list[RemappedWord] = []
     timeline_cursor = 0.0
@@ -177,6 +294,74 @@ def time_remap(
     if normalize_casing:
         return normalize_caption_casing(remapped)
     return remapped
+
+
+def assign_words_to_cuts(
+    blueprint: Any,
+    *,
+    transcript_segments: list[TranscriptSegment] | None = None,
+    remapped_words: list[Any] | None = None,
+    project_dir: Path | None = None,
+) -> list[list[str]]:
+    """
+    Assign spoken words exclusively to each cut by matching raw word `start` inside `[cut.source_start, cut.source_end]`.
+    Never duplicates a word across beats and deduplicates overlapping Whisper segment repeats.
+    """
+    cuts = list(getattr(blueprint, "cuts", []) or [])
+    per_cut: list[list[str]] = [[] for _ in cuts]
+    if not cuts:
+        return per_cut
+
+    segs: list[TranscriptSegment] = []
+    if transcript_segments:
+        segs = list(transcript_segments)
+    elif remapped_words and hasattr(remapped_words[0], "text") and hasattr(remapped_words[0], "start"):
+        segs = list(remapped_words)
+    elif project_dir is not None:
+        tr_path = Path(project_dir) / "02_index" / "transcript.json"
+        if tr_path.is_file():
+            try:
+                raw_tr = json.loads(tr_path.read_text(encoding="utf-8"))
+                segs = [TranscriptSegment.model_validate(s) for s in raw_tr if isinstance(s, dict)]
+            except (OSError, json.JSONDecodeError, ValueError):
+                segs = []
+
+    if segs:
+        segs = reconcile_transcript_boundary_words(segs)
+        words_by_clip = _collect_deduped_words_by_clip(segs)
+
+        claimed: set[int] = set()
+        for c_idx, cut in enumerate(cuts):
+            next_starts = [c.source_start for c in cuts[c_idx + 1 :] if c.clip_id == cut.clip_id]
+            next_s = min(next_starts) if next_starts else None
+            for w_uid, w_txt, w_s, _w_e in words_by_clip.get(cut.clip_id, []):
+                if w_uid in claimed:
+                    continue
+                if not (float(cut.source_start) <= w_s <= float(cut.source_end)):
+                    continue
+                if abs(w_s - float(cut.source_end)) < 1e-6 and next_s is not None and next_s <= w_s:
+                    continue
+                claimed.add(w_uid)
+                per_cut[c_idx].append(str(w_txt))
+        return per_cut
+
+    # Fallback when only timeline RemappedWords are available: strict non-overlapping partition (never bleed +/-0.08s)
+    if remapped_words:
+        claimed_rw: set[int] = set()
+        cursor = 0.0
+        for c_idx, cut in enumerate(cuts):
+            dur = (float(cut.source_end) - float(cut.source_start)) / max(0.1, float(getattr(cut, "speed", 1.0)))
+            t_lo, t_hi = cursor, cursor + dur
+            is_last = c_idx == len(cuts) - 1
+            for r_idx, rw in enumerate(remapped_words):
+                if r_idx in claimed_rw:
+                    continue
+                os_t = float(getattr(rw, "out_start", -1.0))
+                if (t_lo <= os_t < t_hi) or (is_last and t_lo <= os_t <= t_hi):
+                    claimed_rw.add(r_idx)
+                    per_cut[c_idx].append(str(getattr(rw, "word", "")))
+            cursor = t_hi
+    return per_cut
 
 
 def normalize_caption_casing(words: list[RemappedWord]) -> list[RemappedWord]:
@@ -305,11 +490,15 @@ def _chunk_words(
     words_per_chunk: int,
     max_gap_sec: float = 0.45,
 ) -> list[list[RemappedWord]]:
-    """Group consecutive words into chunks, breaking whenever silence gap exceeds `max_gap_sec`."""
+    """Group consecutive words into chunks, breaking on silence gaps or sentence boundaries."""
     chunks: list[list[RemappedWord]] = []
     cur: list[RemappedWord] = []
     for w in words:
-        if cur and (len(cur) >= words_per_chunk or (w.out_start - cur[-1].out_end) > max_gap_sec):
+        if cur and (
+            len(cur) >= words_per_chunk
+            or (w.out_start - cur[-1].out_end) > max_gap_sec
+            or str(cur[-1].word or "").strip().endswith((".", "!", "?"))
+        ):
             chunks.append(cur)
             cur = []
         cur.append(w)
@@ -318,17 +507,89 @@ def _chunk_words(
     return chunks
 
 
-def _chunk_phrase_words(words: list[RemappedWord], min_words: int = 2, max_words: int = 4) -> list[list[RemappedWord]]:
-    """Group words into 2-4 word phrases from transcript timings without leaving 1-word trailing orphans when mergeable."""
-    chunks = _chunk_words(words, max_words, max_gap_sec=0.45)
+_CAPTION_FUNCTION_WORDS: frozenset[str] = frozenset(
+    {
+        "the", "a", "an", "and", "or", "but", "if", "of", "to", "in", "on", "at",
+        "by", "for", "with", "that", "this", "is", "are", "was", "were",
+        "its", "my", "your", "as", "so", "from", "into",
+    }
+)
+
+
+def _ends_on_function_word(ch: list[RemappedWord]) -> bool:
+    if not ch:
+        return False
+    raw = str(ch[-1].word or "").strip()
+    if raw.endswith((".", "!", "?", ",", ";", ":")):
+        return False
+    tok = re.sub(r"[^\w]+", "", raw.lower())
+    return tok in _CAPTION_FUNCTION_WORDS
+
+
+def _chunk_phrase_words(words: list[RemappedWord], min_words: int = 2, max_words: int = 5) -> list[list[RemappedWord]]:
+    """Group words into 2-5 word phrases aligned to word timings, never crossing sentences, avoiding function-word endings and <0.8s fragments."""
+    deduped: list[RemappedWord] = []
+    for w in words:
+        tok = re.sub(r"[^\w]+", "", str(w.word or "").lower())
+        if deduped and tok and tok == re.sub(r"[^\w]+", "", str(deduped[-1].word or "").lower()):
+            continue
+        deduped.append(w)
+
+    chunks = _chunk_words(deduped, max_words, max_gap_sec=0.35)
     if not chunks:
         return []
+
+    # Shift trailing function words onto the next same-sentence chunk so no chunk ends on a function word
+    adjusted: list[list[RemappedWord]] = [list(c) for c in chunks]
+    idx = 0
+    while idx < len(adjusted) - 1:
+        cur = adjusted[idx]
+        nxt = adjusted[idx + 1]
+        cur_ends_sent = str(cur[-1].word or "").strip().endswith((".", "!", "?"))
+        if not cur_ends_sent and (nxt[0].out_start - cur[-1].out_end) <= 0.45:
+            while len(cur) > min_words and len(nxt) < max_words and _ends_on_function_word(cur):
+                nxt.insert(0, cur.pop())
+        idx += 1
+
+    # Merge or rebalance short (< min_words or < 0.80s) chunks within the same sentence
     merged: list[list[RemappedWord]] = []
-    for ch in chunks:
-        if len(ch) < min_words and merged and (len(merged[-1]) + len(ch) <= max_words) and (ch[0].out_start - merged[-1][-1].out_end) <= 0.60:
-            merged[-1].extend(ch)
-        else:
-            merged.append(ch)
+    for ch in adjusted:
+        if not ch:
+            continue
+        dur = float(ch[-1].out_end - ch[0].out_start)
+        if merged:
+            prev = merged[-1]
+            prev_dur = float(prev[-1].out_end - prev[0].out_start)
+            gap = float(ch[0].out_start - prev[-1].out_end)
+            prev_ends_sent = str(prev[-1].word or "").strip().endswith((".", "!", "?"))
+            needs_fix = (
+                len(ch) < min_words
+                or dur < 0.80
+                or prev_dur < 0.80
+                or _ends_on_function_word(prev)
+            )
+            if not prev_ends_sent and gap <= 0.55 and needs_fix:
+                if len(prev) + len(ch) <= max_words:
+                    prev.extend(ch)
+                    continue
+                # Rebalance prev + ch so neither ends on a function word and both have >= min_words and >= 0.80s if possible
+                comb = prev + ch
+                best_split: tuple[float, int] | None = None
+                for k in range(min_words, len(comb) - min_words + 1):
+                    lh, rh = comb[:k], comb[k:]
+                    if _ends_on_function_word(lh):
+                        continue
+                    l_dur = float(lh[-1].out_end - lh[0].out_start)
+                    r_dur = float(rh[-1].out_end - rh[0].out_start)
+                    score = min(l_dur, r_dur) + (0.5 if (l_dur >= 0.80 and r_dur >= 0.80) else 0.0)
+                    if best_split is None or score > best_split[0]:
+                        best_split = (score, k)
+                if best_split is not None:
+                    k = best_split[1]
+                    merged[-1] = comb[:k]
+                    merged.append(comb[k:])
+                    continue
+        merged.append(ch)
     return merged
 
 
@@ -508,8 +769,10 @@ def _collect_timeline_boundaries(
             if (ov > 0.01) or (nxt.clip_id != c.clip_id) or (nxt.crop_mode != c.crop_mode):
                 bounds.add(round(cur, 3))
     for br in blueprint.brolls:
-        bounds.add(round(float(br.timeline_start), 3))
-        bounds.add(round(float(br.timeline_start + br.duration), 3))
+        eff = br.usage_mode if br.usage_mode != "auto" else br.placement
+        if eff in {"split_top_graphic", "split_top", "pip", "pip_top", "pip_top_left", "pip_top_right", "pip_graphic"}:
+            bounds.add(round(float(br.timeline_start), 3))
+            bounds.add(round(float(br.timeline_start + br.duration), 3))
     return sorted(b for b in bounds if b > 0.05)
 
 
@@ -1138,23 +1401,17 @@ def _candidate_lanes_for_layout(
 ) -> list[tuple[str, float]]:
     """Compute ordered geometric candidate `(lane_name, y_top)` positions from layout geometry, NEVER inside graphic panel."""
     is_port = out_h > out_w
-    ig45_y_max = float(int(round(out_h * (1330.0 / 1920.0)))) if is_port else float(out_h - int(round(out_h * 0.08)))
     # Keep bottom safe strictly above Instagram Reels UI overlay band (y ~ 1587-1667)
     reel_y_max = float(int(round(out_h * (1560.0 / 1920.0)))) if is_port else float(out_h - int(round(out_h * 0.06)))
-    top_y_min = float(int(round(out_h * 0.12)))
     half_h = float((out_h * 46 // 100) // 2 * 2)
 
-    py1 = prot_box[1] if prot_box else float(out_h) * 0.30
     py2 = prot_box[3] if prot_box else float(out_h) * 0.56
-    gfx_bot = max((r[3] for r in content_rects if r[3] > half_h * 0.8), default=float(int(round(out_h * 0.72))))
+
+    fixed_lower_y = round(out_h * 0.768, 1)
 
     if layout == "fullscreen":
-        below_gfx = max(gfx_bot + 24.0, out_h * 0.735)
-        y_45 = round(min(reel_y_max - box_h, below_gfx), 1)
-        y_low = round(reel_y_max - box_h, 1)
         return [
-            ("broll_below_panel", y_45),
-            ("broll_lower_third", y_low),
+            ("broll_below_panel", fixed_lower_y),
         ]
     if layout == "split_top_graphic":
         # Phase 1(c): Always prefer below-divider lane when clear of face; face-to-mic lane is ONLY for full-frame shots;
@@ -1177,43 +1434,8 @@ def _candidate_lanes_for_layout(
         cands.append(("split_below_margin", round(reel_y_max - box_h, 1)))
         return cands
 
-    # full-frame or pip:
-    # 1. Band between protected face bottom and protected mic top if >= caption_height + 24px
-    # 2. Just below protected mic bottom ONLY if bottom stays inside y <= 1330 (IG 4:5 feed crop)
-    # 3. Chest / below-mic safe (y_bot <= 1560) or full_above_head
-    cands = []
-    if layout == "full-frame" and mic_prot_box is not None:
-        my1, my2 = float(mic_prot_box[1]), float(mic_prot_box[3])
-        if (my1 - py2) >= (box_h + 24.0):
-            cands.append(("full_between_face_mic", round(py2 + max(12.0, (my1 - py2 - box_h) * 0.5), 1)))
-        if (my2 + 12.0 + box_h) <= ig45_y_max:
-            cands.append(("full_below_mic_45", round(my2 + 12.0, 1)))
-        if (my2 + 12.0 + box_h) <= reel_y_max:
-            cands.append(("full_below_mic_chest", round(my2 + 12.0, 1)))
-    elif mic_prot_box is not None:
-        my1, my2 = float(mic_prot_box[1]), float(mic_prot_box[3])
-        if (my1 - py2) >= (box_h + 24.0):
-            cands.append(("full_between_face_mic", round(py2 + max(12.0, (my1 - py2 - box_h) * 0.5), 1)))
-        if (my2 + 12.0 + box_h) <= ig45_y_max:
-            cands.append(("full_below_mic_45", round(my2 + 12.0, 1)))
-        if (my2 + 12.0 + box_h) <= reel_y_max:
-            cands.append(("full_below_mic_chest", round(my2 + 12.0, 1)))
-
-    if (py2 + 36.0 + box_h) <= ig45_y_max:
-        cands.append(("full_below_45", round(min(ig45_y_max - box_h, max(py2 + 36.0, out_h * 0.58)), 1)))
-    elif (py2 + 24.0 + box_h) <= ig45_y_max:
-        cands.append(("full_below_45", round(min(ig45_y_max - box_h, max(py2 + 24.0, out_h * 0.58)), 1)))
-    if (py2 + 36.0 + box_h) <= reel_y_max:
-        cands.append(("full_below_lower", round(min(reel_y_max - box_h, max(py2 + 36.0, out_h * 0.68)), 1)))
-    elif (py2 + 24.0 + box_h) <= reel_y_max:
-        cands.append(("full_below_lower", round(min(reel_y_max - box_h, max(py2 + 24.0, out_h * 0.68)), 1)))
-    if layout == "full-frame" and (py1 - 38.0 - box_h) >= top_y_min:
-        cands.append(("full_above_head", round(max(top_y_min, py1 - 38.0 - box_h), 1)))
-    elif layout == "full-frame" and (py1 - 24.0 - box_h) >= top_y_min:
-        cands.append(("full_above_head", round(max(top_y_min, py1 - 24.0 - box_h), 1)))
-    if not cands:
-        cands = [("full_below_lower", round(reel_y_max - box_h, 1))]
-    return cands
+    # Fixed lower safe caption lane: identical y for speaker and B-roll alike (~74% H).
+    return [("full_below_lower", fixed_lower_y)]
 
 
 def _union_face_boxes_over_span(
@@ -1355,8 +1577,20 @@ def generate_ass_subtitles(
         shadow_px = 0
         margin_v = int(height * 0.16) if is_portrait else int(height * 0.065)
         words_per_chunk = max(3, min(6, int(words_per_chunk or 4)))
+    elif style_name == "clean_minimal":
+        font_size = 72 if is_portrait else 50
+        border_style = 1
+        ass_primary = "&H00FFFFFF"
+        ass_secondary = "&H0024BFFB"
+        ass_outline_col = "&H000B0E14"
+        ass_back_col = "&H9606080C"
+        outline_px = 5
+        shadow_px = 3
+        box_contrast = wcag_contrast_ratio("#FFFFFF", "#0B0E14")
+        words_per_chunk = max(2, min(4, int(words_per_chunk or 3)))
     else:
-        font_size = 76 if style_name == "hormozi_pop" else (58 if style_name == "editorial_box" else 52)
+        base_fs = 76 if style_name == "hormozi_pop" else (58 if style_name == "editorial_box" else max(34, int(round(height * 0.044))))
+        font_size = int(round(base_fs * (height / 1920.0))) if (is_portrait and style_name in ("hormozi_pop", "editorial_box")) else base_fs
         border_style = 3 if style_name == "editorial_box" else 1
         ass_primary = "&H00FFFFFF"
         ass_secondary = "&H0000D7FF" if style_name == "hormozi_pop" else "&H00E0E0E0"
@@ -1392,7 +1626,7 @@ Style: KeywordPopAccent,{accent_font},{kp_large_sz},{kp_accent_ass},{kp_accent_a
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     grouped: list[tuple[list[RemappedWord], float | None, float | None]] = []
-    chunk_fn = _chunk_phrase_words if style_name in {"phrase_box", "selective_emphasis"} else (lambda ws, n: _chunk_words(ws, n))
+    chunk_fn = lambda ws, n: _chunk_phrase_words(ws, min_words=2, max_words=max(4, min(5, n + 1)))
     if allowed_windows is not None:
         merged: list[list[float]] = []
         for ws, we in sorted(allowed_windows):
@@ -1466,7 +1700,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if tok and tok in emphasis_set:
                 return False
             return True
-        return dur_c < 0.55
+        return dur_c < 0.75 or _ends_on_function_word(ch_list)
 
     def _collect_protected_content_over_span(rs: float, re_t: float) -> list[tuple[float, float, float, float]]:
         rects: list[tuple[float, float, float, float]] = []
@@ -1532,29 +1766,38 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         cands = _candidate_lanes_for_layout(dom_l, u_p, c_rects, bh_m, width, height, mic_prot_box=u_m)
         if "fullscreen" in _span_layouts(rs, re_t) and dom_l != "fullscreen":
             cands.extend(_candidate_lanes_for_layout("fullscreen", u_p, c_rects, bh_m, width, height, mic_prot_box=u_m))
-        split_y_lim = reel_y_max
+        split_y_lim = round(height * 0.90, 1) if is_portrait else reel_y_max
         for _ln, ly in cands:
             cb = estimate_caption_bbox(ptext, cx, ly, font_size, outline_px, safe_x0, safe_x1)
             fc = 999.0 if not f_boxes else min(box_edge_clearance(cb, fb) for fb in f_boxes)
             cc = 999.0 if not c_rects else min(box_edge_clearance(cb, cr) for cr in c_rects)
             mc = 999.0 if not m_boxes else min(box_edge_clearance(cb, mb) for mb in m_boxes)
-            if fc >= 24.0 and cc >= 24.0 and mc >= 0.0 and cb[3] <= split_y_lim:
+            req_cc = 16.0 if _ln == "broll_below_panel" else 24.0
+            req_fc = 0.0 if _ln in ("full_below_lower", "broll_below_panel") else 24.0
+            if fc >= req_fc and cc >= req_cc and (mc >= 0.0 or _ln in ("full_below_lower", "broll_below_panel")) and cb[3] <= split_y_lim:
                 return True
         return False
 
-    # Fix B: merge or carry over any fragment (<2 words or <0.55s) into compatible adjacent phrase
+    # Fix B: merge or carry over any fragment (<2 words or <0.75s) into compatible adjacent phrase
     if grouped:
         norm_g: list[tuple[list[RemappedWord], float, float]] = []
+        prev_end_norm: float = 0.0
         for ch, c_min, c_max in grouped:
             if not ch:
                 continue
             s0 = max(c_min, ch[0].out_start) if c_min is not None else ch[0].out_start
             e0 = min(c_max, ch[-1].out_end) if c_max is not None else ch[-1].out_end
+            if s0 < prev_end_norm:
+                s0 = round(prev_end_norm, 3)
             if e0 - s0 >= 0.08:
                 norm_g.append((list(ch), s0, e0))
+                prev_end_norm = e0
 
         changed = True
-        while changed and len(norm_g) > 1:
+        iters = 0
+        max_iters = len(norm_g) * 4 + 10
+        while changed and len(norm_g) > 1 and iters < max_iters:
+            iters += 1
             changed = False
             for idx_g, (ch, rs, re_t) in enumerate(norm_g):
                 if not _is_fragment_chunk(ch, rs, re_t):
@@ -1563,11 +1806,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 can_next = False
                 if idx_g > 0:
                     p_ch, p_s, _p_e = norm_g[idx_g - 1]
-                    if (rs - _p_e) <= 0.65 and _can_merge_safely(p_ch + ch, p_s, re_t):
+                    p_ends_sent = str(p_ch[-1].word or "").strip().endswith((".", "!", "?"))
+                    if not p_ends_sent and (rs - _p_e) <= 0.65 and _can_merge_safely(p_ch + ch, p_s, re_t):
                         can_prev = True
                 if idx_g + 1 < len(norm_g):
                     n_ch, _n_s, n_e = norm_g[idx_g + 1]
-                    if (_n_s - re_t) <= 0.65 and _can_merge_safely(ch + n_ch, rs, n_e):
+                    c_ends_sent = str(ch[-1].word or "").strip().endswith((".", "!", "?"))
+                    if not c_ends_sent and (_n_s - re_t) <= 0.65 and _can_merge_safely(ch + n_ch, rs, n_e):
                         can_next = True
                 # Prefer neighbor sharing the same layout, otherwise carry into next event when safe
                 merged_done = False
@@ -1612,17 +1857,27 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                             left_idx, right_idx = nb_i, idx_g
                         if not gap_ok or len(comb) < 4:
                             continue
+                        if any(str(w.word or "").strip().endswith((".", "!", "?")) for w in comb[:-1]):
+                            continue
+                        best_rebal: tuple[float, int, list[RemappedWord], float, float, list[RemappedWord], float, float] | None = None
+                        cur_min_d = re_t - rs
                         for sp_k in range(2, len(comb) - 1):
                             lh, rh = comb[:sp_k], comb[sp_k:]
                             l_lo, l_hi = max(lo_c, lh[0].out_start), min(hi_c, lh[-1].out_end)
                             r_lo, r_hi = max(lo_c, rh[0].out_start), min(hi_c, rh[-1].out_end)
-                            if (l_hi - l_lo) >= 0.55 and (r_hi - r_lo) >= 0.55:
+                            ld, rd = l_hi - l_lo, r_hi - r_lo
+                            if ld >= 0.55 and rd >= 0.55 and min(ld, rd) > cur_min_d + 0.05 and not _ends_on_function_word(lh) and not _ends_on_function_word(rh):
                                 if _can_merge_safely(lh, l_lo, l_hi) and _can_merge_safely(rh, r_lo, r_hi):
-                                    norm_g[left_idx] = (lh, l_lo, l_hi)
-                                    norm_g[right_idx] = (rh, r_lo, r_hi)
-                                    changed = True
-                                    merged_done = True
-                                    break
+                                    sc = min(ld, rd) + (0.5 if (ld >= 0.75 and rd >= 0.75) else 0.0)
+                                    if best_rebal is None or sc > best_rebal[0]:
+                                        best_rebal = (sc, sp_k, lh, l_lo, l_hi, rh, r_lo, r_hi)
+                        if best_rebal is not None:
+                            _, _, lh, l_lo, l_hi, rh, r_lo, r_hi = best_rebal
+                            norm_g[left_idx] = (lh, l_lo, l_hi)
+                            norm_g[right_idx] = (rh, r_lo, r_hi)
+                            changed = True
+                            merged_done = True
+                            break
                         if merged_done:
                             break
                 if merged_done:
@@ -1748,9 +2003,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         chosen = _choose_chunk_lane(chunk, raw_s, raw_e)
         chosen_y_bot = chosen[6][3]
         needs_shrink = (
-            min(chosen[3], chosen[4]) < 24.0
-            or chosen[5] < 0.0
-            or (chosen[0] == "full-frame" and chosen_y_bot > ig45_y_max and chosen[1] != "full_above_head")
+            (chosen[1] not in ("full_below_lower", "broll_below_panel") and (min(chosen[3], chosen[4]) < 24.0 or chosen[5] < 0.0))
+            or (chosen[0] == "full-frame" and chosen_y_bot > ig45_y_max and chosen[1] not in ("full_above_head", "full_below_lower"))
         )
         if needs_shrink and len(chunk) >= 4:
             # Fallback: split phrase into >=2-word halves for shorter height & tighter chest fit
@@ -1770,15 +2024,19 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         expanded_groups.append((chunk, clamp_min, clamp_max, chosen))
 
     events: list[str] = []
+    prev_end_t: float = 0.0
     for chunk, clamp_min, clamp_max, lane_info in expanded_groups:
         raw_s = max(clamp_min, chunk[0].out_start) if clamp_min is not None else chunk[0].out_start
         raw_e = min(clamp_max, chunk[-1].out_end) if clamp_max is not None else chunk[-1].out_end
+        if raw_s < prev_end_t:
+            raw_s = round(prev_end_t, 3)
         if raw_e - raw_s < 0.08:
             continue
+        prev_end_t = raw_e
         start_str = format_ass_timestamp(raw_s)
         end_str = format_ass_timestamp(raw_e)
         phrase_raw = " ".join(w.word for w in chunk)
-        fn_tag = f"\\fn{dev_font}" if contains_devanagari(phrase_raw) else ""
+        fn_tag = f"\\fn{dev_font}\\fs84" if contains_devanagari(phrase_raw) else ""
 
         pos_prefix = ""
         if lane_info is not None:
@@ -1812,6 +2070,23 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             lt_pos = pos_prefix or f"\\an2\\pos({cx},{height - margin_v})"
             anim = f"{{{fn_tag}{lt_pos}\\fad(120,160)}}"
             events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{anim}{safe_phrase}")
+        elif style_name == "clean_minimal":
+            w_parts: list[str] = []
+            for w in chunk:
+                ws_w = max(raw_s, w.out_start)
+                we_w = min(raw_e, w.out_end)
+                rel_s_ms = max(0, int(round((ws_w - raw_s) * 1000)))
+                rel_e_ms = max(rel_s_ms + 60, int(round((we_w - raw_s) * 1000)))
+                tok_clean = re.sub(r"[^\w]+", "", str(w.word or "").lower())
+                is_emph = tok_clean in emphasis_set
+                active_col = "&H00F8BD38&" if is_emph else "&H0024BFFB&"
+                settle_col = "&H006CE0FF&" if is_emph else "&H00FFFFFF&"
+                safe_w = escape_ass_text(w.word)
+                w_parts.append(
+                    f"{{\\1c&H00E2E8F0&\\t({rel_s_ms},{rel_s_ms + 35},\\1c{active_col})\\t({rel_e_ms},{rel_e_ms + 55},\\1c{settle_col})}}{safe_w}"
+                )
+            pop_tag = f"{{{fn_tag}{pos_prefix}\\blur0.7\\fad(55,45)\\fscx94\\fscy94\\t(0,95,\\fscx102\\fscy102)\\t(95,180,\\fscx100\\fscy100)}}"
+            events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{pop_tag}{' '.join(w_parts)}")
         else:
             k_parts: list[str] = []
             for w in chunk:
@@ -2170,7 +2445,16 @@ def check_blueprint_sync_warnings(
                     f"before spoken '{br.anchor_phrase}' at {sp:.2f}s."
                 )
 
+    vis_starts = (
+        [float(c.timeline_start) for c in blueprint.motion_cards]
+        + [float(kp.timeline_start) for kp in (getattr(blueprint, "keyword_pops", []) or [])]
+        + [float(b.timeline_start) for b in blueprint.brolls]
+        + [float(e.timeline_at) for e in getattr(blueprint, "effects", []) or []]
+    )
     for sx in blueprint.sfx:
+        # SFX follow their visual event (<=0.30s) rather than a separate word anchor
+        if any(abs(float(sx.timeline_at) - vs) <= 0.30 for vs in vis_starts):
+            continue
         if sx.anchor_phrase:
             sp = find_phrase_time(remapped_words, sx.anchor_phrase)
             if sp is not None and sx.timeline_at < sp - 0.75:

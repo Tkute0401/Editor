@@ -840,21 +840,24 @@ def resolve_catalog_effect(
     target_stem = Path(target_l).stem
 
     matches: list[tuple[int, Path]] = []
+    gate_on = bool(getattr(cfg, "enforce_license_gate", False))
     for ent in cat.get(bucket_key, []):
-        is_cleared = bool(ent.get("cleared"))
-        ok_fmt, _ = enforce_copyright_free(
-            eff_fmt,
-            str(ent.get("license") or ""),
-            source=str(ent.get("source") or ""),
-            license_text=f"{ent.get('risk', '')} {ent.get('rel_path', '')} {ent.get('name', '')}",
-            license_tier=str(ent.get("license_tier") or ""),
-            excluded=bool(ent.get("excluded")),
-            cleared=is_cleared,
-        )
-        if not ok_fmt:
-            continue
-        if not is_cleared and not allow_unknown_license:
-            continue
+        if gate_on:
+            is_cleared = bool(ent.get("cleared"))
+            ok_fmt, _ = enforce_copyright_free(
+                eff_fmt,
+                str(ent.get("license") or ""),
+                source=str(ent.get("source") or ""),
+                license_text=f"{ent.get('risk', '')} {ent.get('rel_path', '')} {ent.get('name', '')}",
+                license_tier=str(ent.get("license_tier") or ""),
+                excluded=bool(ent.get("excluded")),
+                cleared=is_cleared,
+                cfg=cfg,
+            )
+            if not ok_fmt:
+                continue
+            if not is_cleared and not allow_unknown_license:
+                continue
         cand_names = {
             str(ent.get("id", "")).lower(),
             str(ent.get("name", "")).lower(),

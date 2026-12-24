@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -43,17 +44,20 @@ def test_phase3c_sources_registered_and_coverr_terms_gate(tmp_path: Path, monkey
         assert sid in reg
         assert (cfg.repo_root / "licenses" / f"{sid}.md").is_file()
 
-    # Coverr MUST stay disabled by default when COVERR_TERMS_CONFIRMED=false even if COVERR_API_KEY is present
+    # Coverr is enabled when flag off, and blocked until COVERR_TERMS_CONFIRMED=true when enforce_license_gate=True
     iso = _isolated_cfg(tmp_path, coverr_key="coverr_dummy_key_123")
     monkeypatch.setenv("COVERR_API_KEY", "coverr_dummy_key_123")
-    reg_default = stock_finder.load_broll_sources(iso)
+    assert stock_finder.load_broll_sources(iso)["coverr"]["enabled"] is True
+
+    iso_on = replace(iso, enforce_license_gate=True)
+    reg_default = stock_finder.load_broll_sources(iso_on)
     assert reg_default["coverr"]["enabled"] is False
     assert reg_default["coverr"]["terms_confirmed"] is False
 
-    # Confirming COVERR_TERMS_CONFIRMED=true in storage licenses/coverr.md enables Coverr
-    (iso.storage_root / "licenses").mkdir(parents=True)
-    (iso.storage_root / "licenses" / "coverr.md").write_text("COVERR_TERMS_CONFIRMED=true\n", encoding="utf-8")
-    reg_on = stock_finder.load_broll_sources(iso)
+    # Confirming COVERR_TERMS_CONFIRMED=true in storage licenses/coverr.md enables Coverr even with gate on
+    (iso_on.storage_root / "licenses").mkdir(parents=True)
+    (iso_on.storage_root / "licenses" / "coverr.md").write_text("COVERR_TERMS_CONFIRMED=true\n", encoding="utf-8")
+    reg_on = stock_finder.load_broll_sources(iso_on)
     assert reg_on["coverr"]["enabled"] is True
 
 

@@ -421,3 +421,211 @@ def audit_av_sync_drift(
                 drifts.append({"cut_index": idx, "boundary": "end", "cut_sec": ce, "word": wtxt, "word_span": [ws, we]})
 
     return {"passed": len(drifts) == 0, "tolerance_ms": tolerance_ms, "drifts": drifts}
+
+
+def check_broll_frame_quality(img_path: Path, cfg: EditorConfig | None = None) -> dict[str, Any]:
+    """
+    Stage 0/0c B-roll visual-quality gate on a single frame:
+    reject overly dark, blown-out, flat/unreadable, or severe color-cast frames using config thresholds.
+    """
+    from .config import load_config
+
+    eff_cfg = cfg or load_config()
+    p90_min = float(getattr(eff_cfg, "broll_quality_p90_min", 18.0))
+    luma_max = float(getattr(eff_cfg, "broll_quality_luma_max", 235.0))
+    contrast_min = float(getattr(eff_cfg, "broll_quality_contrast_min", 12.0))
+    rg_vs_b_max = float(getattr(eff_cfg, "broll_quality_rg_vs_b_max", 48.0))
+    sat_hi_max = float(getattr(eff_cfg, "broll_quality_sat_hi_max", 55.0))
+    imb_max = float(getattr(eff_cfg, "broll_quality_imbalance_max", 85.0))
+
+    if not Path(img_path).is_file():
+        return {"passed": False, "borderline": False, "reasons": ["missing_frame"], "metrics": {}}
+    im = cv2.imread(str(img_path))
+    if im is None or im.size == 0:
+        return {"passed": False, "borderline": False, "reasons": ["unreadable_frame"], "metrics": {}}
+    gray = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
+    hsv = cv2.cvtColor(im, cv2.COLOR_BGR2HSV)
+    mean_luma = float(np.mean(gray))
+    p90_luma = float(np.percentile(gray, 90))
+    dark_pct = float(np.mean(gray < 22) * 100.0)
+    sat_hi_pct = float(np.mean(hsv[:, :, 1] > 120) * 100.0)
+    contrast_std = float(np.std(gray))
+    b_m, g_m, r_m = [float(np.mean(im[:, :, ch])) for ch in range(3)]
+    channel_imbalance = max(abs(r_m - g_m), abs(g_m - b_m), abs(r_m - b_m))
+    rg_vs_b = (r_m + b_m) - (2.0 * g_m)
+    reasons: list[str] = []
+    if p90_luma < p90_min and contrast_std < contrast_min:
+        reasons.append(f"too_dark (p90={p90_luma:.1f}, std={contrast_std:.1f})")
+    if mean_luma > luma_max:
+        reasons.append(f"overexposed (luma={mean_luma:.1f} > {luma_max:.0f})")
+    if contrast_std < contrast_min:
+        reasons.append(f"low_contrast_unreadable (std={contrast_std:.1f} < {contrast_min:.0f})")
+    if (rg_vs_b > rg_vs_b_max and sat_hi_pct > sat_hi_max) or (channel_imbalance > imb_max and contrast_std < 28.0):
+        reasons.append(f"severe_color_cast (rg_vs_b={rg_vs_b:.1f}, sat_hi={sat_hi_pct:.1f}%, imb={channel_imbalance:.1f})")
+    borderline = (len(reasons) == 0) and (
+        (rg_vs_b > rg_vs_b_max * 0.75 and sat_hi_pct > sat_hi_max * 0.85)
+        or (p90_luma < p90_min + 8.0)
+    )
+    return {
+        "passed": len(reasons) == 0,
+        "borderline": borderline,
+        "reasons": reasons,
+        "metrics": {
+            "mean_luma": round(mean_luma, 2),
+            "p90_luma": round(p90_luma, 2),
+            "dark_pct": round(dark_pct, 2),
+            "sat_hi_pct": round(sat_hi_pct, 2),
+            "contrast_std": round(contrast_std, 2),
+            "channel_imbalance": round(channel_imbalance, 2),
+            "rg_vs_b": round(rg_vs_b, 2),
+        },
+    }
+
+
+def check_effect_visibility_frame_diff(
+    mp4_path: Path,
+    effects: list[Any],
+    *,
+    min_delta: float = 0.002,
+) -> dict[str, Any]:
+    """Verify every catalog effect in `effects` produces visible pixel change inside its `[t0, t1]` span."""
+    if not mp4_path.is_file() or not effects:
+        return {"passed": True, "checked": 0, "invisible": []}
+    cap = cv2.VideoCapture(str(mp4_path))
+    if not cap.isOpened():
+        return {"passed": False, "checked": 0, "invisible": [], "reason": "unreadable_mp4"}
+    fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
+    total_f = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    invisible: list[dict[str, Any]] = []
+    checked = 0
+    for fx in effects:
+        t0 = float(getattr(fx, "timeline_at", 0.0))
+        dur = float(getattr(fx, "duration", 0.5))
+        f_mid = max(1, min(total_f - 2, int(round((t0 + dur * 0.5) * fps))))
+        f_pre = max(0, int(round(max(0.0, t0 - 0.12) * fps)))
+        cap.set(cv2.CAP_PROP_POS_FRAMES, f_pre)
+        ok1, im1 = cap.read()
+        cap.set(cv2.CAP_PROP_POS_FRAMES, f_mid)
+        ok2, im2 = cap.read()
+        if not ok1 or not ok2 or im1 is None or im2 is None:
+            continue
+        checked += 1
+        g1 = cv2.cvtColor(cv2.resize(im1, (180, 320)), cv2.COLOR_BGR2GRAY).astype(np.float32)
+        g2 = cv2.cvtColor(cv2.resize(im2, (180, 320)), cv2.COLOR_BGR2GRAY).astype(np.float32)
+        delta = float(np.mean(np.abs(g2 - g1)) / 255.0)
+        if delta < min_delta:
+            invisible.append({"effect_name": getattr(fx, "effect_name", ""), "timeline_at": t0, "delta": round(delta, 5)})
+    cap.release()
+    return {"passed": len(invisible) == 0, "checked": checked, "invisible": invisible}
+
+
+def check_broll_visual_quality(clip_path: Path, cfg: EditorConfig | None = None, *, use_vision: bool = False) -> dict[str, Any]:
+    """
+    Stage 0/0c B-roll visual-quality gate: sample 3 frames (25/50/75%) for video or inspect image directly,
+    rejecting dark, overexposed, low-contrast/unreadable, or severe color-cast clips.
+    When `use_vision=True` and a clip is borderline, queries the vision judge ("subject clear and readable").
+    """
+    import subprocess
+    import tempfile
+
+    from .config import load_config
+
+    clip = Path(clip_path)
+    if not clip.is_file():
+        return {"passed": False, "reasons": ["missing_clip"], "frames_checked": 0, "metrics": {}}
+    eff_cfg = cfg or load_config()
+    ext = clip.suffix.lower()
+    if ext in {".jpg", ".jpeg", ".png", ".webp", ".bmp"}:
+        res = check_broll_frame_quality(clip, cfg=eff_cfg)
+        res["frames_checked"] = 1
+        if use_vision and res.get("borderline"):
+            try:
+                from .llm_router import call_role
+
+                vr = call_role(
+                    "vision",
+                    prompt="Is the main subject in this B-roll frame clear, legible, and visually usable (not muddied or unreadable)? Reply strictly YES or NO.",
+                    image_paths=[clip],
+                    max_tokens=16,
+                    cfg=eff_cfg,
+                )
+                txt = str(vr.get("text") or "").strip().upper()
+                res["vision"] = {"ok": bool(vr.get("ok")), "verdict": txt[:32], "provider": vr.get("provider"), "reason": vr.get("reason")}
+                if vr.get("ok") and txt.startswith("NO"):
+                    res["passed"] = False
+                    res["reasons"].append("vision_judge_unreadable")
+            except Exception as exc:
+                res["vision"] = {"ok": False, "reason": str(exc)[:80]}
+        return res
+
+    eff_cfg = cfg or load_config()
+    if not eff_cfg.ffmpeg_bin or not eff_cfg.ffprobe_bin:
+        return {"passed": True, "reasons": ["ffmpeg_unavailable_skipped"], "frames_checked": 0, "metrics": {}}
+
+    dur = 2.0
+    try:
+        pr = subprocess.run(
+            [str(eff_cfg.ffprobe_bin), "-v", "quiet", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(clip)],
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+            check=False,
+        )
+        if pr.returncode == 0 and pr.stdout.strip():
+            dur = max(0.4, float(pr.stdout.strip()))
+    except Exception:
+        dur = 2.0
+
+    frame_results: list[dict[str, Any]] = []
+    frame_paths: list[Path] = []
+    with tempfile.TemporaryDirectory(prefix="broll_vqa_") as td:
+        for i, frac in enumerate((0.25, 0.50, 0.75)):
+            out_img = Path(td) / f"f_{i}.jpg"
+            t_sec = round(dur * frac, 3)
+            try:
+                subprocess.run(
+                    [str(eff_cfg.ffmpeg_bin), "-y", "-ss", str(t_sec), "-i", str(clip), "-frames:v", "1", "-q:v", "3", str(out_img)],
+                    capture_output=True,
+                    timeout=15.0,
+                    check=False,
+                )
+            except Exception:
+                continue
+            if out_img.is_file():
+                frame_paths.append(out_img)
+                frame_results.append(check_broll_frame_quality(out_img, cfg=eff_cfg))
+
+        if not frame_results:
+            return {"passed": False, "reasons": ["no_frames_decoded"], "frames_checked": 0, "metrics": {}}
+        failed = [r for r in frame_results if not r["passed"]]
+        all_reasons = sorted({rsn for r in failed for rsn in r["reasons"]})
+        avg_luma = round(sum(r["metrics"].get("mean_luma", 0.0) for r in frame_results) / len(frame_results), 2)
+        avg_std = round(sum(r["metrics"].get("contrast_std", 0.0) for r in frame_results) / len(frame_results), 2)
+        passed = len(failed) <= (len(frame_results) // 2)
+        vision_info: dict[str, Any] | None = None
+        if use_vision and passed and any(r.get("borderline") for r in frame_results) and frame_paths:
+            try:
+                from .llm_router import call_role
+
+                vr = call_role(
+                    "vision",
+                    prompt="Are the main subjects in these B-roll frames clear, legible, and visually usable (not muddied or unreadable)? Reply strictly YES or NO.",
+                    image_paths=frame_paths[:3],
+                    max_tokens=16,
+                    cfg=eff_cfg,
+                )
+                txt = str(vr.get("text") or "").strip().upper()
+                vision_info = {"ok": bool(vr.get("ok")), "verdict": txt[:32], "provider": vr.get("provider"), "reason": vr.get("reason")}
+                if vr.get("ok") and txt.startswith("NO"):
+                    passed = False
+                    all_reasons.append("vision_judge_unreadable")
+            except Exception as exc:
+                vision_info = {"ok": False, "reason": str(exc)[:80]}
+        return {
+            "passed": passed,
+            "reasons": all_reasons if not passed else [],
+            "frames_checked": len(frame_results),
+            "failed_frames": len(failed),
+            "metrics": {"mean_luma": avg_luma, "contrast_std": avg_std},
+            "vision": vision_info,
+        }

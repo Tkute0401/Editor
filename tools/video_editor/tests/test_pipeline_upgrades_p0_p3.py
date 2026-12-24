@@ -527,28 +527,31 @@ def test_p11_domains_broll_sources_and_format_licensing_gate(tmp_path: Path) -> 
     ):
         assert dom in ALLOWED_DOWNLOAD_DOMAINS, f"{dom} missing from ALLOWED_DOWNLOAD_DOMAINS"
 
-    cfg = load_config()
+    cfg_off = load_config()
+    assert load_broll_sources(cfg_off)["clip_cafe"]["enabled"] is True
+    cfg = replace(cfg_off, enforce_license_gate=True)
     reg = load_broll_sources(cfg)
     for sid in ("freesound", "tenor", "mixkit", "overlayshelf", "freepd", "kenney", "incompetech", "freecreativestuff", "bbc_sound_effects", "myinstants", "cinepacks", "productioncrate"):
         assert sid in reg, f"{sid} missing from broll_sources.json"
     assert reg["clip_cafe"]["mode"] == "reference_only" and reg["clip_cafe"]["enabled"] is False
 
-    # Format-aware licensing policy
-    assert enforce_copyright_free("format_1_shorts", "giphy")[0] is True
-    assert enforce_copyright_free("format_1_shorts", "bbc_remarc")[0] is True
-    assert enforce_copyright_free("format_1_shorts", "clip_cafe")[0] is False
+    # Flag off: permits all sources; Flag ON: format-aware licensing policy
+    assert enforce_copyright_free("format_2_youtube", "UNKNOWN", cfg=cfg_off)[0] is True
+    assert enforce_copyright_free("format_1_shorts", "giphy", cfg=cfg)[0] is True
+    assert enforce_copyright_free("format_1_shorts", "bbc_remarc", cfg=cfg)[0] is True
+    assert enforce_copyright_free("format_1_shorts", "clip_cafe", cfg=cfg)[0] is False
 
     for lf in ("format_2_youtube", "format_3_podcast", "format_4_faceless"):
-        assert enforce_copyright_free(lf, "giphy")[0] is False
-        assert enforce_copyright_free(lf, "tenor")[0] is False
-        assert enforce_copyright_free(lf, "imgflip")[0] is False
-        assert enforce_copyright_free(lf, "myinstants")[0] is False
-        assert enforce_copyright_free(lf, "bbc_remarc")[0] is False
-        assert enforce_copyright_free(lf, "UNKNOWN")[0] is False
-        assert enforce_copyright_free(lf, "CC-BY-NC")[0] is False
-        assert enforce_copyright_free(lf, "CC0", cleared=True)[0] is True
+        assert enforce_copyright_free(lf, "giphy", cfg=cfg)[0] is False
+        assert enforce_copyright_free(lf, "tenor", cfg=cfg)[0] is False
+        assert enforce_copyright_free(lf, "imgflip", cfg=cfg)[0] is False
+        assert enforce_copyright_free(lf, "myinstants", cfg=cfg)[0] is False
+        assert enforce_copyright_free(lf, "bbc_remarc", cfg=cfg)[0] is False
+        assert enforce_copyright_free(lf, "UNKNOWN", cfg=cfg)[0] is False
+        assert enforce_copyright_free(lf, "CC-BY-NC", cfg=cfg)[0] is False
+        assert enforce_copyright_free(lf, "CC0", cleared=True, cfg=cfg)[0] is True
 
-    # global_library + universal_resources format gate
+    # global_library + universal_resources format gate (tested under cfg with enforce_license_gate=True)
     cfg_t = replace(cfg, repo_root=tmp_path, storage_root=tmp_path / "storage", projects_root=tmp_path / "storage" / "projects")
     proj = cfg_t.projects_root / "lic-gate"
     (proj / "01_input").mkdir(parents=True, exist_ok=True)
@@ -564,6 +567,7 @@ def test_p11_domains_broll_sources_and_format_licensing_gate(tmp_path: Path) -> 
 
     clear_global_library_asset("sfx/kenney_click.wav", license_kind="cc0", source_url="https://kenney.nl/assets", proof_file="kenney_cc0.txt", cfg=cfg_t)
 
+    assert resolve_sfx_path("myinstants_boom", proj, replace(cfg_t, enforce_license_gate=False), target_format="format_2_youtube") == meme_wav
     assert resolve_sfx_path("myinstants_boom", proj, cfg_t, target_format="format_1_shorts") == meme_wav
     assert resolve_sfx_path("myinstants_boom", proj, cfg_t, target_format="format_2_youtube") is None
     assert resolve_sfx_path("kenney_click", proj, cfg_t, target_format="format_3_podcast") == cc0_wav
@@ -629,6 +633,7 @@ def test_p11_domains_broll_sources_and_format_licensing_gate(tmp_path: Path) -> 
         mentor_council=["qa"],
         lead_editor="qa",
     )
+    assert audit_used_assets_for_risk(bp_risk, mf_risk, proj, replace(cfg_t, enforce_license_gate=False), target_format="format_2_youtube")["blocked"] is False
     risk_out = audit_used_assets_for_risk(bp_risk, mf_risk, proj, cfg_t, target_format="format_2_youtube")
     assert risk_out["blocked"] is True
 

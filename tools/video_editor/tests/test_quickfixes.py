@@ -111,7 +111,7 @@ def test_cloudflare_neurons_only_counted_when_sent_and_accepted(tmp_path: Path, 
     assert seen_payloads[0]["steps"] == 4
     u3 = json.loads((cfg_ok.storage_root / "llm_usage.json").read_text(encoding="utf-8"))
     assert float(u3["cloudflare_neurons_today"]) == 57.6
-    assert int(u3["counts"]["cloudflare"]) == 1
+    assert int(u3["counts"]["cloudflare"]) == int(u3["success"]["cloudflare"]) + int(u3["failed"]["cloudflare"]) == 2
 
 
 def test_coverr_never_called_while_terms_confirmed_false(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -134,10 +134,11 @@ def test_coverr_never_called_while_terms_confirmed_false(tmp_path: Path, monkeyp
             raise AssertionError(f"Unexpected HTTP call in offline Coverr lock test: {url}")
 
     monkeypatch.setattr(stock_finder.httpx, "Client", TrapClient)
-    # 1. Direct _search_coverr refuses when COVERR_TERMS_CONFIRMED=false
-    assert stock_finder._search_coverr("trading", "portrait", cfg.coverr_api_key, cfg=cfg) == []
+    # 1. Default flag off allows Coverr; flag on blocks when COVERR_TERMS_CONFIRMED=false
+    cfg_on = cfg.__class__(**{**cfg.__dict__, "enforce_license_gate": True})
+    assert stock_finder._search_coverr("trading", "portrait", cfg.coverr_api_key, cfg=cfg_on) == []
 
-    # 2. fetch_stock_broll does NOT hit Coverr even if all other open sources disabled
+    # 2. fetch_stock_broll does NOT hit Coverr even if all other open sources disabled when gate on
     proj = cfg.projects_root / "coverr-lock"
     proj.mkdir(parents=True)
     manifest = ProjectManifest(project_slug="coverr-lock", target_format="format_1_shorts")
@@ -146,7 +147,7 @@ def test_coverr_never_called_while_terms_confirmed_false(tmp_path: Path, monkeyp
         "portrait",
         proj,
         manifest,
-        cfg,
+        cfg_on,
         include_wikimedia=False,
         include_openverse=False,
         include_internet_archive=False,
@@ -166,7 +167,7 @@ def test_coverr_never_called_while_terms_confirmed_false(tmp_path: Path, monkeyp
     ):
         monkeypatch.setattr(stock_finder, fn_name, lambda *a, **kw: [])
     segs = [TranscriptSegment(id=1, clip_id="raw_001", start=0.0, end=4.0, text="Order flow structure chart")]
-    broll_sourcing.source_broll_for_beats(proj, manifest, segs, cfg, fetch_remote=True)
+    broll_sourcing.source_broll_for_beats(proj, manifest, segs, cfg_on, fetch_remote=True)
     assert coverr_http_hits == []
 
 

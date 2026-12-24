@@ -568,10 +568,11 @@ def analyze_reference_reel(
     if funnel_out_dir is not None:
         funnel_md = Path(funnel_out_dir) / "FUNNEL_NOTES.md"
     else:
-        try:
-            folder.relative_to(cfg.repo_root.resolve())
+        resolved_folder = folder.resolve()
+        in_storage = resolved_folder.is_relative_to(cfg.storage_root.resolve())
+        if not in_storage and resolved_folder.is_relative_to(cfg.repo_root.resolve()):
             funnel_md = cfg.repo_root / "05_research" / "FUNNEL_NOTES.md"
-        except ValueError:
+        else:
             funnel_md = folder / "FUNNEL_NOTES.md"
     funnel_lines = [
         f"# Reference Funnel Notes — `{folder.name}`",

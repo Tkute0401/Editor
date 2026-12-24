@@ -126,9 +126,13 @@ def classify_post_intent(caption: str, transcript: str, cta_mechanism: str) -> s
         return "lead_magnet_dm_cta"
     if any(k in blob for k in ("mistake", "stop doing", "nobody tells you", "myth", "lie", "wrong")):
         return "contrarian_hook"
-    if any(k in blob for k in ("step", "how to", "tutorial", "guide", "framework", "prompt", "tool", "workflow")):
+    if any(k in blob for k in ("step", "how to", "tutorial", "guide", "framework", "prompt", "tool")):
         return "educational_breakdown"
-    if any(k in blob for k in ("client", "case study", "results", "revenue", "views", "proof", "analyzed")):
+    if any(k in blob for k in ("this is my setup", "my setup", "behind the scenes", "working on it", "my desk", "my workspace")):
+        return "behind_the_scenes"
+    if any(k in blob for k in ("every day", "everyday", "day in the life", "daily", "routine", "growth opportunities")):
+        return "day_in_the_life"
+    if any(k in blob for k in ("client", "case study", "results", "revenue", "views", "proof", "analyzed", "solutions", "projects")):
         return "authority_proof"
     if any(k in blob for k in ("story", "journey", "when i", "years ago", "started")):
         return "storytelling_case_study"

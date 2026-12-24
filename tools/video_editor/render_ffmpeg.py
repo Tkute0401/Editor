@@ -10,7 +10,7 @@ import re
 import shutil
 import socket
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from .captions import (
     autofill_anchors_from_transcript,
@@ -677,7 +677,7 @@ def normalize_selected_subclips(
         elif cut.cam_grade == "moody_contrast":
             grade_f = ",unsharp=5:5:0.55:3:3:0.0,eq=contrast=1.14:saturation=0.96,vignette=angle=PI/4.5"
         elif cut.cam_grade == "warm_film":
-            grade_f = ",unsharp=5:5:0.40:3:3:0.0,eq=contrast=1.07:saturation=1.12,colorbalance=rs=0.04:gs=0.01:bs=-0.03,vignette=angle=PI/5"
+            grade_f = ",unsharp=5:5:0.50:3:3:0.0,eq=contrast=1.10:saturation=1.14:gamma=1.03,colorbalance=rs=0.045:gs=0.01:bs=-0.04,vignette=angle=PI/5.5"
         elif cut.cam_grade == "cool_editorial":
             grade_f = ",unsharp=5:5:0.45:3:3:0.0,eq=contrast=1.08:saturation=0.98,colorbalance=rs=-0.03:gs=0.0:bs=0.04,vignette=angle=PI/5"
         elif cut.cam_grade == "desaturated_film":
@@ -1176,6 +1176,7 @@ def render_final_mp4(
     autofill_anchors: bool = False,
     allow_unknown_license: bool = False,
     master_quality: bool = False,
+    audio_mode: Literal["bake", "in_app", "both"] | None = None,
 ) -> dict:
     """Compile EditBlueprint deterministically to 04_output/final_ready.mp4 (or draft_preview.mp4) + verification metrics."""
     ff = cfg.ffmpeg_bin
@@ -1185,28 +1186,78 @@ def render_final_mp4(
     from .schemas import load_brand_kit
     from .stock_finder import verify_project_sources, write_license_ledger
 
+    eff_audio_mode = str(audio_mode or getattr(blueprint, "audio_mode", None) or "bake").strip().lower()
+    if eff_audio_mode not in {"bake", "in_app", "both"}:
+        eff_audio_mode = "bake"
+    if eff_audio_mode == "both":
+        clean_res = render_final_mp4(
+            blueprint.model_copy(update={"audio_mode": "in_app"}),
+            manifest,
+            segments,
+            project_dir,
+            cfg,
+            remotion_available=remotion_available,
+            fast_preview=fast_preview,
+            enforce_broll_gates=enforce_broll_gates,
+            client_delivery=client_delivery,
+            enforce_creative_gates=enforce_creative_gates,
+            autofill_anchors=autofill_anchors,
+            allow_unknown_license=allow_unknown_license,
+            master_quality=master_quality,
+            audio_mode="in_app",
+        )
+        clean_out = Path(clean_res["output_mp4"])
+        clean_dest = clean_out.with_name(f"{clean_out.stem}_clean_in_app.mp4")
+        shutil.copy2(clean_out, clean_dest)
+
+        baked_res = render_final_mp4(
+            blueprint.model_copy(update={"audio_mode": "bake"}),
+            manifest,
+            segments,
+            project_dir,
+            cfg,
+            remotion_available=remotion_available,
+            fast_preview=fast_preview,
+            enforce_broll_gates=False,
+            client_delivery=client_delivery,
+            enforce_creative_gates=enforce_creative_gates,
+            autofill_anchors=False,
+            allow_unknown_license=allow_unknown_license,
+            master_quality=master_quality,
+            audio_mode="bake",
+        )
+        baked_out = Path(baked_res["output_mp4"])
+        baked_dest = baked_out.with_name(f"{baked_out.stem}_baked.mp4")
+        shutil.copy2(baked_out, baked_dest)
+        baked_res["audio_mode"] = "both"
+        baked_res["output_mp4s"] = {"in_app": str(clean_dest), "bake": str(baked_dest)}
+        return baked_res
+
     brand_kit = load_brand_kit(project_dir)
     if brand_kit.disclaimer_enabled and not (brand_kit.disclaimer_text or "").strip():
         raise ValueError(
             "RENDER_BLOCKED: DISCLAIMER_TEXT_EMPTY: brand.json sets disclaimer_enabled=true but disclaimer_text is empty."
         )
 
+    gate_on = bool(getattr(cfg, "enforce_license_gate", False))
+    eff_allow_unknown = bool(allow_unknown_license) or (not gate_on)
+
     manifest.by_id()
     blueprint.validate_against_manifest(manifest)
     src_check = verify_project_sources(project_dir, manifest, cfg)
-    if not src_check["ok"]:
+    if gate_on and not src_check["ok"]:
         raise ValueError("RENDER_BLOCKED: " + "; ".join(src_check["errors"]))
     ledger_path, ledger_blockers = write_license_ledger(blueprint, manifest, project_dir, cfg)
-    if ledger_blockers:
+    if gate_on and ledger_blockers:
         raise ValueError("RENDER_BLOCKED: " + "; ".join(ledger_blockers))
     if enforce_broll_gates:
         from .broll_sourcing import validate_broll_render_gates
 
-        broll_violations = validate_broll_render_gates(blueprint, manifest)
+        broll_violations = validate_broll_render_gates(blueprint, manifest, cfg=cfg)
         if broll_violations:
             raise ValueError("RENDER_BLOCKED: " + "; ".join(broll_violations))
-    if client_delivery:
-        allow_unknown_license = False
+    if client_delivery and gate_on:
+        eff_allow_unknown = False
         risk_res = _call_with_target_format(
             audit_used_assets_for_risk,
             blueprint,
@@ -1225,7 +1276,7 @@ def render_final_mp4(
     is_landscape = blueprint.width > blueprint.height
     preview_w, preview_h = (960, 540) if is_landscape else (540, 960)
     render_bp = (
-        blueprint.model_copy(update={"width": preview_w, "height": preview_h, "fps": 15})
+        blueprint.model_copy(update={"width": preview_w, "height": preview_h, "fps": 30})
         if fast_preview
         else blueprint
     )
@@ -1273,9 +1324,23 @@ def render_final_mp4(
             render_bp, segments, cut_overlaps=net_overlaps
         )
         anchor_notes.extend(af_re_notes)
+    # Prevent motion cards from bleeding into subsequent B-roll starts
+    if render_bp.motion_cards and render_bp.brolls:
+        b_starts = sorted(float(b.timeline_start) for b in render_bp.brolls)
+        for mc in render_bp.motion_cards:
+            mc_s = float(mc.timeline_start)
+            mc_e = mc_s + float(mc.duration)
+            for bs in b_starts:
+                if mc_s < bs < mc_e:
+                    shift = mc_e - (bs - 0.04)
+                    if shift > 0.0 and (mc_s - shift) >= 0.0:
+                        mc.timeline_start = round(mc_s - shift, 3)
+                    else:
+                        mc.duration = round(max(1.2, (bs - 0.04) - mc_s), 3)
+                    break
     if remapped_words and (render_bp.caption_style == "phrase_box" or enforce_creative_gates):
         remapped_words = normalize_caption_casing(remapped_words)
-    if remapped_words and (not fast_preview):
+    if remapped_words:
         from .planner import snap_layout_changes_to_phrases
 
         render_bp, snap_notes = snap_layout_changes_to_phrases(
@@ -1331,6 +1396,14 @@ def render_final_mp4(
     assets_tmp = project_dir / "temp" / "audio_assets"
     assets_tmp.mkdir(parents=True, exist_ok=True)
 
+    if render_bp.brolls:
+        from .planner import enforce_blueprint_broll_quality
+
+        render_bp, _vq_audit = enforce_blueprint_broll_quality(render_bp, manifest, project_dir, remapped_words=remapped_words, cfg=cfg)
+        for rep in _vq_audit.get("replacements") or []:
+            if rep.get("new_clip_id"):
+                anchor_notes.append(f"B-roll quality gate replaced '{rep['old_clip_id']}' -> '{rep['new_clip_id']}' ({'; '.join(rep.get('reasons') or [])})")
+
     cut_paths, broll_paths = normalize_selected_subclips(
         render_bp,
         manifest,
@@ -1342,12 +1415,17 @@ def render_final_mp4(
         pre_handles=pre_handles,
         post_handles=post_handles,
     )
+    cards_bp = (
+        render_bp.model_copy(update={"width": blueprint.width * 2 if blueprint.width < 800 else blueprint.width, "height": blueprint.height * 2 if blueprint.height < 1200 else blueprint.height})
+        if fast_preview
+        else render_bp
+    )
     remotion_cards = render_remotion_cards(
-        render_bp,
+        cards_bp,
         project_dir,
         cfg,
-        remotion_available=(False if fast_preview else remotion_available),
-        cards_subdir=("cards_preview" if fast_preview else "cards"),
+        remotion_available=False,
+        cards_subdir="cards",
     )
 
     fs_windows: list[tuple[float, float]] | None = None
@@ -1359,20 +1437,19 @@ def render_final_mp4(
         ]
     face_tracks_by_clip: dict[str, dict] = {}
     idx_items = manifest.by_id()
-    if not fast_preview:
-        for cid in sorted({c.clip_id for c in render_bp.cuts}):
-            it_c = idx_items.get(cid)
-            if it_c and it_c.media_kind == "video" and (it_c.category == "raw" or it_c.has_speech):
-                ft = track_video_faces_yunet(
-                    project_dir / it_c.relative_path,
-                    cfg,
-                    sample_interval_sec=0.2,
-                    carry_max_sec=1.0,
-                    cache_path=project_dir / "02_index" / f"face_track_{cid}.json",
-                    allow_download=True,
-                )
-                if ft.get("available"):
-                    face_tracks_by_clip[cid] = ft
+    for cid in sorted({c.clip_id for c in render_bp.cuts}):
+        it_c = idx_items.get(cid)
+        if it_c and it_c.media_kind == "video" and (it_c.category == "raw" or it_c.has_speech):
+            ft = track_video_faces_yunet(
+                project_dir / it_c.relative_path,
+                cfg,
+                sample_interval_sec=0.2,
+                carry_max_sec=1.0,
+                cache_path=project_dir / "02_index" / f"face_track_{cid}.json",
+                allow_download=True,
+            )
+            if ft.get("available"):
+                face_tracks_by_clip[cid] = ft
     any_tracked_faces = any(int(t.get("detected_samples") or 0) > 0 for t in face_tracks_by_clip.values())
 
     ass_path = generate_ass_subtitles(
@@ -1581,11 +1658,44 @@ def render_final_mp4(
     next_idx = 1
     filter_steps: list[str] = []
     v_label = "[0:v]"
-    if blueprint.cover_burned_captions:
+    eff_cover_burned = (
+        any(bool(getattr(it, "has_burned_captions", False)) for it in manifest.items)
+        if blueprint.cover_burned_captions == "auto"
+        else bool(blueprint.cover_burned_captions)
+    )
+    if eff_cover_burned:
+        # Heavy blur + moderate darken confined to the caption lane (y=73%..88%, clear of chin/collar),
+        # opaque in the middle and cosine-feathered over ~50px (1920p) at top and bottom edges.
+        import math as _math
+        from PIL import Image as _PilImage
+
+        band_y = (int(round(blueprint.height * 0.73)) // 2) * 2
+        band_h = max(48, (int(round(blueprint.height * 0.15)) // 2) * 2)
+        fade_px = max(18, min(band_h // 3, int(round(50.0 * blueprint.height / 1920.0))))
+        mask_path = project_dir / "temp" / f"cover_grad_mask_{blueprint.width}x{blueprint.height}.png"
+        mask_path.parent.mkdir(parents=True, exist_ok=True)
+        grad_img = _PilImage.new("L", (4, band_h))
+        g_px = grad_img.load()
+        for gy in range(band_h):
+            if gy < fade_px:
+                a_val = int(round(255.0 * (0.5 - 0.5 * _math.cos(_math.pi * (gy / float(fade_px))))))
+            elif gy > (band_h - 1 - fade_px):
+                dist_bot = (band_h - 1) - gy
+                a_val = int(round(255.0 * (0.5 - 0.5 * _math.cos(_math.pi * (dist_bot / float(fade_px))))))
+            else:
+                a_val = 255
+            for gx in range(4):
+                g_px[gx, gy] = max(0, min(255, a_val))
+        grad_img.save(mask_path)
+        mask_idx = next_idx
+        inputs.extend(["-loop", "1", "-i", mask_path.relative_to(project_dir).as_posix()])
+        next_idx += 1
         filter_steps.append(
             f"{v_label}split=2[cov_main][cov_roi];"
-            f"[cov_roi]crop=iw:round(ih*0.13):0:round(ih*0.52),boxblur=24:4,eq=brightness=-0.16:contrast=0.88[cov_blur];"
-            f"[cov_main][cov_blur]overlay=0:round(H*0.52)[vcov]"
+            f"[{mask_idx}:v]scale={blueprint.width}:{band_h},format=gray[cov_alpha];"
+            f"[cov_roi]crop={blueprint.width}:{band_h}:0:{band_y},boxblur=36:5:cr=18:cp=4,eq=brightness=-0.22:contrast=0.45,format=yuva420p[cov_dark];"
+            f"[cov_dark][cov_alpha]alphamerge[cov_grad];"
+            f"[cov_main][cov_grad]overlay=0:{band_y}:shortest=1[vcov]"
         )
         v_label = "[vcov]"
 
@@ -1767,7 +1877,7 @@ def render_final_mp4(
             inputs.extend(["-c:v", "libvpx-vp9", "-i", remotion_cards[c_idx].relative_to(project_dir).as_posix()])
             shifted = f"[mc{c_idx}]"
             out_v = f"[vm{c_idx}]"
-            filter_steps.append(f"[{next_idx}:v]setpts=PTS-STARTPTS+{card.timeline_start:.3f}/TB{shifted}")
+            filter_steps.append(f"[{next_idx}:v]scale={blueprint.width}:{blueprint.height}:flags=lanczos,setpts=PTS-STARTPTS+{card.timeline_start:.3f}/TB{shifted}")
             filter_steps.append(
                 f"{v_label}{shifted}overlay=0:0:enable='between(t,{card.timeline_start:.3f},{end_t:.3f})':eof_action=pass{out_v}"
             )
@@ -1777,18 +1887,23 @@ def render_final_mp4(
             out_v = f"[vm{c_idx}]"
             hl = _escape_drawtext(card.headline)
             st = _escape_drawtext(card.subtext)
-            y_box = int(blueprint.height * 0.11)
-            box_h = 118 if card.subtext else 86
-            y_txt = y_box + (18 if card.subtext else 22)
+            u_s = float(blueprint.width) / 1080.0
+            y_box = int(round(blueprint.height * 0.11))
+            box_h = int(round((118 if card.subtext else 86) * u_s))
+            y_txt = y_box + int(round((18 if card.subtext else 22) * u_s))
+            margin_x = int(round(70 * u_s))
+            bar_w = max(4, int(round(10 * u_s)))
+            fs_hl = max(16, int(round(38 * u_s)))
+            fs_sub = max(12, int(round(26 * u_s)))
             draw_chain = (
-                f"{v_label}drawbox=x=70:y={y_box}:w={blueprint.width - 140}:h={box_h}:color=0x0B0E14@0.82:t=fill:enable='between(t,{card.timeline_start:.3f},{end_t:.3f})',"
-                f"drawbox=x=70:y={y_box}:w=10:h={box_h}:color={card.accent_color}@0.95:t=fill:enable='between(t,{card.timeline_start:.3f},{end_t:.3f})',"
-                f"drawtext=fontfile=temp/fonts/default_bold.ttf:text='{hl}':fontcolor=white:fontsize=38:x=(w-text_w)/2:y={y_txt}:enable='between(t,{card.timeline_start:.3f},{end_t:.3f})'"
+                f"{v_label}drawbox=x={margin_x}:y={y_box}:w={blueprint.width - 2 * margin_x}:h={box_h}:color=0x0B0E14@0.82:t=fill:enable='between(t,{card.timeline_start:.3f},{end_t:.3f})',"
+                f"drawbox=x={margin_x}:y={y_box}:w={bar_w}:h={box_h}:color={card.accent_color}@0.95:t=fill:enable='between(t,{card.timeline_start:.3f},{end_t:.3f})',"
+                f"drawtext=fontfile=temp/fonts/default_bold.ttf:text='{hl}':fontcolor=white:fontsize={fs_hl}:x=(w-text_w)/2:y={y_txt}:enable='between(t,{card.timeline_start:.3f},{end_t:.3f})'"
             )
             if card.subtext:
-                y_sub = y_txt + 50
+                y_sub = y_txt + int(round(50 * u_s))
                 draw_chain += (
-                    f",drawtext=fontfile=temp/fonts/default_bold.ttf:text='{st}':fontcolor={card.accent_color}:fontsize=26:x=(w-text_w)/2:y={y_sub}:enable='between(t,{card.timeline_start:.3f},{end_t:.3f})'"
+                    f",drawtext=fontfile=temp/fonts/default_bold.ttf:text='{st}':fontcolor={card.accent_color}:fontsize={fs_sub}:x=(w-text_w)/2:y={y_sub}:enable='between(t,{card.timeline_start:.3f},{end_t:.3f})'"
                 )
             filter_steps.append(f"{draw_chain}{out_v}")
             v_label = out_v
@@ -1804,16 +1919,17 @@ def render_final_mp4(
             shutil.copy2(default_assets[ll_key], local_ll)
         for ll_idx, t_cut in enumerate(light_leak_times[:6]):
             if has_ll_file:
-                # Peak frame in light_leak_warm.mp4 is at 0.833s; shift overlay so peak lands directly on t_cut
+                # Edge-biased light leak <=0.30s, low opacity (0.32), center face box kept completely clear
                 ll_start = max(0.0, t_cut - 0.833)
-                en_s = max(0.0, t_cut - 0.38)
-                en_e = t_cut + 0.48
+                en_s = max(0.0, t_cut - 0.14)
+                en_e = t_cut + 0.15
                 inputs.extend(["-i", local_ll.relative_to(project_dir).as_posix()])
                 ll_lbl = f"[ll{ll_idx}]"
                 out_ll = f"[vll{ll_idx}]"
                 filter_steps.append(
                     f"[{next_idx}:v]scale={blueprint.width}:{blueprint.height}:flags=fast_bilinear,"
-                    f"format=yuva420p,colorkey=0x000000:0.10:0.35,colorchannelmixer=aa=0.82,"
+                    f"format=yuva420p,colorkey=0x000000:0.10:0.35,"
+                    f"geq='r=r(X,Y):g=g(X,Y):b=b(X,Y):a=alpha(X,Y)*0.32*clip((hypot((X-W/2)/(W*0.44),(Y-H/2)/(H*0.36))-0.88)/0.32,0,1)',"
                     f"setpts=PTS-STARTPTS+{ll_start:.3f}/TB{ll_lbl}"
                 )
                 filter_steps.append(
@@ -1821,13 +1937,13 @@ def render_final_mp4(
                 )
                 v_label = out_ll
                 next_idx += 1
-            # Add brief warm amber optical flash peak directly on hard-cut frames [t_cut-0.06 .. t_cut+0.08]
-            out_llw = f"[vllw{ll_idx}]"
-            filter_steps.append(
-                f"{v_label}drawbox=x=0:y=0:w={blueprint.width}:h={blueprint.height}:color=0xF59E0B@0.42:t=fill:"
-                f"enable='between(t,{max(0.0, t_cut - 0.05):.3f},{t_cut + 0.07:.3f})'{out_llw}"
-            )
-            v_label = out_llw
+            if face_cy is None:
+                out_llw = f"[vllw{ll_idx}]"
+                filter_steps.append(
+                    f"{v_label}drawbox=x=0:y=0:w={blueprint.width}:h={blueprint.height}:color=0xF59E0B@0.20:t=fill:"
+                    f"enable='between(t,{max(0.0, t_cut - 0.04):.3f},{t_cut + 0.05:.3f})'{out_llw}"
+                )
+                v_label = out_llw
 
     dt_fw = 1.0 / max(1.0, float(render_bp.fps))
     for fw_idx, t_cut in enumerate(flash_white_times[:6]):
@@ -1900,7 +2016,7 @@ def render_final_mp4(
             blueprint.texture_overlay,
             project_dir,
             cfg,
-            allow_unknown_license=allow_unknown_license,
+            allow_unknown_license=eff_allow_unknown,
             target_format=blueprint.target_format,
         )
         if tex_src is not None and tex_src.is_file():
@@ -1939,7 +2055,7 @@ def render_final_mp4(
             tr_ov.overlay_ref,
             project_dir,
             cfg,
-            allow_unknown_license=allow_unknown_license,
+            allow_unknown_license=eff_allow_unknown,
             target_format=blueprint.target_format,
         )
         if tr_src is not None and tr_src.is_file():
@@ -2041,7 +2157,7 @@ def render_final_mp4(
     occ_label: str | None = None
     capless_mp4 = project_dir / "temp" / "captionless_540_5fps.mp4"
     tmp_capless = capless_mp4.with_suffix(".tmp.mp4")
-    if (not fast_preview) and (remapped_words or getattr(blueprint, "keyword_pops", None)) and ass_path.exists():
+    if (remapped_words or getattr(blueprint, "keyword_pops", None)) and ass_path.exists():
         occ_w = 540 if blueprint.height >= blueprint.width else 960
         occ_h = int(round(occ_w * blueprint.height / max(1, blueprint.width))) // 2 * 2
         step_n = max(1, int(round(blueprint.fps / 5.0)))
@@ -2069,9 +2185,14 @@ def render_final_mp4(
         lx = max(32, int(round(blueprint.width * 0.04)))
         ly = max(48, int(round(blueprint.height * 0.06)))
         lg_lbl = "[vbrandlogo]"
+        lg_shd = "[vbrandlogoshd]"
+        out_lg_shd = "[vwithlogoshd]"
         out_lg = "[vwithlogo]"
-        filter_steps.append(f"[{next_idx}:v]scale={logo_w}:-2,format=rgba{lg_lbl}")
-        filter_steps.append(f"{v_label}{lg_lbl}overlay={lx}:{ly}:eof_action=repeat{out_lg}")
+        # Subtle dark drop-shadow behind transparent logo so it remains readable on bright B-roll
+        filter_steps.append(f"[{next_idx}:v]scale={logo_w}:-2,format=rgba,split=2{lg_lbl}[vlogo_s]")
+        filter_steps.append(f"[vlogo_s]colorchannelmixer=rr=0:gg=0:bb=0:aa=0.45,boxblur=4:2{lg_shd}")
+        filter_steps.append(f"{v_label}{lg_shd}overlay={lx + 2}:{ly + 2}:eof_action=repeat{out_lg_shd}")
+        filter_steps.append(f"{out_lg_shd}{lg_lbl}overlay={lx}:{ly}:eof_action=repeat{out_lg}")
         v_label = out_lg
         next_idx += 1
 
@@ -2088,8 +2209,8 @@ def render_final_mp4(
         )
         v_label = out_disc
 
-    # Phase 3 Draft Burn-In: small non-deliverable corner label whenever draft_watermark or uncleared assets allowed
-    if (getattr(blueprint, "draft_watermark", False) or allow_unknown_license) and (not client_delivery):
+    # Phase 3 Draft Burn-In: small non-deliverable corner label only when enforce_license_gate is enabled and uncleared allowed
+    if gate_on and (getattr(blueprint, "draft_watermark", False) or allow_unknown_license) and (not client_delivery):
         d_txt = _escape_drawtext(str(getattr(blueprint, "draft_watermark_text", "") or "DRAFT - UNCLEARED ASSETS"))
         d_fs = 20 if blueprint.height > blueprint.width else 16
         out_dw = "[vdraftwm]"
@@ -2100,14 +2221,17 @@ def render_final_mp4(
         v_label = out_dw
 
     # Audio mixing: Speech [0:a] + Studio/Organic SFX delays (with cooldown & tone shaping) + Ambient + Music + 2-Pass EBU R128
-    music_src = _call_with_target_format(
-        resolve_music_path,
-        blueprint.music_track,
-        project_dir,
-        cfg,
-        allow_unknown_license=allow_unknown_license,
-        target_format=blueprint.target_format,
-    )
+    if eff_audio_mode == "in_app":
+        music_src = None
+    else:
+        music_src = _call_with_target_format(
+            resolve_music_path,
+            blueprint.music_track,
+            project_dir,
+            cfg,
+            allow_unknown_license=eff_allow_unknown,
+            target_format=blueprint.target_format,
+        )
     ambient_src = _call_with_target_format(
         resolve_ambient_path,
         blueprint.ambient_track,
@@ -2139,7 +2263,7 @@ def render_final_mp4(
             sfx_item.sfx_name,
             project_dir,
             cfg,
-            allow_unknown_license=allow_unknown_license,
+            allow_unknown_license=eff_allow_unknown,
             target_format=blueprint.target_format,
         )
         if src_sfx is None or not src_sfx.exists():
@@ -2218,7 +2342,7 @@ def render_final_mp4(
 
     is_podcast_fmt = blueprint.target_format == "format_3_podcast"
     ln_target_i = -16.0 if is_podcast_fmt else -14.0
-    ln_target_tp = -1.5 if is_podcast_fmt else -1.0
+    ln_target_tp = -2.0  # -0.5 dB safety margin so AAC lossy encode stays <= -1.5 dBFS
     ln_target_lra = 9.0 if is_podcast_fmt else 7.0
 
     if fast_preview:
@@ -2283,16 +2407,20 @@ def render_final_mp4(
     script_path = project_dir / "temp" / ("render_preview.fcs" if fast_preview else "render.fcs")
     script_path.write_text(";\n".join(filter_steps) + "\n", encoding="utf-8")
 
-    pre_risk = _call_with_target_format(
-        audit_used_assets_for_risk,
-        render_bp,
-        manifest,
-        project_dir,
-        cfg,
-        write_report=False,
-        target_format=render_bp.target_format,
+    pre_risk = (
+        _call_with_target_format(
+            audit_used_assets_for_risk,
+            render_bp,
+            manifest,
+            project_dir,
+            cfg,
+            write_report=False,
+            target_format=render_bp.target_format,
+        )
+        if gate_on
+        else {"warnings": []}
     )
-    has_license_risk = bool(pre_risk.get("warnings"))
+    has_license_risk = bool(gate_on and pre_risk.get("warnings"))
     out_filename = (
         "draft_preview.mp4"
         if fast_preview
@@ -2434,12 +2562,16 @@ def render_final_mp4(
         prov_written = record_universal_resources_provenance(render_bp.project_slug, used_ur, cfg)
         if prov_written:
             metrics["universal_resources_provenance"] = str(prov_written)
+    metrics["audio_mode"] = eff_audio_mode
+    metrics["output_mp4s"] = {eff_audio_mode: str(out_mp4)}
+    if eff_audio_mode == "in_app" and blueprint.music_track:
+        metrics["recommended_in_app_audio"] = blueprint.music_track
     for rw in risk_audit["warnings"]:
         print(f"[WARN] {rw}")
     metrics["asset_risk_warnings"] = risk_audit["warnings"]
     metrics["asset_risk_report"] = risk_audit["report_path"]
-    metrics["client_deliverable"] = not bool(risk_audit["warnings"])
-    metrics["delivery_status"] = "not_client_deliverable" if risk_audit["warnings"] else "client_deliverable"
+    metrics["client_deliverable"] = (not gate_on) or (not bool(risk_audit["warnings"]))
+    metrics["delivery_status"] = "not_client_deliverable" if (gate_on and risk_audit["warnings"]) else "client_deliverable"
     metrics["sync_warnings"] = sync_warnings + overlay_warnings + risk_audit["warnings"]
     metrics["srt_path"] = str(srt_path)
     metrics["ass_path"] = str(ass_path)

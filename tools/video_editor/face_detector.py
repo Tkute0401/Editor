@@ -174,15 +174,19 @@ def expand_protected_face_box(
     frame_h: int,
     *,
     margin_px: float = 36.0,
+    down_frac: float = 0.25,
 ) -> tuple[float, float, float, float]:
     """
     Compute protected face bounding box:
-    detected face box expanded 10% left/right, 8% up, 25% down (chin & neck), plus `margin_px` (36 px).
+    detected face box expanded 10% left/right, 8% up, `down_frac` down (default 25%),
+    plus `margin_px` scaled to frame height (1920p reference).
     """
-    px1 = max(0.0, float(fx) - 0.10 * float(fw) - float(margin_px))
-    py1 = max(0.0, float(fy) - 0.08 * float(fh) - float(margin_px))
-    px2 = min(float(frame_w), float(fx) + float(fw) + 0.10 * float(fw) + float(margin_px))
-    py2 = min(float(frame_h), float(fy) + float(fh) + 0.25 * float(fh) + float(margin_px))
+    scale = float(max(frame_w, frame_h)) / 1920.0 if max(frame_w, frame_h) > 0 else 1.0
+    eff_margin = float(margin_px) * scale
+    px1 = max(0.0, float(fx) - 0.10 * float(fw) - eff_margin)
+    py1 = max(0.0, float(fy) - 0.08 * float(fh) - eff_margin)
+    px2 = min(float(frame_w), float(fx) + float(fw) + 0.10 * float(fw) + eff_margin)
+    py2 = min(float(frame_h), float(fy) + float(fh) + float(down_frac) * float(fh) + eff_margin)
     return (round(px1, 2), round(py1, 2), round(px2, 2), round(py2, 2))
 
 

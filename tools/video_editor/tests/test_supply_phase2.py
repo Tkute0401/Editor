@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -55,12 +56,18 @@ def test_broll_sources_registry_and_licenses_md(tmp_path: Path) -> None:
         "clip_cafe",
     }
     assert expected.issubset(reg.keys())
-    for enabled_id in ("archive_org", "nasa", "wikimedia", "openverse", "pond5_public_domain"):
-        assert reg[enabled_id]["enabled"] is True
+    cfg_gate = replace(load_config(), enforce_license_gate=True)
+    reg = load_broll_sources(cfg_gate)
+    for sid in ("archive_org", "nasa", "wikimedia", "openverse", "pond5_public_domain"):
+        assert reg[sid]["enabled"] is True
     for paid_id in ("pond5_paid", "storyblocks", "artgrid", "filmpac"):
         assert reg[paid_id]["enabled"] is False
     assert reg["clip_cafe"]["mode"] == "reference_only"
     assert reg["clip_cafe"]["enabled"] is False
+
+    reg_off = load_broll_sources(replace(cfg_gate, enforce_license_gate=False))
+    assert reg_off["clip_cafe"]["enabled"] is True
+    assert reg_off["storyblocks"]["enabled"] is True
 
     # Check every licenses/<id>.md exists, has date + verify per client, and max 10 quoted words
     for sid in expected:
@@ -179,11 +186,16 @@ def test_sources_assist_verify_and_clip_cafe_blocker(tmp_path: Path, monkeypatch
                 "downloaded_on": "2026-12-06",
             }
         )
-    bad_res = verify_project_sources(proj, manifest, cfg)
+    # Flag off by default: clip_cafe / disabled source do NOT block
+    assert verify_project_sources(proj, manifest, cfg)["ok"] is True
+
+    # Flag ON: wrong licensed_to & disabled source must fail verification
+    cfg_on = cfg.__class__(**{**cfg.__dict__, "enforce_license_gate": True})
+    bad_res = verify_project_sources(proj, manifest, cfg_on)
     assert bad_res["ok"] is False
     assert any("CLIP_CAFE_BLOCKED" in e for e in bad_res["errors"])
 
-    # Test ledger writer + clip_cafe blocker
+    # Test ledger writer + clip_cafe blocker under flag on vs flag off
     assert is_clip_cafe_asset(source="clip_cafe") is True
     assert is_clip_cafe_asset(source_url="https://clip.cafe/watch/123") is True
     bp = EditBlueprint(
@@ -195,13 +207,15 @@ def test_sources_assist_verify_and_clip_cafe_blocker(tmp_path: Path, monkeypatch
         lead_editor="hayden-hillier-smith",
     )
     manifest.items[1].source_url = "https://clip.cafe/abc"
-    ledger_p, ledger_blockers = write_license_ledger(bp, manifest, proj, cfg)
+    ledger_p, ledger_blockers_off = write_license_ledger(bp, manifest, proj, cfg)
     assert ledger_p.is_file()
+    assert ledger_blockers_off == []
+    _, ledger_blockers = write_license_ledger(bp, manifest, proj, cfg_on)
     assert any("CLIP_CAFE_BLOCKED" in b for b in ledger_blockers)
 
-    # Render CLI must refuse clip_cafe with non-zero exit
+    # Render CLI under flag on refuses clip_cafe with non-zero exit
     (proj / "02_index" / "manifest.json").write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
     (proj / "03_blueprint").mkdir(parents=True)
     (proj / "03_blueprint" / "edit_blueprint.json").write_text(bp.model_dump_json(indent=2), encoding="utf-8")
-    monkeypatch.setattr(cli, "load_config", lambda: cfg)
+    monkeypatch.setattr(cli, "load_config", lambda: cfg_on)
     assert cli.main(["render", "--project", "client-alpha"]) != 0

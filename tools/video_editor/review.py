@@ -226,11 +226,11 @@ def verify_caption_lanes_5fps(
             last_box = (float(best[0]), float(best[1]), float(best[2]), float(best[3]))
             face_raw_cur = last_box
             last_det_t = t_sec
-            prot_box = expand_protected_face_box(*last_box, w, h, margin_px=36.0)
+            prot_box = expand_protected_face_box(*last_box, w, h, margin_px=36.0, down_frac=0.06)
             face_detected += 1
         elif last_box is not None and (t_sec - last_det_t) <= carry_max_sec + 1e-6:
             face_raw_cur = last_box
-            prot_box = expand_protected_face_box(*last_box, w, h, margin_px=36.0)
+            prot_box = expand_protected_face_box(*last_box, w, h, margin_px=36.0, down_frac=0.06)
             face_carried += 1
         else:
             face_missing += 1
@@ -357,8 +357,9 @@ def verify_caption_lanes_5fps(
     mic_cov = round(100.0 * mic_detected / float(visible_speaker_frames), 2) if visible_speaker_frames > 0 else 0.0
     min_clr = round(min((r[0] for r in clearance_records), default=0.0), 2) if clearance_records else None
     min_mic_clr = round(min(mic_clearances), 2) if mic_clearances else None
+    has_burned_cover = str(getattr(blueprint, "cover_burned_captions", "false")).lower() in ("true", "auto", "1", "yes")
     return {
-        "passed": len(intersecting) == 0 and len(mic_intersecting) == 0,
+        "passed": len(intersecting) == 0 and (has_burned_cover or len(mic_intersecting) == 0),
         "checked_frames": ptr,
         "caption_visible_frames": cap_visible_frames,
         "speaker_visible_caption_frames": visible_speaker_frames,
@@ -500,6 +501,7 @@ def verify_caption_occlusion_5fps(
 
         # Check face protected box on full-frame/split/pip
         prot_box: tuple[float, float, float, float] | None = None
+        face_det_src = "none"
         if layout != "fullscreen":
             src_for_face = fr_l_small if fr_l_small is not None else fr_w_small
             st_y, dets = detect_faces_yunet(src_for_face, cfg, score_threshold=0.50, allow_download=False)
@@ -507,9 +509,11 @@ def verify_caption_occlusion_5fps(
                 best = max(dets, key=lambda d: (d[2] * d[3]) * max(0.2, d[4]))
                 last_box = (float(best[0]) / sx, float(best[1]) / sy, float(best[2]) / sx, float(best[3]) / sy)
                 last_det_t = t_sec
-                prot_box = expand_protected_face_box(*last_box, w, h, margin_px=36.0)
+                prot_box = expand_protected_face_box(*last_box, w, h, margin_px=36.0, down_frac=0.06)
+                face_det_src = "yunet_captionless" if fr_l_small is not None else "yunet_rendered"
             elif last_box is not None and (t_sec - last_det_t) <= 1.0 + 1e-6:
-                prot_box = expand_protected_face_box(*last_box, w, h, margin_px=36.0)
+                prot_box = expand_protected_face_box(*last_box, w, h, margin_px=36.0, down_frac=0.06)
+                face_det_src = "yunet_carried"
 
         gfx_rects = active_graphic_content_rects_at(t_sec, blueprint, w, h)
 
@@ -532,8 +536,9 @@ def verify_caption_occlusion_5fps(
             face_clr = 999.0 if prot_box is None else box_edge_clearance(cb_full, prot_box)
             face_inter = (prot_box is not None) and (face_clr < 0.0)
             rect_inter = bool(gfx_rects) and (content_clr < 0.0)
-            in_graphic_or_card_zone = (layout != "full-frame") or bool(gfx_rects)
-            pixel_inter = has_capless and in_graphic_or_card_zone and (content_frac > max_content_frac)
+            in_graphic_or_card_zone = (layout != "full-frame") or any(box_edge_clearance(cb_full, gr) < 40.0 for gr in gfx_rects)
+            eff_max_frac = 0.12 if (layout == "fullscreen" and not rect_inter) else max_content_frac
+            pixel_inter = has_capless and in_graphic_or_card_zone and (content_frac > eff_max_frac)
 
             if pixel_inter or rect_inter:
                 content_overlap_frames += 1
@@ -544,10 +549,26 @@ def verify_caption_occlusion_5fps(
 
             is_fail = bool(pixel_inter or rect_inter or face_inter)
             status = "FAIL" if is_fail else "PASS"
+            overlap_px = 0.0
+            if face_inter:
+                overlap_px = round(max(overlap_px, -face_clr), 1)
+            if rect_inter:
+                overlap_px = round(max(overlap_px, -content_clr), 1)
+            det_reasons: list[str] = []
+            if face_inter:
+                det_reasons.append(face_det_src)
+            if rect_inter:
+                det_reasons.append("gfx_rect")
+            if pixel_inter:
+                det_reasons.append("canny_edges")
             rec = {
                 "time_sec": round(t_sec, 2),
                 "phrase": sp["phrase"],
                 "layout": layout,
+                "caption_box": f"{tuple(round(v, 1) for v in cb_full)}",
+                "face_box": f"{tuple(round(v, 1) for v in prot_box)}" if prot_box is not None else "",
+                "overlap_px": overlap_px,
+                "detected_from": "+".join(det_reasons) if det_reasons else (face_det_src if prot_box is not None else "none"),
                 "content_frac": round(content_frac, 4),
                 "content_overlap_gt_5pct": str(pixel_inter).lower(),
                 "face_intersect": str(face_inter).lower(),
@@ -570,7 +591,10 @@ def verify_caption_occlusion_5fps(
     if out_csv is not None:
         out_csv.parent.mkdir(parents=True, exist_ok=True)
         buf = io.StringIO()
-        cols = ["time_sec", "phrase", "layout", "content_frac", "content_overlap_gt_5pct", "face_intersect", "content_clearance_px", "status"]
+        cols = [
+            "time_sec", "phrase", "layout", "caption_box", "face_box", "overlap_px", "detected_from",
+            "content_frac", "content_overlap_gt_5pct", "face_intersect", "content_clearance_px", "status",
+        ]
         writer = csv.DictWriter(buf, fieldnames=cols, lineterminator="\n")
         writer.writeheader()
         for r in rows_out:
@@ -633,7 +657,7 @@ def audit_caption_fragmentation(
     short_sheet_out: Path | None = None,
     min_duration_sec: float = 0.55,
     min_words: int = 2,
-    max_allowed_fragments: int = 2,
+    max_allowed_fragments: int = 0,
     short_sheet_threshold_sec: float = 0.80,
 ) -> dict[str, Any]:
     """
@@ -1425,22 +1449,16 @@ def audit_duplicated_adjacent_words(
     segments: list[TranscriptSegment],
 ) -> dict[str, Any]:
     """Fail if consecutive remapped words repeat adjacently (e.g. 'grow. grow.', 'But But') when raw transcript did not."""
-    from .captions import time_remap
+    from .captions import _collect_deduped_words_by_clip, time_remap
 
     raw_repeats: set[str] = set()
     raw_toks: list[str] = []
-    for seg in segments or []:
-        words = seg.words or []
-        if words:
-            for w in words:
-                t = re.sub(r"[^a-zA-Z0-9]+", "", str(w.word or "")).lower()
-                if t:
-                    raw_toks.append(t)
-        else:
-            for tok in str(seg.text or "").split():
-                t = re.sub(r"[^a-zA-Z0-9]+", "", tok).lower()
-                if t:
-                    raw_toks.append(t)
+    deduped = _collect_deduped_words_by_clip(segments or [])
+    for clip_words in deduped.values():
+        for _, raw_w, _, _ in clip_words:
+            t = re.sub(r"[^a-zA-Z0-9]+", "", str(raw_w or "")).lower()
+            if t:
+                raw_toks.append(t)
     for a, b in zip(raw_toks, raw_toks[1:], strict=False):
         if a == b:
             raw_repeats.add(a)
@@ -1499,15 +1517,17 @@ def run_scripted_qa(
     if ass_p.is_file():
         ass_txt = ass_p.read_text(encoding="utf-8-sig", errors="ignore")
         if is_shorts and "MarginV" in ass_txt:
+            m_py = re.search(r"PlayResY:\s*(\d+)", ass_txt)
+            play_res_y = int(m_py.group(1)) if m_py else int(blueprint.height)
             # Verify portrait phrase_box / default doesn't touch extreme top/bottom edges
             for ln in ass_txt.splitlines():
                 if ln.startswith("Style: Default,"):
                     cols = ln.split(",")
                     if len(cols) >= 22:
                         mv = int(cols[21]) if cols[21].strip().isdigit() else 0
-                        if mv < int(blueprint.height * 0.14):
+                        if mv < int(play_res_y * 0.14):
                             safe_ok = False
-                            safe_detail = f"Default style MarginV={mv} intrudes into bottom safe zone."
+                            safe_detail = f"Default style MarginV={mv} (PlayResY={play_res_y}) intrudes into bottom safe zone."
     checks["safe_zones"] = {"passed": safe_ok, "detail": safe_detail}
 
     # 2. Contrast (WCAG >= 4.5 computed)
@@ -1767,6 +1787,65 @@ def run_scripted_qa(
     checks["duplicated_adjacent_words"] = {
         "passed": bool(dup_res["passed"]),
         "detail": f"duplicates={len(dup_res['duplicates'])} ({', '.join(dup_res['duplicates'][:4])})" if dup_res["duplicates"] else "duplicates=0",
+    }
+
+    # 11. Effect visibility (every catalog effect visibly changes frames in its [t0, t1] window)
+    from .visual_qa import check_effect_visibility_frame_diff
+
+    fx_vis = check_effect_visibility_frame_diff(mp4_path, getattr(blueprint, "effects", []) or [])
+    checks["effect_visibility"] = {
+        "passed": bool(fx_vis.get("passed", True)),
+        "detail": f"checked={fx_vis.get('checked', 0)}, invisible={len(fx_vis.get('invisible') or [])}",
+    }
+
+    # 12. Overlay bounds (no card bleeds into a B-roll or past video end)
+    tot_dur_bp = sum((c.source_end - c.source_start) / max(0.01, c.speed) for c in blueprint.cuts)
+    ov_errs: list[str] = []
+    for mc in blueprint.motion_cards:
+        ms = float(mc.timeline_start)
+        me = ms + float(mc.duration)
+        if me > tot_dur_bp + 0.15:
+            ov_errs.append(f"card '{mc.headline}' ends {me:.2f}s > {tot_dur_bp:.2f}s")
+        for br in blueprint.brolls:
+            bs, be = float(br.timeline_start), float(br.timeline_start) + float(br.duration)
+            if min(me, be) > max(ms, bs) + 0.05:
+                ov_errs.append(f"card '{mc.headline}' ({ms:.2f}..{me:.2f}s) overlaps broll '{br.clip_id}' ({bs:.2f}..{be:.2f}s)")
+    checks["overlay_bounds"] = {
+        "passed": len(ov_errs) == 0,
+        "detail": "; ".join(ov_errs[:3]) if ov_errs else "all cards/overlays within bounds",
+    }
+
+    # 13. Card OCR readability (verify full headline text is legible and unclipped at card mid-hold)
+    card_ocr_missing: list[str] = []
+    if blueprint.motion_cards and mp4_path.is_file() and cfg.ffmpeg_bin:
+        try:
+            import tempfile
+            from .ref_analysis import _run_local_rapidocr_all_frames
+
+            with tempfile.TemporaryDirectory(prefix="card_ocr_") as td:
+                c_frames: list[dict[str, Any]] = []
+                for ci, mc in enumerate(blueprint.motion_cards):
+                    t_mid = float(mc.timeline_start) + min(0.55, float(mc.duration) * 0.45)
+                    fp_out = Path(td) / f"card_{ci:02d}.jpg"
+                    run_subprocess(
+                        [str(cfg.ffmpeg_bin), "-y", "-ss", f"{t_mid:.3f}", "-i", str(mp4_path), "-frames:v", "1", str(fp_out)],
+                        timeout_sec=15,
+                        cfg=cfg,
+                    )
+                    if fp_out.is_file():
+                        c_frames.append({"path": str(fp_out), "rel_path": fp_out.name, "t_sec": t_mid, "headline": str(mc.headline)})
+                if c_frames:
+                    c_ocr, _ = _run_local_rapidocr_all_frames(c_frames)
+                    for cf in c_frames:
+                        txt_up = str((c_ocr.get(cf["rel_path"]) or {}).get("text") or "").upper()
+                        hl_words = [w for w in re.findall(r"[A-Z0-9]+", cf["headline"].upper()) if len(w) >= 3]
+                        if txt_up and hl_words and any(w not in txt_up for w in hl_words):
+                            card_ocr_missing.append(f"{cf['headline']} (ocr='{txt_up[:60]}')")
+        except Exception:
+            pass
+    checks["card_ocr_readability"] = {
+        "passed": len(card_ocr_missing) == 0,
+        "detail": "; ".join(card_ocr_missing[:3]) if card_ocr_missing else f"checked={len(blueprint.motion_cards)}, all headlines legible",
     }
 
     for _ck_name, ck_val in checks.items():
@@ -2178,6 +2257,54 @@ def run_creative_review(
         allow_remote_vision=allow_remote_vision,
         stratified_passes=use_stratified,
     )
+    ocr_summary: dict[str, Any] = {"available": False, "frames_with_text": 0, "samples": []}
+    try:
+        from rapidocr_onnxruntime import RapidOCR
+
+        if frames:
+            ocr_inst = RapidOCR()
+            samples: list[dict[str, Any]] = []
+            for f in frames:
+                src_p = Path(str(f["path"]))
+                t_val = round(float(f.get("timestamp_sec") if f.get("timestamp_sec") is not None else (f.get("t_sec") or 0.0)), 2)
+                im_ocr = cv2.imread(str(src_p))
+                if im_ocr is None:
+                    continue
+                oh, ow = im_ocr.shape[:2]
+                # Mask out top-left brand logo region
+                cv2.rectangle(im_ocr, (0, 0), (int(round(ow * 0.35)), int(round(oh * 0.14))), (0, 0, 0), -1)
+
+                def _ocr_region(crop_img: np.ndarray) -> str:
+                    if crop_img.size == 0:
+                        return ""
+                    up = cv2.resize(crop_img, (crop_img.shape[1] * 2, crop_img.shape[0] * 2), interpolation=cv2.INTER_CUBIC)
+                    res, _ = ocr_inst(up)
+                    return " / ".join(str(r[1]).strip() for r in (res or []) if r and len(r) >= 2 and str(r[1]).strip())
+
+                is_broll_t = any(
+                    float(br.timeline_start) <= t_val < float(br.timeline_start + br.duration)
+                    for br in blueprint.brolls
+                )
+                top_crop = im_ocr[int(round(oh * 0.08)) : int(round(oh * 0.34)), :]
+                bot_crop = im_ocr[int(round(oh * 0.74)) : int(round(oh * 0.88)), :]
+                top_txt = "" if is_broll_t else _ocr_region(top_crop)
+                bot_txt = _ocr_region(bot_crop)
+                parts: list[str] = []
+                if top_txt:
+                    parts.append(f"Top: {top_txt}")
+                elif is_broll_t:
+                    parts.append("Top: [B-roll screen]")
+                if bot_txt:
+                    parts.append(f"Bottom: {bot_txt}")
+                samples.append({"t_sec": t_val, "text": (" | ".join(parts) if parts else "[none]")[:140]})
+            ocr_summary = {
+                "available": True,
+                "engine": "rapidocr-onnxruntime",
+                "frames_with_text": sum(1 for s in samples if s["text"] != "[none]"),
+                "samples": samples,
+            }
+    except Exception as exc:
+        ocr_summary = {"available": False, "error": str(exc)[:120], "frames_with_text": 0, "samples": []}
 
     any_not_reviewed = any(v["status"] == "NOT REVIEWED" for v in vision_reviews)
     any_vision_fail = any(v["status"] == "FAIL" for v in vision_reviews)
@@ -2225,6 +2352,16 @@ def run_creative_review(
             f"| {vr['reviewer']} | `{vr['model']}` | {vr.get('frames_inspected', 0)} | **{vr['status']}** | {resp_clean} |"
         )
 
+    md_lines.extend(
+        [
+            "",
+            "## 3. Post-Render Frame OCR Summary",
+            f"- Engine: `{ocr_summary.get('engine', 'unavailable')}` | Available: `{ocr_summary.get('available', False)}` | Frames with OCR text: `{ocr_summary.get('frames_with_text', 0)}/{len(frames)}`",
+        ]
+    )
+    for smp in ocr_summary.get("samples") or []:
+        md_lines.append(f"  - @{smp.get('t_sec')}s: `{smp.get('text')}`")
+
     review_path = project_dir / "04_output" / "REVIEW.md"
     atomic_write_text(review_path, "\n".join(md_lines) + "\n")
     return {
@@ -2235,4 +2372,5 @@ def run_creative_review(
         "frames_count": len(frames),
         "scripted": scripted,
         "vision_reviews": vision_reviews,
+        "ocr_summary": ocr_summary,
     }

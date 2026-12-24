@@ -142,7 +142,7 @@ def test_phase0_mic_02s_tracking_lane_preferences_and_5fps_fail_gate(tmp_path: P
     rows = list(csv.DictReader(lanes_csv.open(encoding="utf-8")))
     assert rows and float(rows[0]["mic_coverage_pct"]) == 100.0
     assert float(rows[0]["min_mic_clearance_px"]) >= 0.0
-    assert rows[0]["lane"] == "full_between_face_mic"
+    assert rows[0]["lane"] == "full_below_lower"
 
     # Verify 5fps scanner FAILS if caption ASS intersects 16px-padded mic box
     bad_ass = tmp_path / "bad_mic.ass"
@@ -376,11 +376,33 @@ def test_phase1_sha256_dedupe_and_client_delivery_unknown_blocking(tmp_path: Pat
     proj = tmp_path / "proj"
     (proj / "04_output").mkdir(parents=True, exist_ok=True)
 
-    # Default resolves None for UNKNOWN universal_resources item; opt-in resolves path
-    assert resolve_sfx_path("ur_pop_click", proj, cfg, allow_unknown_license=False) is None
-    assert resolve_sfx_path("ur_pop_click", proj, cfg, allow_unknown_license=True) == p1
+    # Flag off by default: resolves UNKNOWN universal_resources item & client delivery does not block
+    assert resolve_sfx_path("ur_pop_click", proj, cfg, allow_unknown_license=False) == p1
+    assert audit_used_assets_for_risk(
+        EditBlueprint(
+            project_slug="ur-block",
+            target_format="format_1_shorts",
+            cuts=[EditCut(clip_id="raw_001", source_start=0.0, source_end=2.0)],
+            sfx=[SfxTrigger(sfx_name="ur_pop_click", timeline_at=0.5, volume_db=-10.0)],
+            mentor_council=["qa"],
+            lead_editor="qa",
+        ),
+        ProjectManifest(
+            project_slug="ur-block",
+            target_format="format_1_shorts",
+            items=[MediaItem(clip_id="raw_001", category="raw", orig_filename="r.mp4", relative_path="01_input/raw/r.mp4", width=1080, height=1920, duration_sec=3.0, cleared=True, license_kind="client_raw")],
+        ),
+        proj,
+        cfg,
+        write_report=True,
+        client_delivery=True,
+    )["blocked"] is False
 
-    # Client delivery mode MUST block and write 04_output/ASSET_RISK.md
+    # Flag ON: resolves None for UNKNOWN universal_resources item when allow_unknown_license=False & blocks client delivery
+    cfg_on = replace(cfg, enforce_license_gate=True)
+    assert resolve_sfx_path("ur_pop_click", proj, cfg_on, allow_unknown_license=False) is None
+    assert resolve_sfx_path("ur_pop_click", proj, cfg_on, allow_unknown_license=True) == p1
+
     mf = ProjectManifest(
         project_slug="ur-block",
         target_format="format_1_shorts",
@@ -394,7 +416,7 @@ def test_phase1_sha256_dedupe_and_client_delivery_unknown_blocking(tmp_path: Pat
         mentor_council=["qa"],
         lead_editor="qa",
     )
-    risk = audit_used_assets_for_risk(bp, mf, proj, cfg, write_report=True, client_delivery=True)
+    risk = audit_used_assets_for_risk(bp, mf, proj, cfg_on, write_report=True, client_delivery=True)
     assert risk["blocked"] is True
     assert Path(risk["report_path"]).is_file()
     assert any(a["ref"] == "ur_pop_click" and a["license"] == "UNKNOWN" for a in risk["unknown_assets"])

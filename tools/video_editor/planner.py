@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -207,8 +208,9 @@ def write_reference_targets(
     reference_dir: Path | None = None,
 ) -> Path:
     """
-    Inspect `01_input/reference/` first, then `00_reference/` (or recorded fallback reference telemetry)
-    and write measured creative pacing targets to `03_blueprint/targets.json`.
+    Single source of truth for creative pacing targets (`03_blueprint/targets.json` synced with `02_index/style_targets.json`).
+    Preserves measured `style_targets.json` metrics when reference clips were analyzed there so `AUTO_PROMPT.md`,
+    `storyboard.html`, and gating never disagree.
     """
     from .motion_analyzer import analyze_video_motion
 
@@ -217,12 +219,22 @@ def write_reference_targets(
         "source": "target_look_default",
         "avg_shot_len_sec": 3.2 if is_shorts else 7.0,
         "max_visual_hold_sec": 4.0 if is_shorts else 10.0,
-        "card_cadence_sec": 40.0,
+        "card_cadence_sec": 10.0 if is_shorts else 40.0,
         "text_changes_per_min": 28.0 if is_shorts else 12.0,
         "broll_pct_target": 0.45,
         "min_speaker_ratio": 0.40,
         "transition_mix": {"cut": 0.40, "whip": 0.15, "zoom_in": 0.15, "blur_through": 0.10, "flash_white": 0.10, "dissolve": 0.10},
     }
+
+    style_targets_path = project_dir / "02_index" / "style_targets.json"
+    existing_st: dict[str, Any] = {}
+    if style_targets_path.is_file():
+        try:
+            loaded_st = json.loads(style_targets_path.read_text(encoding="utf-8"))
+            if isinstance(loaded_st, dict) and float(loaded_st.get("avg_shot_len_sec") or 0.0) > 0.0:
+                existing_st = loaded_st
+        except (OSError, json.JSONDecodeError):
+            existing_st = {}
 
     cand_dirs = [reference_dir] if reference_dir else [project_dir / "01_input" / "reference", project_dir / "00_reference"]
     ref_videos: list[Path] = []
@@ -265,10 +277,37 @@ def write_reference_targets(
             targets["avg_shot_len_sec"] = float(ref_bench["avg_shot_len_sec"])
             targets["max_visual_hold_sec"] = float(ref_bench["max_visual_hold_sec"])
 
+    # Anchor numeric pacing targets to style_targets.json when available so brief & storyboard never diverge
+    if existing_st:
+        for k in (
+            "avg_shot_len_sec",
+            "max_visual_hold_sec",
+            "card_cadence_sec",
+            "min_speaker_ratio",
+            "default_transition",
+            "recommended_grade",
+            "recommended_effects",
+            "primary_intent",
+        ):
+            if k in existing_st and existing_st[k] is not None:
+                targets[k] = existing_st[k]
+        if existing_st.get("source"):
+            targets["source"] = str(existing_st["source"])
+
     out_path = project_dir / "03_blueprint" / "targets.json"
     atomic_write_text(out_path, json.dumps(targets, indent=2) + "\n")
+    # Sync 02_index/style_targets.json whenever 02_index exists or style_targets didn't exist yet
+    if (project_dir / "02_index").is_dir() or style_targets_path.is_file():
+        synced_st = {
+            **existing_st,
+            "source": targets.get("source", "target_look_default"),
+            "avg_shot_len_sec": targets["avg_shot_len_sec"],
+            "max_visual_hold_sec": targets["max_visual_hold_sec"],
+            "card_cadence_sec": targets["card_cadence_sec"],
+            "min_speaker_ratio": targets["min_speaker_ratio"],
+        }
+        atomic_write_text(style_targets_path, json.dumps(synced_st, indent=2) + "\n")
 
-    # Also emit persistent design.md & quantitative style_bible.md/.json alongside targets.json
     from .style_bible import build_brand_design_doc, build_style_bible
 
     build_brand_design_doc(project_dir, load_design_system())
@@ -277,14 +316,80 @@ def write_reference_targets(
 
 
 def load_reference_targets(project_dir: Path, manifest: ProjectManifest) -> dict[str, Any]:
-    """Load 03_blueprint/targets.json or return benchmark_references defaults."""
+    """Load canonical pacing targets from `03_blueprint/targets.json` synced with `02_index/style_targets.json`."""
     t_path = project_dir / "03_blueprint" / "targets.json"
+    st_path = project_dir / "02_index" / "style_targets.json"
+    loaded: dict[str, Any] = {}
     if t_path.is_file():
         try:
-            return json.loads(t_path.read_text(encoding="utf-8"))
+            obj = json.loads(t_path.read_text(encoding="utf-8"))
+            if isinstance(obj, dict):
+                loaded = obj
         except (OSError, json.JSONDecodeError):
-            pass  # targets.json unreadable; recompute from reference benchmark
+            pass
+    if st_path.is_file():
+        try:
+            st_obj = json.loads(st_path.read_text(encoding="utf-8"))
+            if isinstance(st_obj, dict):
+                if not loaded:
+                    return {**benchmark_references(project_dir, manifest), **st_obj}
+                for k in ("avg_shot_len_sec", "max_visual_hold_sec", "card_cadence_sec", "min_speaker_ratio"):
+                    if k in st_obj and st_obj[k] is not None:
+                        loaded[k] = st_obj[k]
+        except (OSError, json.JSONDecodeError):
+            pass
+    if loaded:
+        return loaded
     return benchmark_references(project_dir, manifest)
+
+
+def evaluate_target_compliance(
+    blueprint: EditBlueprint,
+    targets: dict[str, Any],
+    *,
+    strict_targets: bool = False,
+) -> dict[str, Any]:
+    """Evaluate actual blueprint metrics against canonical targets; return miss warnings and strict pass/fail."""
+    total_dur = round(sum((c.source_end - c.source_start) / max(0.01, c.speed) for c in blueprint.cuts), 2)
+    cut_count = max(1, len(blueprint.cuts))
+    actual_asl = round(total_dur / cut_count, 2)
+    tgt_asl = float(targets.get("avg_shot_len_sec") or 2.5)
+    cards_per_min = round((len(blueprint.motion_cards) / max(0.05, total_dur / 60.0)), 2) if total_dur > 0 else 0.0
+    tgt_cadence_sec = float(targets.get("card_cadence_sec") or 10.0)
+    tgt_cpm = round(60.0 / max(1.0, tgt_cadence_sec), 2)
+
+    fullscreen_broll_dur = sum(
+        b.duration
+        for b in blueprint.brolls
+        if (b.usage_mode if b.usage_mode != "auto" else b.placement) in {"fullscreen", "parallax_25d", "screen_zoom"}
+    )
+    speaker_pct = round(max(0.0, 1.0 - (fullscreen_broll_dur / max(0.1, total_dur))) * 100.0, 1)
+    tgt_speaker_pct = round(float(targets.get("min_speaker_ratio") or 0.40) * 100.0, 1)
+
+    misses: list[str] = []
+    if total_dur > 0 and (actual_asl < tgt_asl * 0.65 or actual_asl > tgt_asl * 1.35):
+        misses.append(f"ASL {actual_asl:.2f}s misses reference target {tgt_asl:.2f}s")
+    if total_dur > 0 and cards_per_min > tgt_cpm + 0.5:
+        misses.append(f"Card cadence {cards_per_min:.2f}/min exceeds target <={tgt_cpm:.2f}/min (1 per >= {tgt_cadence_sec:.1f}s)")
+    if total_dur > 0 and speaker_pct + 0.1 < tgt_speaker_pct:
+        misses.append(f"Speaker presence {speaker_pct:.1f}% below target >={tgt_speaker_pct:.1f}%")
+
+    return {
+        "passed": (not misses) or (not strict_targets),
+        "strict_targets": bool(strict_targets),
+        "warnings": misses,
+        "metrics": {
+            "duration_sec": total_dur,
+            "cut_count": len(blueprint.cuts),
+            "actual_asl_sec": actual_asl,
+            "target_asl_sec": tgt_asl,
+            "cards_per_min": cards_per_min,
+            "target_cards_per_min": tgt_cpm,
+            "target_card_cadence_sec": tgt_cadence_sec,
+            "speaker_pct": speaker_pct,
+            "target_speaker_pct": tgt_speaker_pct,
+        },
+    }
 
 
 def validate_no_source_overlap(cuts: list[EditCut], max_overlap_sec: float = 0.10) -> list[str]:
@@ -332,6 +437,19 @@ def validate_creative_gates(
 
     errors: list[str] = []
     warnings: list[str] = []
+    info_notes: list[str] = []
+
+    rel_report_path = project_dir / "03_blueprint" / "broll_relevance.json"
+    has_relevant_visuals = False
+    if blueprint.brolls:
+        has_relevant_visuals = True
+        if rel_report_path.is_file():
+            try:
+                rel_data = json.loads(rel_report_path.read_text(encoding="utf-8"))
+                if rel_data.get("rejected") and not rel_data.get("kept"):
+                    has_relevant_visuals = False
+            except (OSError, json.JSONDecodeError):
+                pass
 
     if bk.disclaimer_enabled and not (bk.disclaimer_text or "").strip():
         errors.append("DISCLAIMER_TEXT_EMPTY: brand.json sets disclaimer_enabled=true but disclaimer_text is empty.")
@@ -366,6 +484,18 @@ def validate_creative_gates(
             errors.append(err)
 
     if strict_anchors and words:
+        from .workflow_gates import check_key_phrase_visibility, compute_anchor_offsets
+
+        kp_vis = check_key_phrase_visibility(blueprint, words)
+        errors.extend(kp_vis.get("failures") or [])
+        tel = compute_anchor_offsets(blueprint, words)
+        for oos in tel.get("out_of_sync") or []:
+            if oos.get("kind") == "sfx":
+                continue
+            errors.append(
+                f"ANCHOR_OUT_OF_SYNC: {oos['kind']} '{oos['label']}' @{oos['timeline_at']:.2f}s "
+                f"is {oos['offset_sec']}s from '{oos['anchor_phrase']}' @{oos['spoken_time']}s (>0.30s)."
+            )
         for br in blueprint.brolls:
             if not br.anchor_phrase and br.timeline_start >= 0.35:
                 errors.append(f"MISSING_ANCHOR_PHRASE: broll '{br.clip_id}' @{br.timeline_start:.2f}s lacks anchor_phrase.")
@@ -425,7 +555,12 @@ def validate_creative_gates(
     speaker_visible_pct = round(max(0.0, 1.0 - (fullscreen_broll_dur / total_dur)) * 100.0, 2)
     broll_pct = round((any_broll_dur / total_dur) * 100.0, 2)
     if speaker_visible_pct < 40.0:
-        errors.append(f"LOW_SPEAKER_VISIBILITY: {speaker_visible_pct:.1f}% < 40.0% minimum.")
+        if has_relevant_visuals:
+            info_notes.append(
+                f"LOW_SPEAKER_VISIBILITY: {speaker_visible_pct:.1f}% speaker visible (info only: relevant B-roll sequence)."
+            )
+        else:
+            errors.append(f"LOW_SPEAKER_VISIBILITY: {speaker_visible_pct:.1f}% < 40.0% minimum.")
 
     # 3. Visual change cadence guardrail (Shorts: 3-5s max; Long-form YT/Podcast/Faceless: 8-12s max)
     events = sorted(set(round(t, 2) for t in visual_events if 0.0 <= t <= total_dur + 0.01))
@@ -435,10 +570,15 @@ def validate_creative_gates(
         max_hold_limit = min(12.0, max(8.0, float(targets.get("max_visual_hold_sec") or 10.0)))
     max_gap = max((events[i + 1] - events[i] for i in range(len(events) - 1)), default=0.0)
     if max_gap > max_hold_limit + 0.05:
-        errors.append(
-            f"VISUAL_HOLD_TOO_LONG: {max_gap:.2f}s without visual change "
-            f"({'reel' if is_shorts else 'long-form'} max {max_hold_limit:.1f}s)."
-        )
+        if has_relevant_visuals:
+            info_notes.append(
+                f"VISUAL_HOLD_TOO_LONG: {max_gap:.2f}s without cut/card change (info only: relevant B-roll active)."
+            )
+        else:
+            errors.append(
+                f"VISUAL_HOLD_TOO_LONG: {max_gap:.2f}s without visual change "
+                f"({'reel' if is_shorts else 'long-form'} max {max_hold_limit:.1f}s)."
+            )
 
     # 4. Hook check within 1.0s: MUST have motion AND text unless creative_rationale explains static opener
     first_cut = blueprint.cuts[0]
@@ -487,11 +627,22 @@ def validate_creative_gates(
         validate_cta_ending,
         validate_platform_safe_zone,
         validate_real_numbers_and_trading_claims,
+        validate_sfx_and_music_cues,
     )
 
     errors.extend(validate_blueprint_effects(blueprint, words if words else None))
     errors.extend(validate_card_phrase_mappings(blueprint, bk, words if words else None, total_dur=total_dur))
     errors.extend(validate_real_numbers_and_trading_claims(project_dir, blueprint, bk))
+    if words and (blueprint.sfx or blueprint.music_keyframes):
+        from .workflow_gates import build_canonical_storyboard_rows
+
+        c_rows = build_canonical_storyboard_rows(project_dir, blueprint, manifest, words)
+        sfx_errs = validate_sfx_and_music_cues(blueprint, c_rows, words)
+        for se in sfx_errs:
+            if strict_anchors or "MUSIC_LIFT" in se or "SFX_ORPHANED" in se:
+                errors.append(se)
+            else:
+                warnings.append(se)
     sz_res = validate_platform_safe_zone(blueprint, bk)
     errors.extend(sz_res["errors"])
     warnings.extend(sz_res["warnings"])
@@ -506,6 +657,7 @@ def validate_creative_gates(
         "passed": len(errors) == 0,
         "errors": errors,
         "warnings": warnings,
+        "info_notes": info_notes,
         "target_comparison": target_comparison,
     }
 
@@ -710,6 +862,7 @@ def scaffold_draft_blueprint(
     min_pause_trim_sec: float = 0.35,
     pad_sec: float = 0.04,
     cold_open_hook: bool = False,
+    face_at_fn: Any | None = None,
 ) -> tuple[EditBlueprint, Path, Path]:
     """
     Build a surgical EditBlueprint draft from Whisper word timestamps (`>0.35s` pause cuts,
@@ -825,6 +978,45 @@ def scaffold_draft_blueprint(
             }
         )
         _supported_non_cut_trans = ("whip", "flash_white", "light_leak")
+        raw_fp = project_dir / main_raw.relative_path
+        cached_face_track: dict[str, Any] | None = None
+        if face_at_fn is None and raw_fp.is_file():
+            try:
+                from .face_detector import track_video_faces_yunet
+
+                ft = track_video_faces_yunet(
+                    raw_fp,
+                    cfg,
+                    sample_interval_sec=0.5,
+                    allow_download=False,
+                    cache_path=project_dir / "02_index" / f"face_track_{main_raw.clip_id}.json",
+                )
+                if ft.get("available"):
+                    cached_face_track = ft
+            except Exception:
+                cached_face_track = None
+
+        def _has_face_in_cut(s_t: float, e_t: float) -> bool:
+            span = max(0.05, e_t - s_t)
+            sample_ts = (s_t + 0.2 * span, s_t + 0.5 * span, s_t + 0.8 * span)
+            if face_at_fn is not None:
+                hits = 0
+                for ts in sample_ts:
+                    try:
+                        dets = face_at_fn(raw_fp, ts, cfg)
+                        if dets:
+                            hits += 1
+                    except Exception:
+                        pass
+                return hits >= 2
+            if cached_face_track is not None:
+                from .face_detector import sample_raw_face_at
+
+                hits = sum(1 for ts in sample_ts if sample_raw_face_at(cached_face_track, ts).get("box") is not None)
+                return hits >= 2
+            return True
+
+        _zoom_alt_cycle = ("punch_in", "smooth_push", "none", "handheld_drift")
         last_non_cut_t = -99.0
         cur_tl_t = 0.0
         for idx, (st, en) in enumerate(windows):
@@ -852,6 +1044,18 @@ def scaffold_draft_blueprint(
                         st = snapped_st
             else:
                 zoom_val = "punch_in" if (has_punch_cue or has_stress) else zoom_cycle[idx % len(zoom_cycle)]
+
+            cut_has_face = _has_face_in_cut(st, en)
+            if not cut_has_face:
+                crop_val = "center_fill"
+                zoom_val = "none"
+            else:
+                crop_val = "face_focus"
+                # Enforce zoom variety: max 3 consecutive cuts may share identical zoom_punch
+                if len(cuts) >= 3 and cuts[-1].zoom_punch == cuts[-2].zoom_punch == cuts[-3].zoom_punch == zoom_val:
+                    next_alts = [z for z in _zoom_alt_cycle if z != zoom_val]
+                    zoom_val = next_alts[idx % len(next_alts)]
+
             trans_val = "cut"
             if is_topic_shift and (cur_tl_t - last_non_cut_t) >= 5.0:
                 trans_val = _supported_non_cut_trans[idx % len(_supported_non_cut_trans)]
@@ -862,7 +1066,7 @@ def scaffold_draft_blueprint(
                     source_start=round(st, 3),
                     source_end=round(en, 3),
                     speed=1.0,
-                    crop_mode="face_focus",
+                    crop_mode=crop_val,  # type: ignore[arg-type]
                     zoom_punch=zoom_val,
                     transition_in=trans_val,  # type: ignore[arg-type]
                     is_topic_change=is_topic_shift,
@@ -1214,8 +1418,14 @@ def enforce_target_conformance(
     speaker_ratio = round(max(0.0, 1.0 - (fullscreen_broll_sec / total_dur)), 3)
     broll_pct = round(total_broll_sec / total_dur, 3)
     avg_shot = round(total_dur / max(1, len(blueprint.cuts)), 2)
+    info_notes_conf: list[str] = []
     if speaker_ratio < min_speaker_ratio:
-        violations.append(f"MIN_SPEAKER_RATIO: {speaker_ratio:.2f} < {min_speaker_ratio:.2f}")
+        if blueprint.brolls:
+            info_notes_conf.append(
+                f"MIN_SPEAKER_RATIO: {speaker_ratio:.2f} < {min_speaker_ratio:.2f} (info only: relevant B-roll sequence)"
+            )
+        else:
+            violations.append(f"MIN_SPEAKER_RATIO: {speaker_ratio:.2f} < {min_speaker_ratio:.2f}")
     if broll_pct < (broll_target * 0.5):
         warnings.append(f"BROLL_PCT_BELOW_TARGET: actual={broll_pct:.2f} vs target={broll_target:.2f}")
 
@@ -1223,6 +1433,7 @@ def enforce_target_conformance(
         "passed": len(violations) == 0,
         "violations": violations,
         "warnings": warnings,
+        "info_notes": info_notes_conf,
         "dropped": dropped_log,
         "metrics": {
             "total_dur_sec": round(total_dur, 2),
@@ -1257,7 +1468,7 @@ def benchmark_references(project_dir: Path, manifest: ProjectManifest) -> dict[s
         "source": "format_default",
         "avg_shot_len_sec": 3.2 if is_shorts else 7.0,
         "max_visual_hold_sec": 4.0 if is_shorts else 10.0,
-        "card_cadence_sec": 40.0,
+        "card_cadence_sec": 10.0 if is_shorts else 40.0,
         "broll_pct_target": 0.45,
         "min_speaker_ratio": 0.40,
         "default_transition": "cut",
@@ -1753,14 +1964,30 @@ def score_broll_candidates(
     *,
     min_score: float = 0.25,
     shortlist_scores: dict[str, float] | None = None,
+    project_dir: Path | None = None,
+    cfg: EditorConfig | None = None,
 ) -> dict[str, Any]:
-    """Score candidate B-rolls against a spoken beat via Hybrid BM25 + Semantic RRF, resolution, and motion."""
+    """Score candidate B-rolls against a spoken beat via Hybrid BM25 + Semantic RRF, resolution, visual quality, and motion."""
     from .hybrid_search import hybrid_rank_candidates
+    from .visual_qa import check_broll_visual_quality
 
     beat_tokens = {_clean_tok(t) for t in beat_text.split() if len(_clean_tok(t)) >= 3 and _clean_tok(t) not in _STOPWORDS}
     broll_items = [it for it in items if getattr(it, "category", "") in {"broll_drive", "broll_stock"}]
+    rejected_vq: list[dict[str, Any]] = []
+    if project_dir is not None:
+        filtered_items: list[Any] = []
+        for it in broll_items:
+            rel = str(getattr(it, "relative_path", "") or "")
+            clip_p = (Path(project_dir) / rel) if rel else None
+            if clip_p and clip_p.is_file():
+                vq = check_broll_visual_quality(clip_p, cfg=cfg)
+                if not vq.get("passed", True):
+                    rejected_vq.append({"clip_id": it.clip_id, "reasons": vq.get("reasons", [])})
+                    continue
+            filtered_items.append(it)
+        broll_items = filtered_items
     if not broll_items:
-        return {"decision": "NO_BROLL_STAY_ON_SPEAKER", "top_score": 0.0, "candidates": []}
+        return {"decision": "NO_BROLL_STAY_ON_SPEAKER", "top_score": 0.0, "candidates": [], "rejected_visual_quality": rejected_vq}
 
     docs: list[dict[str, Any]] = []
     item_by_id: dict[str, Any] = {}
@@ -1826,7 +2053,81 @@ def score_broll_candidates(
         "decision": top["clip_id"] if top else "NO_BROLL_STAY_ON_SPEAKER",
         "top_score": top["score"] if top else 0.0,
         "candidates": scored[:5],
+        "rejected_visual_quality": rejected_vq,
     }
+
+
+def enforce_blueprint_broll_quality(
+    blueprint: EditBlueprint,
+    manifest: ProjectManifest,
+    project_dir: Path,
+    remapped_words: list[Any] | None = None,
+    cfg: EditorConfig | None = None,
+) -> tuple[EditBlueprint, dict[str, Any]]:
+    """
+    Stage 0c: Run `check_broll_visual_quality` on B-roll already placed in `blueprint.brolls`.
+    Auto-replace any failing clip from remaining quality-passing candidates in `manifest`,
+    preserving relevance & logging replacements to `03_blueprint/broll_quality_audit.json`.
+    """
+    from .visual_qa import check_broll_visual_quality
+    from .workflow_gates import atomic_write_text
+
+    bp = blueprint.model_copy(deep=True)
+    by_id = manifest.by_id()
+    words = list(remapped_words or [])
+    used_ids = {b.clip_id for b in bp.brolls}
+    replacements: list[dict[str, Any]] = []
+    checked = 0
+
+    for idx, br in enumerate(bp.brolls):
+        it = by_id.get(br.clip_id)
+        if it is None:
+            continue
+        clip_p = project_dir / str(it.relative_path or "")
+        if not clip_p.is_file():
+            continue
+        checked += 1
+        vq = check_broll_visual_quality(clip_p, cfg=cfg)
+        if vq.get("passed", True):
+            continue
+        s_t = float(br.timeline_start)
+        e_t = s_t + float(br.duration)
+        span_words = [str(w.word) for w in words if float(w.out_start) >= s_t - 0.5 and float(w.out_start) <= e_t + 0.5]
+        phrase = " ".join(span_words).strip() or str(br.anchor_phrase or "coding project")
+        avail_items = [
+            cand for cand in manifest.items
+            if cand.category in {"broll_drive", "broll_stock"} and cand.clip_id not in used_ids
+        ]
+        if not avail_items:
+            avail_items = [cand for cand in manifest.items if cand.category in {"broll_drive", "broll_stock"} and cand.clip_id != br.clip_id]
+        ranked = score_broll_candidates(phrase, avail_items, min_score=0.0, project_dir=project_dir, cfg=cfg)
+        cands = ranked.get("candidates") or []
+        if cands:
+            new_id = str(cands[0]["clip_id"])
+            old_id = br.clip_id
+            br.clip_id = new_id
+            used_ids.add(new_id)
+            replacements.append({
+                "index": idx,
+                "old_clip_id": old_id,
+                "new_clip_id": new_id,
+                "reasons": vq.get("reasons", []),
+                "spoken_phrase": phrase,
+                "new_score": cands[0].get("score"),
+            })
+        else:
+            replacements.append({
+                "index": idx,
+                "old_clip_id": br.clip_id,
+                "new_clip_id": None,
+                "reasons": vq.get("reasons", []),
+                "spoken_phrase": phrase,
+                "note": "no_passing_replacement_available",
+            })
+
+    audit = {"checked": checked, "replaced_count": sum(1 for r in replacements if r.get("new_clip_id")), "replacements": replacements}
+    atomic_write_text(project_dir / "03_blueprint" / "broll_quality_audit.json", json.dumps(audit, indent=2) + "\n", encoding="utf-8")
+    return bp, audit
 
 
 def audit_beat_sheet_coverage(project_dir: Path, blueprint: EditBlueprint) -> list[str]:
@@ -2040,6 +2341,131 @@ def measure_no_flat_hold(
     }
 
 
+def _detect_screen_rectangle_heuristic(frame_bgr: Any) -> bool:
+    """Cheap OpenCV/NumPy screen/monitor contour detector for raw-frame subject inspection."""
+    try:
+        import cv2
+        import numpy as np
+
+        if frame_bgr is None or not hasattr(frame_bgr, "shape"):
+            return False
+        h, w = frame_bgr.shape[:2]
+        img_area = float(max(1, h * w))
+        gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY) if len(frame_bgr.shape) == 3 else frame_bgr
+        edges = cv2.Canny(cv2.GaussianBlur(gray, (5, 5), 0), 50, 150)
+        contours, _ = cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+        for cnt in contours:
+            area = float(cv2.contourArea(cnt))
+            if area < 0.08 * img_area or area > 0.92 * img_area:
+                continue
+            peri = cv2.arcLength(cnt, True)
+            approx = cv2.approxPolyDP(cnt, 0.04 * peri, True)
+            if len(approx) == 4 and cv2.isContourConvex(approx):
+                return True
+        # Secondary rectangular interior contrast check (bright bezel around dark screen or bright screen window)
+        med = float(np.median(gray))
+        p95 = float(np.percentile(gray, 95))
+        if p95 - med >= 80.0 and float(edges.mean()) > 1.5:
+            return True
+    except Exception:
+        return False
+    return False
+
+
+def _inspect_raw_frame_for_subject(
+    project_dir: Path,
+    manifest: ProjectManifest,
+    subject_phrase: str,
+    t_start: float,
+    t_end: float,
+    cfg: EditorConfig,
+    *,
+    local_only: bool = False,
+) -> dict[str, Any]:
+    """Check raw video frames across [t_start, t_end] via vision LLM or screen-rectangle heuristic before flagging NEEDS FOOTAGE."""
+    t_lo = float(t_start)
+    t_hi = max(t_lo + 0.1, float(t_end))
+    span = t_hi - t_lo
+    t_mid = round(0.5 * (t_lo + t_hi), 2)
+    sample_ts = sorted({round(t_lo + 0.15 * span, 2), t_mid, round(t_hi - 0.15 * span, 2)})
+    raw_items = [it for it in manifest.items if it.category == "raw" and it.media_kind == "video"]
+    if not raw_items:
+        return {"shown": False, "t": t_mid, "method": "no_raw"}
+    raw_fp = project_dir / raw_items[0].relative_path
+    if not raw_fp.is_file():
+        return {"shown": False, "t": t_mid, "method": "missing_raw"}
+
+    sampled_frames: list[tuple[float, Path, Any]] = []
+    tmp_dir = project_dir / "temp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    for ts in sample_ts:
+        jpg = tmp_dir / f"raw_inspect_{int(ts * 100)}.jpg"
+        frame_bgr = None
+        try:
+            import cv2
+
+            cap = cv2.VideoCapture(str(raw_fp))
+            if cap.isOpened():
+                cap.set(cv2.CAP_PROP_POS_MSEC, ts * 1000.0)
+                ok, img = cap.read()
+                if ok and img is not None:
+                    frame_bgr = img
+                    cv2.imwrite(str(jpg), img)
+                cap.release()
+        except Exception:
+            frame_bgr = None
+
+        if not jpg.is_file() and cfg.ffmpeg_bin:
+            from .config import run_subprocess
+
+            res = run_subprocess(
+                [str(cfg.ffmpeg_bin), "-y", "-ss", f"{ts:.3f}", "-i", str(raw_fp), "-frames:v", "1", "-q:v", "3", str(jpg)],
+                timeout=15,
+            )
+            if res.returncode == 0 and jpg.is_file():
+                try:
+                    import cv2
+
+                    frame_bgr = cv2.imread(str(jpg))
+                except Exception:
+                    frame_bgr = None
+        sampled_frames.append((ts, jpg, frame_bgr))
+
+    mid_jpg = next((jpg for ts, jpg, _ in sampled_frames if ts == t_mid and jpg.is_file()), None)
+    env_local = os.environ.get("LOCAL_ONLY", "").strip().lower() in {"1", "true", "yes"}
+    if mid_jpg is not None and not local_only and not env_local:
+        try:
+            from .llm_router import call_role, inspect_env_key_names
+
+            if any(bool(v.get("configured")) for v in inspect_env_key_names().values()):
+                v_resp = call_role(
+                    "vision",
+                    prompt=(
+                        f"Inspect this raw video frame at {t_mid:.2f}s. Does it already show '{subject_phrase}' "
+                        "(e.g. a computer screen, app UI, workspace setup, desk, or referenced object)? "
+                        "Reply ONLY JSON: {\"shown\": true/false, \"reason\": \"...\"}."
+                    ),
+                    image_paths=[mid_jpg],
+                    max_tokens=150,
+                    temperature=0.1,
+                    cfg=cfg,
+                )
+                if v_resp.get("ok"):
+                    m_j = re.search(r"\{.*\}", str(v_resp.get("text") or ""), re.S)
+                    if m_j:
+                        parsed = json.loads(m_j.group(0))
+                        if isinstance(parsed, dict) and parsed.get("shown") is True:
+                            return {"shown": True, "t": t_mid, "method": "vision_llm"}
+        except Exception:
+            pass
+
+    if subject_phrase.lower() in {"setup", "screen", "laptop", "desk", "dashboard", "properties", "square foot", "product", "office"}:
+        for ts, _jpg, frame_bgr in sampled_frames:
+            if frame_bgr is not None and _detect_screen_rectangle_heuristic(frame_bgr):
+                return {"shown": True, "t": ts, "method": "screen_rect_heuristic"}
+    return {"shown": False, "t": t_mid, "method": "not_found"}
+
+
 def build_beat_treatment_plan(
     project_dir: Path,
     manifest: ProjectManifest,
@@ -2047,6 +2473,8 @@ def build_beat_treatment_plan(
     cfg: EditorConfig | None = None,
     *,
     write_shortlist: bool = True,
+    raw_duration: float | None = None,
+    local_only: bool = False,
 ) -> dict[str, Any]:
     """
     Phase 4b + QuickFix Treatment Ladder:
@@ -2210,22 +2638,54 @@ def build_beat_treatment_plan(
         matched_concrete = next((ct for ct in _concrete_terms if re.search(r"\b" + re.escape(ct) + r"\b", low_text)), None)
         if chosen is None and matched_concrete:
             anchor_cf = _pick_spoken_anchor_word(text, [matched_concrete]) or matched_concrete
-            chosen = {
-                "beat_id": sb["beat_id"],
-                "sub_beat_id": sb["sub_beat_id"],
-                "start": sb["start"],
-                "end": sb["end"],
-                "duration_sec": dur,
-                "tier": 1,
-                "treatment_type": "needs_footage",
-                "usage_mode": "screen_recording_or_client_library",
-                "clip_id": None,
-                "template": None,
-                "needs_footage": True,
-                "anchor_phrase": anchor_cf,
-                "beat_text": text,
-                "reason": f"Concrete subject ('{matched_concrete}') named in speech with no literal stock/library match — needs footage (screen-recording / client-library).",
-            }
+            raw_check = _inspect_raw_frame_for_subject(
+                project_dir,
+                manifest,
+                matched_concrete,
+                float(sb["start"]),
+                float(sb["end"]),
+                cfg,
+                local_only=local_only,
+            )
+            if raw_check.get("shown"):
+                t_raw = float(raw_check.get("t") or sb["start"])
+                vis_lbl = f"shown in raw footage @ {t_raw:.2f}s"
+                chosen = {
+                    "beat_id": sb["beat_id"],
+                    "sub_beat_id": sb["sub_beat_id"],
+                    "start": sb["start"],
+                    "end": sb["end"],
+                    "duration_sec": dur,
+                    "tier": 1,
+                    "treatment_type": "raw_visual_shown",
+                    "usage_mode": "raw_frame",
+                    "clip_id": None,
+                    "template": None,
+                    "needs_footage": False,
+                    "shown_in_raw": True,
+                    "raw_timestamp_sec": t_raw,
+                    "visual_note": vis_lbl,
+                    "anchor_phrase": anchor_cf,
+                    "beat_text": text,
+                    "reason": f"Subject '{matched_concrete}' {vis_lbl} ({raw_check.get('method', 'heuristic')}).",
+                }
+            else:
+                chosen = {
+                    "beat_id": sb["beat_id"],
+                    "sub_beat_id": sb["sub_beat_id"],
+                    "start": sb["start"],
+                    "end": sb["end"],
+                    "duration_sec": dur,
+                    "tier": 1,
+                    "treatment_type": "needs_footage",
+                    "usage_mode": "screen_recording_or_client_library",
+                    "clip_id": None,
+                    "template": None,
+                    "needs_footage": True,
+                    "anchor_phrase": anchor_cf,
+                    "beat_text": text,
+                    "reason": f"Concrete subject ('{matched_concrete}') named in speech with no literal stock/library match — needs footage (screen-recording / client-library).",
+                }
 
         # Short beats/punchlines OR speaker cadence alternation -> speaker variation (punch_in / alternate_crop)
         if chosen is None and (is_punchline or (need_speaker_now and idx % 2 == 1)):
@@ -2382,7 +2842,22 @@ def build_beat_treatment_plan(
         for p in plans
         if p.get("treatment_type") == "needs_footage"
     ]
+    raw_shown_slots = [
+        {
+            "beat_id": p["beat_id"],
+            "start": p["start"],
+            "end": p["end"],
+            "anchor_phrase": p.get("anchor_phrase"),
+            "shown_in_raw": True,
+            "raw_timestamp_sec": p.get("raw_timestamp_sec"),
+            "status_label": p.get("visual_note"),
+            "reason": p.get("reason"),
+        }
+        for p in plans
+        if p.get("shown_in_raw")
+    ]
     atomic_write_text(project_dir / "03_blueprint" / "needs_footage.json", json.dumps(needs_footage_slots, indent=2))
+    atomic_write_text(project_dir / "03_blueprint" / "raw_visual_matches.json", json.dumps(raw_shown_slots, indent=2))
     summary = {
         "raw_beats_count": len(raw_beats),
         "beats_count": len(plans),
@@ -2396,6 +2871,8 @@ def build_beat_treatment_plan(
         "per_second_deltas": flat_check["per_second_deltas"],
         "distinct_treatment_types": sorted(treatment_types_used),
         "templates_used": sorted(set(used_templates)),
+        "needs_footage": needs_footage_slots,
+        "raw_visual_matches": raw_shown_slots,
         "plans": plans,
     }
     if write_shortlist:
@@ -2412,7 +2889,7 @@ def snap_layout_changes_to_phrases(
     max_shift_sec: float = 0.30,
     words_per_chunk: int = 3,
     min_phrase_sec: float = 0.55,
-    max_fullscreen_sec: float = 2.80,
+    max_fullscreen_sec: float | None = None,
 ) -> tuple[EditBlueprint, list[str]]:
     """
     Phase 1 (Fix A): Snap layout changes (B-roll starts/ends and motion card starts/ends)
@@ -2548,7 +3025,7 @@ def snap_layout_changes_to_phrases(
             if abs(ce - orig_e) > max_shift_sec + 1e-4:
                 continue
             dur_cand = ce - best_s
-            if dur_cand < min_b_dur or (is_full and dur_cand > max_fullscreen_sec + 1e-4):
+            if dur_cand < min_b_dur or (max_fullscreen_sec is not None and is_full and dur_cand > max_fullscreen_sec + 1e-4):
                 continue
             if ce > next_start + 1e-3:
                 continue
@@ -2559,11 +3036,11 @@ def snap_layout_changes_to_phrases(
         if e_options:
             e_options.sort(key=lambda x: x[0])
             best_e = e_options[0][1]
-        elif is_full and (best_e - best_s) > max_fullscreen_sec:
+        elif max_fullscreen_sec is not None and is_full and (best_e - best_s) > max_fullscreen_sec:
             best_e = best_s + max_fullscreen_sec
 
         new_dur = round(max(min_b_dur, best_e - best_s), 3)
-        if is_full:
+        if max_fullscreen_sec is not None and is_full:
             new_dur = min(new_dur, max_fullscreen_sec)
         if abs(best_s - orig_s) > 1e-3 or abs(new_dur - orig_d) > 1e-3:
             notes.append(

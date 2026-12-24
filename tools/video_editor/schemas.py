@@ -292,7 +292,7 @@ class EditCut(BaseModel):
 class BrollOverlay(BaseModel):
     clip_id: str = Field(..., pattern=r"^[a-z0-9_]+$")
     timeline_start: float = Field(0.0, ge=0.0)
-    duration: float = Field(..., gt=0.1, le=20.0)
+    duration: float = Field(..., gt=0.1, le=600.0)
     source_start: float = Field(0.0, ge=0.0)
     speed: float = Field(1.0, ge=0.5, le=4.0)
     placement: Literal[
@@ -329,6 +329,7 @@ class BrollOverlay(BaseModel):
     max_opacity: float = Field(1.0, ge=0.05, le=1.0)
     tilt_deg: float = Field(0.0, ge=-15.0, le=15.0)
     anchor_phrase: str | None = Field(None, max_length=120)
+    key_phrase: str | None = Field(None, max_length=120)
     anchor_offset_sec: float = Field(0.0, ge=-5.0, le=5.0)
 
 
@@ -363,6 +364,7 @@ class MotionOverlay(BaseModel):
     image_paths: list[str] = Field(default_factory=list)
     tilt_deg: float = Field(0.0, ge=-15.0, le=15.0)
     anchor_phrase: str | None = Field(None, max_length=120)
+    key_phrase: str | None = Field(None, max_length=120)
     anchor_offset_sec: float = Field(0.0, ge=-5.0, le=5.0)
 
 
@@ -383,6 +385,7 @@ class SfxTrigger(BaseModel):
     timeline_at: float = Field(0.0, ge=0.0)
     volume_db: float = Field(-11.0, ge=-30.0, le=0.0)
     anchor_phrase: str | None = Field(None, max_length=120)
+    key_phrase: str | None = Field(None, max_length=120)
     anchor_offset_sec: float = Field(0.0, ge=-5.0, le=5.0)
 
 
@@ -393,6 +396,7 @@ class KeywordPopOverlay(BaseModel):
     timeline_start: float = Field(0.0, ge=0.0)
     duration: float = Field(1.6, gt=0.3, le=6.0)
     anchor_phrase: str | None = Field(None, max_length=120)
+    key_phrase: str | None = Field(None, max_length=120)
     anchor_offset_sec: float = Field(0.0, ge=-5.0, le=5.0)
     accent_color: str | None = Field(None, pattern=r"^#[0-9A-Fa-f]{6}$")
     y_pct: float = Field(0.24, ge=0.14, le=0.68)
@@ -408,6 +412,7 @@ class TransitionOverlay(BaseModel):
 class EffectChoice(BaseModel):
     effect_name: str = Field(..., min_length=1, max_length=80)
     anchor_word: str = ""
+    key_phrase: str | None = Field(None, max_length=120)
     timeline_at: float = Field(0.0, ge=0.0)
     duration: float = Field(1.0, gt=0.05, le=120.0)
     rationale: str = ""
@@ -432,6 +437,7 @@ class EditBlueprint(BaseModel):
     draft_watermark_text: str = "DRAFT - UNCLEARED ASSETS"
     sfx: list[SfxTrigger] = Field(default_factory=list)
     music_track: str | None = "ambient_bed"
+    audio_mode: Literal["bake", "in_app", "both"] = "bake"
     music_duck_db: float = Field(-18.0, ge=-36.0, le=-6.0)
     music_keyframes: list[MusicKeyframe] = Field(default_factory=list)
     music_dropouts: list[MusicDropout] = Field(default_factory=list)
@@ -441,7 +447,7 @@ class EditBlueprint(BaseModel):
     texture_overlay_opacity: float = Field(0.08, ge=0.0, le=0.75)
     caption_style: Literal["hormozi_pop", "clean_minimal", "editorial_box", "phrase_box", "selective_emphasis"] = "hormozi_pop"
     captions_on_broll_only: bool = False
-    cover_burned_captions: bool = False
+    cover_burned_captions: bool | Literal["auto"] = "auto"
     use_grain_overlay: bool = False
     use_light_leak: bool = False
     beat_snap: bool = True
@@ -454,6 +460,7 @@ class EditBlueprint(BaseModel):
     mentor_council: list[str] = Field(..., min_length=1, max_length=12)
     lead_editor: str
     creative_rationale: str = ""
+    sensitive_client: bool = False
 
     @field_validator("target_format", mode="before")
     @classmethod

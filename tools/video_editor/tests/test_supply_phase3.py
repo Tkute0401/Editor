@@ -169,14 +169,20 @@ def test_low_res_forced_overlay_or_pip_and_rate_budget() -> None:
     )
     assert broll_sourcing.validate_broll_render_gates(bp_pip_ok, manifest) == []
 
-    # Disabled source and clip_cafe are blocked
+    # Flag off by default: disabled source and clip_cafe do not block; flag on: still blocked
+    from tools.video_editor.config import load_config
+
+    cfg = load_config()
     disabled_item = low_item.model_copy(update={"source_id": "storyblocks", "width": 1080, "height": 1920})
     man_dis = ProjectManifest(project_slug="lowres-gate", target_format="format_1_shorts", items=[raw, disabled_item])
-    assert any("DISABLED_SOURCE" in v for v in broll_sourcing.validate_broll_render_gates(bp_fullscreen, man_dis))
+    assert broll_sourcing.validate_broll_render_gates(bp_fullscreen, man_dis, cfg=cfg) == []
+    cfg_on = cfg.__class__(**{**cfg.__dict__, "enforce_license_gate": True})
+    assert any("DISABLED_SOURCE" in v for v in broll_sourcing.validate_broll_render_gates(bp_fullscreen, man_dis, cfg=cfg_on))
 
     cafe_item = low_item.model_copy(update={"source": "clip_cafe", "source_url": "https://clip.cafe/x", "width": 1080, "height": 1920})
     man_cafe = ProjectManifest(project_slug="lowres-gate", target_format="format_1_shorts", items=[raw, cafe_item])
-    assert any("CLIP_CAFE_BLOCKED" in v for v in broll_sourcing.validate_broll_render_gates(bp_fullscreen, man_cafe))
+    assert broll_sourcing.validate_broll_render_gates(bp_fullscreen, man_cafe, cfg=cfg) == []
+    assert any("CLIP_CAFE_BLOCKED" in v for v in broll_sourcing.validate_broll_render_gates(bp_fullscreen, man_cafe, cfg=cfg_on))
 
 
 @pytest.mark.slow

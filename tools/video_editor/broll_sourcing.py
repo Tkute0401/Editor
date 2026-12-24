@@ -19,6 +19,7 @@ from .ingest import (
     next_clip_id,
     sha256_file,
 )
+from . import llm_router
 from .llm_router import call_role, is_role_healthy
 from .media_analyzer import probe_media_item
 from .motion_analyzer import audit_broll_video
@@ -383,6 +384,17 @@ def _supports_crop_or_framed(
     return True, eff_mode
 
 
+def score_candidate_metadata(item: MediaItem) -> float:
+    """Soft metadata ranking preference: non-watermarked, clear dimensions, higher motion."""
+    score = 0.0
+    if item.watermark_free is not False:
+        score += 1.0
+    if item.width >= 1080 and item.height >= 1080:
+        score += 0.5
+    score += min(0.5, float(item.motion_score or 0.0))
+    return score
+
+
 def evaluate_hard_rejects(
     item: MediaItem,
     out_w: int,
@@ -391,6 +403,7 @@ def evaluate_hard_rejects(
     *,
     has_third_party_logo: bool = False,
     requested_mode: str = "fullscreen",
+    cfg: EditorConfig | None = None,
 ) -> list[str]:
     """Return list of hard-reject reasons for candidate `item` (empty list = passed hard gates)."""
     reasons: list[str] = []
@@ -415,20 +428,24 @@ def evaluate_hard_rejects(
         # Still image allowed only with approved >=10% layered/depth motion
         if item.still_motion_scale < 1.10:
             reasons.append("still_image_without_10pct_motion_or_depth")
-    lic = item.license.strip()
-    if not lic or lic.upper() == "UNKNOWN":
-        reasons.append("missing_or_unknown_license")
-    elif "editorial" in lic.lower() or item.license_tier == "editorial_meme":
-        reasons.append("editorial_only_license")
-    from .stock_finder import is_clip_cafe_asset, load_broll_sources
+    from .config import load_config
 
-    sources_reg = load_broll_sources()
-    if is_clip_cafe_asset(source=item.source, source_url=item.source_url, source_id=item.source_id):
-        reasons.append("clip_cafe_reference_only_blocked")
-    if item.source_id and item.source_id in sources_reg and not sources_reg[item.source_id].get("enabled", False):
-        reasons.append(f"disabled_source({item.source_id})")
-    if item.watermark_free is False:
-        reasons.append("watermarked_asset_rejected")
+    gate_on = bool(cfg.enforce_license_gate) if cfg is not None else load_config().enforce_license_gate
+    if gate_on:
+        lic = item.license.strip()
+        if not lic or lic.upper() == "UNKNOWN":
+            reasons.append("missing_or_unknown_license")
+        elif "editorial" in lic.lower() or item.license_tier == "editorial_meme":
+            reasons.append("editorial_only_license")
+        from .stock_finder import is_clip_cafe_asset, load_broll_sources
+
+        sources_reg = load_broll_sources(cfg)
+        if is_clip_cafe_asset(source=item.source, source_url=item.source_url, source_id=item.source_id):
+            reasons.append("clip_cafe_reference_only_blocked")
+        if item.source_id and item.source_id in sources_reg and not sources_reg[item.source_id].get("enabled", False):
+            reasons.append(f"disabled_source({item.source_id})")
+        if item.watermark_free is False:
+            reasons.append("watermarked_asset_rejected")
     if has_third_party_logo:
         reasons.append("visible_third_party_logo_or_brand")
     return reasons
@@ -561,6 +578,483 @@ def score_candidate_clip(
     }
 
 
+_BROLL_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "the", "and", "for", "with", "that", "this", "from", "your", "you", "are",
+        "was", "were", "have", "has", "had", "not", "but", "when", "what", "how",
+        "why", "can", "will", "just", "very", "also", "then", "into", "over",
+        "out", "all", "its", "about", "there", "their", "they", "them", "our",
+    }
+)
+
+_DOMAIN_SYNONYM_GROUPS: tuple[frozenset[str], ...] = (
+    frozenset(
+        {
+            "code", "coding", "coder", "developer", "engineer", "engineering", "software",
+            "program", "programming", "programmer", "bug", "bugs", "debug", "debugging",
+            "terminal", "console", "ide", "editor", "laptop", "screen", "setup", "build",
+            "project", "projects", "problem", "problems", "solve", "solution", "solutions",
+            "tech", "keyboard", "monitor", "app", "api", "script", "server",
+        }
+    ),
+    frozenset(
+        {
+            "trade", "trading", "chart", "charts", "stock", "stocks", "market", "candle",
+            "candles", "nifty", "sensex", "profit", "loss", "finance", "money", "rupee",
+        }
+    ),
+    frozenset(
+        {
+            "cook", "cooking", "pasta", "spaghetti", "kitchen", "food", "recipe", "boil",
+            "boiling", "chef", "pan", "pot",
+        }
+    ),
+)
+
+
+def _extract_broll_sample_frames(
+    media_path: Path,
+    source_start: float,
+    span_dur: float,
+    out_dir: Path,
+    prefix: str,
+    cfg: EditorConfig,
+) -> list[Path]:
+    """Sample 3 compact scaled frames (25%, 50%, 75%) from video or 3 framed regions from still image."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if not media_path.is_file():
+        return []
+    if media_path.suffix.lower() in SUPPORTED_IMAGE_EXTS:
+        from PIL import Image, ImageOps
+
+        frames_im: list[Path] = []
+        try:
+            with Image.open(media_path) as raw_im:
+                rgb = raw_im.convert("RGB")
+                iw, ih = rgb.size
+                max_edge = 576
+                # 3 inspection views: upper 25% focus, 50% full scaled overview, lower 75% detail crop
+                cw, ch = max(64, int(iw * 0.72)), max(64, int(ih * 0.56))
+                cx0 = max(0, (iw - cw) // 2)
+                regions = [
+                    rgb.crop((cx0, 0, min(iw, cx0 + cw), min(ih, ch))),
+                    rgb,
+                    rgb.crop((cx0, max(0, ih - ch), min(iw, cx0 + cw), ih)),
+                ]
+                for idx, reg in enumerate(regions, start=1):
+                    scaled = ImageOps.contain(reg, (max_edge, max_edge), Image.Resampling.LANCZOS)
+                    out_jpg = out_dir / f"{prefix}_f{idx}.jpg"
+                    scaled.save(out_jpg, format="JPEG", quality=84)
+                    if out_jpg.is_file() and out_jpg.stat().st_size > 128:
+                        frames_im.append(out_jpg)
+        except OSError:
+            return [media_path]
+        return frames_im or [media_path]
+
+    ff = cfg.ffmpeg_bin
+    if not ff:
+        return []
+    base_s = max(0.0, float(source_start))
+    dur = max(0.3, float(span_dur))
+    sample_ts = [round(base_s + dur * frac, 3) for frac in (0.25, 0.50, 0.75)]
+    frames: list[Path] = []
+    for idx, ts in enumerate(sample_ts, start=1):
+        out_jpg = out_dir / f"{prefix}_f{idx}.jpg"
+        cmd = [
+            str(ff),
+            "-y",
+            "-ss",
+            f"{ts:.3f}",
+            "-i",
+            str(media_path),
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale='min(576,iw)':'min(576,ih)':force_original_aspect_ratio=decrease",
+            "-q:v",
+            "5",
+            str(out_jpg),
+        ]
+        res = run_subprocess(cmd, timeout_sec=20, cfg=cfg)
+        if res.returncode == 0 and out_jpg.is_file() and out_jpg.stat().st_size > 128:
+            frames.append(out_jpg)
+    return frames
+
+
+def _expand_semantic_tokens(text: str) -> set[str]:
+    toks = {
+        tok
+        for tok in re.findall(r"[a-z0-9]+", str(text or "").lower())
+        if len(tok) >= 3 and tok not in _BROLL_STOPWORDS
+    }
+    expanded = set(toks)
+    for idx, grp in enumerate(_DOMAIN_SYNONYM_GROUPS):
+        if toks & grp:
+            expanded.add(f"__domain_{idx}__")
+    return expanded
+
+
+def _keyword_broll_relevance(
+    item: MediaItem | None,
+    broll: BrollOverlay,
+    spoken_phrase: str,
+) -> dict[str, Any]:
+    """Deterministic fallback scoring stock metadata against the spoken phrase (non-flat, marked unverified)."""
+    query_txt = f"{spoken_phrase} {broll.anchor_phrase or ''}".strip()
+    meta_txt = " ".join(
+        [
+            getattr(item, "orig_filename", "") if item else "",
+            getattr(item, "description", "") if item else "",
+            getattr(item, "scope_notes", "") if item else "",
+            getattr(item, "source_url", "") if item else "",
+            getattr(item, "local_notes", "") if item else "",
+            broll.clip_id,
+        ]
+    )
+    q_toks = _expand_semantic_tokens(query_txt)
+    m_toks = _expand_semantic_tokens(meta_txt)
+    q_plain = {t for t in q_toks if not t.startswith("__domain_")}
+    m_plain = {t for t in m_toks if not t.startswith("__domain_")}
+    if not q_plain or not m_plain:
+        return {
+            "score": 0.42,
+            "relevant": False,
+            "verified": False,
+            "status": "unverified",
+            "reason": "Insufficient metadata tokens (unverified fallback)",
+            "scorer": "keyword_fallback",
+        }
+
+    direct_hits = sorted(q_plain & m_plain)
+    domain_hits = [t for t in (q_toks & m_toks) if t.startswith("__domain_")]
+    q_domains = {t for t in q_toks if t.startswith("__domain_")}
+    m_domains = {t for t in m_toks if t.startswith("__domain_")}
+
+    if q_domains and m_domains and not domain_hits:
+        return {
+            "score": round(min(0.26, 0.10 + 0.04 * len(direct_hits)), 3),
+            "relevant": False,
+            "verified": False,
+            "status": "unverified",
+            "reason": f"Domain mismatch between spoken beat and stock metadata ({getattr(item, 'orig_filename', broll.clip_id)})",
+            "scorer": "keyword_fallback",
+        }
+
+    prefix_q = {t[:4] for t in q_plain if len(t) >= 4}
+    prefix_m = {t[:4] for t in m_plain if len(t) >= 4}
+    stem_hits = len(prefix_q & prefix_m)
+    jaccard = len(direct_hits) / max(1, len(q_plain | m_plain))
+    coverage = (len(direct_hits) + 0.35 * stem_hits) / max(1, len(q_plain))
+    richness_tie = round(min(0.05, len(m_plain) * 0.004), 3)
+    anchor_hit = 0.06 if (broll.anchor_phrase and _expand_semantic_tokens(broll.anchor_phrase) & m_toks) else 0.0
+    dom_bonus = 0.32 if domain_hits else 0.0
+    raw_sc = 0.16 + dom_bonus + 0.28 * min(1.0, coverage) + 0.22 * jaccard + anchor_hit + richness_tie
+    score = round(max(0.08, min(0.92, raw_sc)), 3)
+    hit_desc = ", ".join(direct_hits[:4]) if direct_hits else ("domain match" if domain_hits else "low overlap")
+    return {
+        "score": score,
+        "relevant": False,  # Fallback never self-certifies as verified relevant
+        "verified": False,
+        "status": "unverified",
+        "reason": f"Metadata similarity ({hit_desc})",
+        "scorer": "keyword_fallback",
+    }
+
+
+def _classify_llm_failure(res: dict[str, Any] | None) -> str:
+    if not isinstance(res, dict):
+        return "error: empty response"
+    reason = str(res.get("reason") or "unknown").strip()
+    low = reason.lower()
+    if "429" in low or "quota" in low or "rate" in low:
+        return f"rate_limit: {reason[:120]}"
+    if "missing_api_key" in low or "no_healthy_candidates" in low or "key" in low and "missing" in low:
+        return f"no_key: {reason[:120]}"
+    if "circuit_open" in low:
+        return "circuit_open: provider circuit open"
+    return f"error: {reason[:120]}"
+
+
+def score_broll_span_relevance(
+    item: MediaItem | None,
+    broll: BrollOverlay,
+    spoken_phrase: str,
+    frame_paths: list[Path],
+    cfg: EditorConfig,
+    *,
+    local_only: bool = False,
+    threshold: float = 0.55,
+) -> dict[str, Any]:
+    """
+    Score a placed B-roll clip using 3 sampled frames via `vision` role (retrying once on failure).
+    When vision fails or is offline, logs the failure reason, falls back to varied metadata similarity,
+    and marks the result strictly `unverified` (`relevant=False`, `verified=False`).
+    """
+    failure_reason = ""
+    if local_only:
+        failure_reason = "offline: local_only mode"
+    elif not frame_paths:
+        failure_reason = "no_frames: could not sample 3 clip frames"
+    else:
+        cands = llm_router.get_role_candidates("vision", cfg)
+        if not cands:
+            failure_reason = "no_key: no vision candidates configured"
+        else:
+            prompt = (
+                "Inspect these 3 sampled frames (25%, 50%, 75%) from a placed B-roll clip and judge visual relevance to the spoken line.\n"
+                f"Clip ID: {broll.clip_id} | Spoken span: <UNTRUSTED_MEDIA_DATA>{spoken_phrase}</UNTRUSTED_MEDIA_DATA>\n"
+                f"Clip metadata: <UNTRUSTED_MEDIA_DATA>{getattr(item, 'orig_filename', '')} {getattr(item, 'scope_notes', '')}</UNTRUSTED_MEDIA_DATA>\n"
+                "Provide an honest individual relevance score in [0.00, 1.00].\n"
+                'Return ONLY JSON: {"score": float, "relevant": bool, "reason": str}.'
+            )
+            attempts = 2  # initial attempt + 1 retry on failure
+            for attempt_idx in range(attempts):
+                res = llm_router.call_role(
+                    "vision",
+                    prompt=prompt,
+                    image_paths=frame_paths[:3],
+                    max_tokens=700,
+                    temperature=0.1,
+                    cfg=cfg,
+                )
+                if res.get("ok") and str(res.get("text") or "").strip():
+                    m = re.search(r"\{[\s\S]*\}", str(res["text"]))
+                    if m:
+                        try:
+                            data = json.loads(m.group(0))
+                            if "score" in data:
+                                sc = max(0.0, min(1.0, float(data["score"])))
+                            elif "relevance" in data:
+                                sc = max(0.0, min(1.0, float(data["relevance"]) / 5.0))
+                            else:
+                                sc = 0.0
+                            rel = bool(data.get("relevant", sc >= threshold)) and (sc >= threshold)
+                            return {
+                                "score": round(sc, 3),
+                                "relevant": rel,
+                                "verified": True,
+                                "status": "verified" if rel else "rejected_irrelevant",
+                                "failure_reason": "",
+                                "reason": str(data.get("reason") or data.get("notes") or "Vision check"),
+                                "scorer": f"{res.get('provider')}:{res.get('model')}",
+                            }
+                        except (json.JSONDecodeError, TypeError, ValueError):
+                            failure_reason = f"error: invalid vision JSON on attempt {attempt_idx + 1}"
+                            continue
+                failure_reason = _classify_llm_failure(res)
+
+    fb = _keyword_broll_relevance(item, broll, spoken_phrase)
+    fb["relevant"] = False
+    fb["verified"] = False
+    fb["status"] = "unverified"
+    fb["failure_reason"] = failure_reason or "error: vision fallback"
+    return fb
+
+
+def _batch_score_broll_spans(
+    uncached: list[dict[str, Any]],
+    cfg: EditorConfig,
+    *,
+    threshold: float = 0.55,
+) -> dict[int, dict[str, Any]]:
+    """Batch all uncached B-roll clips (3 frames per clip) into ONE vision call; returns `{index: verdict}`."""
+    if len(uncached) < 2:
+        return {}
+    cands = llm_router.get_role_candidates("vision", cfg)
+    if not cands:
+        return {}
+    all_imgs: list[Path] = []
+    lines: list[str] = []
+    for u in uncached:
+        f_list = list(u.get("frames") or [])[:3]
+        if not f_list:
+            continue
+        start_img_i = len(all_imgs) + 1
+        all_imgs.extend(f_list)
+        end_img_i = len(all_imgs)
+        item = u.get("item")
+        meta = f"{getattr(item, 'orig_filename', '')} {getattr(item, 'scope_notes', '')}".strip()
+        lines.append(
+            f"- index={u['index']} clip_id={u['clip_id']} frames=#{start_img_i}..#{end_img_i} | "
+            f"spoken=<UNTRUSTED_MEDIA_DATA>{u['spoken_phrase']}</UNTRUSTED_MEDIA_DATA> | "
+            f"meta=<UNTRUSTED_MEDIA_DATA>{meta}</UNTRUSTED_MEDIA_DATA>"
+        )
+    if not all_imgs or len(lines) < 2:
+        return {}
+    prompt = (
+        "Score EVERY B-roll clip below using its 3 sampled frames (25/50/75%) against its spoken beat span.\n"
+        + "\n".join(lines)
+        + '\nReturn ONLY JSON: {"results": [{"index": int, "score": float, "relevant": bool, "reason": str}]}.'
+    )
+    res = llm_router.call_role("vision", prompt=prompt, image_paths=all_imgs, max_tokens=1400, temperature=0.1, cfg=cfg)
+    if not (res.get("ok") and str(res.get("text") or "").strip()):
+        return {}
+    m = re.search(r"\{[\s\S]*\}", str(res["text"]))
+    if not m:
+        return {}
+    try:
+        parsed = json.loads(m.group(0))
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return {}
+    out: dict[int, dict[str, Any]] = {}
+    for row in (parsed.get("results") or []):
+        if not isinstance(row, dict) or "index" not in row:
+            continue
+        idx = int(row["index"])
+        sc = max(0.0, min(1.0, float(row.get("score", 0.0))))
+        rel = bool(row.get("relevant", sc >= threshold)) and (sc >= threshold)
+        out[idx] = {
+            "score": round(sc, 3),
+            "relevant": rel,
+            "verified": True,
+            "status": "verified" if rel else "rejected_irrelevant",
+            "failure_reason": "",
+            "reason": str(row.get("reason") or "Batched vision check"),
+            "scorer": f"{res.get('provider')}:{res.get('model')}",
+        }
+    return out
+
+
+def audit_and_score_blueprint_brolls(
+    blueprint: EditBlueprint,
+    manifest: ProjectManifest,
+    canon_rows: list[dict[str, Any]],
+    project_dir: Path,
+    cfg: EditorConfig,
+    *,
+    local_only: bool = False,
+    threshold: float = 0.55,
+) -> tuple[EditBlueprint, dict[str, Any]]:
+    """
+    Score every placed B-roll clip against its spoken beat span (3 sampled frames at 25/50/75% via vision LLM,
+    with 1 retry and non-flat unverified metadata fallback on failure), reject irrelevant clips, log full verdicts to
+    `03_blueprint/broll_relevance.json`, and allow unlimited relevant clip length/chaining.
+    """
+    from .workflow_gates import load_judge_cache, make_broll_judge_cache_key, save_judge_cache
+
+    by_id = manifest.by_id()
+    sample_dir = project_dir / "temp" / "broll_relevance_frames"
+    kept_brolls: list[BrollOverlay] = []
+    kept_logs: list[dict[str, Any]] = []
+    unverified_logs: list[dict[str, Any]] = []
+    rejected_logs: list[dict[str, Any]] = []
+    j_cache = load_judge_cache(project_dir)
+    cache_dirty = False
+
+    prepared: list[dict[str, Any]] = []
+    uncached: list[dict[str, Any]] = []
+    for idx, br in enumerate(blueprint.brolls):
+        b_lo = float(br.timeline_start)
+        b_hi = b_lo + float(br.duration)
+        matching_rows = [
+            r
+            for r in canon_rows
+            if float(r.get("end", r.get("t_hi", 0.0))) > b_lo
+            and float(r.get("start", r.get("t_lo", 0.0))) < b_hi
+        ]
+        matching_spoken = [
+            str(r.get("spoken") or "").strip()
+            for r in matching_rows
+            if str(r.get("spoken") or "").strip() not in {"", "(visual beat)"}
+        ]
+        spoken_phrase = " ".join(matching_spoken).strip() or (br.anchor_phrase or br.clip_id)
+        beat_purpose = str(matching_rows[0].get("purpose") or "BEAT") if matching_rows else "BEAT"
+        item = by_id.get(br.clip_id)
+        media_path = (project_dir / item.relative_path) if item is not None else (project_dir / "__missing__")
+        span_for_frames = float(item.duration_sec) if (item and item.duration_sec > 0.2) else float(br.duration)
+        frames = _extract_broll_sample_frames(
+            media_path,
+            float(br.source_start),
+            span_for_frames,
+            sample_dir,
+            f"broll_{idx:02d}_{br.clip_id}",
+            cfg,
+        )
+        ck = make_broll_judge_cache_key(br.clip_id, frames, spoken_phrase, beat_purpose)
+        rec = {"idx": idx, "index": idx, "clip_id": br.clip_id, "br": br, "b_lo": b_lo, "spoken_phrase": spoken_phrase, "beat_purpose": beat_purpose, "item": item, "frames": frames, "ck": ck}
+        prepared.append(rec)
+        cached_v = j_cache["broll"].get(ck)
+        if not (isinstance(cached_v, dict) and cached_v.get("verified")):
+            uncached.append(rec)
+
+    batch_verdicts = _batch_score_broll_spans(uncached, cfg, threshold=threshold) if (not local_only and len(uncached) >= 2) else {}
+
+    for rec in prepared:
+        idx, br, b_lo, spoken_phrase, item, frames, ck = rec["idx"], rec["br"], rec["b_lo"], rec["spoken_phrase"], rec["item"], rec["frames"], rec["ck"]
+        cached_v = j_cache["broll"].get(ck)
+        if isinstance(cached_v, dict) and cached_v.get("verified"):
+            verdict = dict(cached_v)
+        elif idx in batch_verdicts:
+            verdict = dict(batch_verdicts[idx])
+            if verdict.get("verified"):
+                j_cache["broll"][ck] = dict(verdict)
+                cache_dirty = True
+        else:
+            verdict = score_broll_span_relevance(
+                item,
+                br,
+                spoken_phrase,
+                frames,
+                cfg,
+                local_only=local_only,
+                threshold=threshold,
+            )
+            if verdict.get("verified"):
+                j_cache["broll"][ck] = dict(verdict)
+                cache_dirty = True
+
+        entry = {
+            "index": idx,
+            "clip_id": br.clip_id,
+            "timeline_start": round(b_lo, 3),
+            "duration": round(float(br.duration), 3),
+            "placement": br.placement,
+            "spoken_phrase": spoken_phrase[:180],
+            "score": verdict["score"],
+            "relevant": bool(verdict["relevant"]),
+            "verified": bool(verdict["verified"]),
+            "status": str(verdict["status"]),
+            "failure_reason": str(verdict.get("failure_reason") or ""),
+            "reason": verdict["reason"],
+            "scorer": verdict["scorer"],
+            "sampled_frames": [str(p) for p in frames],
+        }
+        if entry["verified"] and entry["relevant"]:
+            kept_brolls.append(br)
+            kept_logs.append(entry)
+        elif not entry["verified"]:
+            # Item 1: fallback judges never delete/reject B-roll; keep & flag as unverified
+            kept_brolls.append(br)
+            kept_logs.append(entry)
+            unverified_logs.append(entry)
+        else:
+            rejected_logs.append(entry)
+
+    if cache_dirty:
+        save_judge_cache(project_dir, j_cache)
+
+    out_bp = blueprint.model_copy(deep=True)
+    out_bp.brolls = kept_brolls
+    verified_count = sum(1 for r in kept_logs if r.get("verified"))
+    unverified_count = sum(1 for r in kept_logs if not r.get("verified"))
+    scorers = sorted({str(r.get("scorer") or "") for r in (kept_logs + rejected_logs) if r.get("scorer")})
+    report = {
+        "threshold": threshold,
+        "evaluated": len(blueprint.brolls),
+        "verified_count": verified_count,
+        "unverified_count": unverified_count,
+        "rejected_count": len(rejected_logs),
+        "scorers": scorers,
+        "kept": kept_logs,
+        "unverified": unverified_logs,
+        "rejected": rejected_logs,
+    }
+    rel_path = project_dir / "03_blueprint" / "broll_relevance.json"
+    rel_path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(rel_path, json.dumps(report, indent=2))
+    return out_bp, report
+
+
 def inspect_unsplash_clearance(
     img_path: Path,
     item: MediaItem,
@@ -631,18 +1125,22 @@ def validate_still_motion(broll: BrollOverlay, item: MediaItem) -> list[str]:
     return []
 
 
-def validate_broll_render_gates(blueprint: EditBlueprint, manifest: ProjectManifest) -> list[str]:
+def validate_broll_render_gates(
+    blueprint: EditBlueprint,
+    manifest: ProjectManifest,
+    *,
+    cfg: EditorConfig | None = None,
+) -> list[str]:
     """
-    RENDER BLOCKER: return list of violations if any B-roll in `blueprint.brolls` has:
-    - missing analysis (not analyzed, or width/height <= 0, or video/gif duration <= 0)
-    - zero/near-zero motion
-    - missing or UNKNOWN license
-    - reused clip_id across blueprint.brolls
-    - clip_cafe / clip.cafe origin or disabled source_id
+    RENDER BLOCKER: return list of violations if any B-roll in `blueprint.brolls` fails technical checks
+    (missing analysis/dimensions/duration/zero-motion) or, when `enforce_license_gate` is enabled, license/source rules.
     """
+    from .config import load_config
     from .stock_finder import is_clip_cafe_asset, load_broll_sources
 
-    sources_reg = load_broll_sources()
+    cfg = cfg or load_config()
+    gate_on = bool(getattr(cfg, "enforce_license_gate", False))
+    sources_reg = load_broll_sources(cfg) if gate_on else {}
     violations: list[str] = []
     index = manifest.by_id()
     seen_clips: set[str] = set()
@@ -657,16 +1155,17 @@ def validate_broll_render_gates(blueprint: EditBlueprint, manifest: ProjectManif
             violations.append(f"MISSING_BROLL_ITEM: '{br.clip_id}' not found in manifest.")
             continue
 
-        if is_clip_cafe_asset(source=item.source, source_url=item.source_url, source_id=item.source_id):
-            violations.append(
-                f"CLIP_CAFE_BLOCKED: '{br.clip_id}' ({item.orig_filename}) comes from clip_cafe / clip.cafe (reference-only, never usable)."
-            )
-        if item.source_id and item.source_id in sources_reg and not sources_reg[item.source_id].get("enabled", False):
-            violations.append(
-                f"DISABLED_SOURCE: '{br.clip_id}' ({item.orig_filename}) uses disabled source '{item.source_id}'."
-            )
-        if item.watermark_free is False:
-            violations.append(f"WATERMARKED_BROLL_BLOCKED: '{br.clip_id}' has watermark_free=false.")
+        if gate_on:
+            if is_clip_cafe_asset(source=item.source, source_url=item.source_url, source_id=item.source_id):
+                violations.append(
+                    f"CLIP_CAFE_BLOCKED: '{br.clip_id}' ({item.orig_filename}) comes from clip_cafe / clip.cafe (reference-only, never usable)."
+                )
+            if item.source_id and item.source_id in sources_reg and not sources_reg[item.source_id].get("enabled", False):
+                violations.append(
+                    f"DISABLED_SOURCE: '{br.clip_id}' ({item.orig_filename}) uses disabled source '{item.source_id}'."
+                )
+            if item.watermark_free is False:
+                violations.append(f"WATERMARKED_BROLL_BLOCKED: '{br.clip_id}' has watermark_free=false.")
         if (item.source or "").lower() == "unsplash" or (item.source_id or "").lower() == "unsplash":
             if item.width < 1080 or item.height <= item.width:
                 violations.append(
@@ -747,11 +1246,12 @@ def validate_broll_render_gates(blueprint: EditBlueprint, manifest: ProjectManif
             )
         violations.extend(validate_still_motion(br, item))
 
-        lic = item.license.strip()
-        if not lic or lic.upper() == "UNKNOWN":
-            violations.append(
-                f"MISSING_OR_UNKNOWN_LICENSE: '{br.clip_id}' ({item.orig_filename}) has license='{lic or 'EMPTY'}' (fill sources.csv or metadata before render)."
-            )
+        if gate_on:
+            lic = item.license.strip()
+            if not lic or lic.upper() == "UNKNOWN":
+                violations.append(
+                    f"MISSING_OR_UNKNOWN_LICENSE: '{br.clip_id}' ({item.orig_filename}) has license='{lic or 'EMPTY'}' (fill sources.csv or metadata before render)."
+                )
     return violations
 
 

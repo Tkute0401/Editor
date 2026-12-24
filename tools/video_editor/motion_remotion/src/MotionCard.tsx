@@ -69,13 +69,13 @@ export const defaultMotionCardProps: MotionCardProps = {
 function anchorPaddingTop(yAnchor: MotionCardProps["yAnchor"], isVertical: boolean): string {
   switch (yAnchor) {
     case "chest_glow":
-      return isVertical ? "1120px" : "66%";
+      return isVertical ? "58%" : "66%";
     case "middle":
-      return isVertical ? "806px" : "36%";
+      return isVertical ? "42%" : "36%";
     case "bottom":
-      return isVertical ? "1420px" : "74%";
+      return isVertical ? "74%" : "74%";
     default:
-      return isVertical ? "220px" : "6%";
+      return isVertical ? "11.5%" : "6%";
   }
 }
 
@@ -98,11 +98,11 @@ export const MotionCard: React.FC<MotionCardProps> = ({
   const enter = spring({
     frame,
     fps,
-    config: { damping: 14, stiffness: 185, mass: 0.72 },
+    config: { damping: 16, stiffness: 320, mass: 0.6 },
   });
 
-  const exitStart = Math.max(10, durationInFrames - 8);
-  const exitOpacity = interpolate(frame, [exitStart, durationInFrames - 1], [1, 0], {
+  const exitStart = Math.max(8, durationInFrames - 6);
+  const exitOpacity = interpolate(frame, [exitStart, Math.max(exitStart + 1, durationInFrames - 2)], [1, 0], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
@@ -231,7 +231,7 @@ export const MotionCard: React.FC<MotionCardProps> = ({
         <div
           style={{
             position: "absolute",
-            top: isVertical ? 196 : 32,
+            top: isVertical ? Math.round(height * 0.102) : 32,
             left: 52,
             right: 52,
             display: "flex",
@@ -500,7 +500,7 @@ export const MotionCard: React.FC<MotionCardProps> = ({
 
   if (template === "growth_bars_scene") {
     const barHeights = [22, 34, 46, 58, 72, 88, 100];
-    const lineProg = interpolate(frame, [4, Math.max(8, durationInFrames - 8)], [0, 1], {
+    const lineProg = interpolate(frame, [2, Math.max(6, Math.round(durationInFrames * 0.55))], [0, 1], {
       extrapolateLeft: "clamp",
       extrapolateRight: "clamp",
     });
@@ -513,7 +513,7 @@ export const MotionCard: React.FC<MotionCardProps> = ({
           background: "radial-gradient(circle at 50% 25%, #11192C 0%, #070B14 78%)",
           justifyContent: "space-between",
           alignItems: "center",
-          padding: isVertical ? "230px 7% 430px" : "8% 10%",
+          padding: isVertical ? "12% 7% 22%" : "8% 10%",
           fontFamily: "Inter, Segoe UI, Arial, sans-serif",
           opacity: exitOpacity,
         }}
@@ -573,7 +573,7 @@ export const MotionCard: React.FC<MotionCardProps> = ({
             />
           </svg>
           {barHeights.map((pct, i) => {
-            const barSp = spring({ frame: Math.max(0, frame - i * 3), fps, config: { damping: 14, stiffness: 150 } });
+            const barSp = spring({ frame: Math.max(0, frame - i * 2), fps, config: { damping: 14, stiffness: 260 } });
             return (
               <div
                 key={i}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -98,7 +99,10 @@ def test_portrait_crop_rule_and_hard_rejects() -> None:
     assert any("near_zero_motion" in r for r in broll_sourcing.evaluate_hard_rejects(bad_frozen, 1080, 1920, set()))
 
     bad_lic = good.model_copy(update={"license": "UNKNOWN"})
-    assert "missing_or_unknown_license" in broll_sourcing.evaluate_hard_rejects(bad_lic, 1080, 1920, set())
+    cfg_off = replace(load_config(), enforce_license_gate=False)
+    cfg_on = replace(load_config(), enforce_license_gate=True)
+    assert broll_sourcing.evaluate_hard_rejects(bad_lic, 1080, 1920, set(), cfg=cfg_off) == []
+    assert "missing_or_unknown_license" in broll_sourcing.evaluate_hard_rejects(bad_lic, 1080, 1920, set(), cfg=cfg_on)
 
 
 def test_still_motion_gate_rejects_6pct_allows_10pct() -> None:
@@ -158,7 +162,9 @@ def test_manual_drop_folder_reads_sources_csv_and_blocks_unknown(tmp_path: Path)
         mentor_council=["hayden-hillier-smith"],
         lead_editor="hayden-hillier-smith",
     )
-    violations = broll_sourcing.validate_broll_render_gates(bp, manifest)
+    assert broll_sourcing.validate_broll_render_gates(bp, manifest, cfg=cfg) == []
+    cfg_gate = replace(cfg, enforce_license_gate=True)
+    violations = broll_sourcing.validate_broll_render_gates(bp, manifest, cfg=cfg_gate)
     assert any("MISSING_OR_UNKNOWN_LICENSE" in v for v in violations)
 
 

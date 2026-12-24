@@ -110,7 +110,16 @@ def test_audit_used_assets_for_risk_writes_asset_risk_md(tmp_path: Path) -> None
         lead_editor="hayden-hillier-smith",
     )
 
-    audit = audit_used_assets_for_risk(bp, manifest, proj, cfg, write_report=True)
+    # Flag off by default: zero blocking or license warnings
+    audit_off = audit_used_assets_for_risk(bp, manifest, proj, cfg, write_report=True, client_delivery=True)
+    assert audit_off["blocked"] is False
+    assert audit_off["warnings"] == []
+
+    # Flag on: flags UNKNOWN assets and writes ASSET_RISK.md
+    from dataclasses import replace
+
+    cfg_on = replace(cfg, enforce_license_gate=True)
+    audit = audit_used_assets_for_risk(bp, manifest, proj, cfg_on, write_report=True)
     assert len(audit["warnings"]) == 1
     assert "ASSET_LICENSE_RISK" in audit["warnings"][0]
     risk_md = Path(audit["report_path"])
